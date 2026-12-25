@@ -41,22 +41,64 @@ test "is_bot_challenge distinguishes Cloudflare challenges from normal 403s" {
     assert !is_bot_challenge(200, cf_server, cf_body.view_of())
 }
 
-test "hybrid routing decisions honor backend, proxy, and TlsFallbackNeeded" {
+test "resolve_transport_plan honors backend pins, proxy routing, and rejects Blood + proxy" {
     let base_cfg = NetConfig.default()
     let req = model.HttpRequest.get("https://example.test/")
-    assert !should_use_curl_first(base_cfg, req)
-    assert should_fallback_to_curl(base_cfg, req, model.tls_fallback_err("handshake"))
-    assert !should_fallback_to_curl(base_cfg, req, model.network_err("timeout"))
 
+    // Auto + no proxy => BloodWithCurlFallback (only TlsFallbackNeeded retries on curl).
+    let auto_plan = resolve_transport_plan(base_cfg, req)?
+    assert auto_plan == .BloodWithCurlFallback
+    assert auto_plan.allows_curl_fallback(model.tls_fallback_err("handshake"))
+    assert !auto_plan.allows_curl_fallback(model.network_err("timeout"))
+
+    // Explicit Curl backend (request or config) => CurlOnly.
     let curl_req = model.HttpRequest.get("https://example.test/").with_backend(.Curl)
-    assert should_use_curl_first(base_cfg, curl_req)
+    let curl_plan = resolve_transport_plan(base_cfg, curl_req)?
+    assert curl_plan == .CurlOnly { proxy: .None }
+    assert !curl_plan.allows_curl_fallback(model.tls_fallback_err("handshake"))
+    assert resolve_transport_plan(NetConfig.default().with_backend(.Curl), req)? == .CurlOnly { proxy: .None }
 
+    // Auto + proxy => CurlOnly with resolved proxy (req.proxy overrides config.proxy).
     let proxy_req = model.HttpRequest.get("https://example.test/").with_proxy("http://127.0.0.1:8080")
-    assert should_use_curl_first(base_cfg, proxy_req)
+    assert resolve_transport_plan(base_cfg, proxy_req)? == .CurlOnly { proxy: .Some("http://127.0.0.1:8080") }
+    assert resolve_transport_plan(NetConfig.default().with_proxy("socks5://127.0.0.1:1080"), req)? == .CurlOnly { proxy: .Some("socks5://127.0.0.1:1080") }
+    assert resolve_transport_plan(NetConfig.default().with_proxy("socks5://127.0.0.1:1080"), proxy_req)? == .CurlOnly { proxy: .Some("http://127.0.0.1:8080") }
 
+    // Explicit Blood backend (via req.backend or config.backend when req.backend == .Auto) => BloodOnly.
     let blood_only_req = model.HttpRequest.get("https://example.test/").with_backend(.Blood)
-    assert !should_use_curl_first(NetConfig.default().with_proxy("http://127.0.0.1:8080"), blood_only_req)
-    assert !should_fallback_to_curl(base_cfg, blood_only_req, model.tls_fallback_err("handshake"))
+    let blood_plan_req = resolve_transport_plan(base_cfg, blood_only_req)?
+    assert blood_plan_req == .BloodOnly
+    assert !blood_plan_req.allows_curl_fallback(model.tls_fallback_err("handshake"))
+
+    let blood_cfg = NetConfig.default().with_backend(.Blood)
+    let blood_plan_cfg = resolve_transport_plan(blood_cfg, req)?
+    assert blood_plan_cfg == .BloodOnly
+    assert !blood_plan_cfg.allows_curl_fallback(model.tls_fallback_err("handshake"))
+
+    // Whitespace-only proxy is treated as absent.
+    let ws_proxy_cfg = NetConfig.default().with_backend(.Blood).with_proxy("   ")
+    assert resolve_transport_plan(ws_proxy_cfg, req)? == .BloodOnly
+
+    // BIO-7: Blood backend + non-empty proxy MUST fail with Config error (never silently bypass proxy or switch to curl).
+    let bypass_cfg_proxy = try resolve_transport_plan(NetConfig.default().with_proxy("http://127.0.0.1:8080"), blood_only_req)
+    assert bypass_cfg_proxy is .Err(e) && e.kind is .Config
+
+    let bypass_req_proxy = try resolve_transport_plan(base_cfg, model.HttpRequest.get("https://example.test/").with_backend(.Blood).with_proxy("http://127.0.0.1:8080"))
+    assert bypass_req_proxy is .Err(e) && e.kind is .Config
+
+    let pin_cfg_proxy = try resolve_transport_plan(NetConfig.default().with_backend(.Blood).with_proxy("http://127.0.0.1:8080"), req)
+    assert pin_cfg_proxy is .Err(e) && e.kind is .Config
+
+    let pin_req_proxy = try resolve_transport_plan(NetConfig.default().with_backend(.Blood), proxy_req)
+    assert pin_req_proxy is .Err(e) && e.kind is .Config
+
+    // Request-level .Curl override still works when config.backend == .Blood + proxy.
+    let override_curl = resolve_transport_plan(NetConfig.default().with_backend(.Blood).with_proxy("http://127.0.0.1:8080"), curl_req)?
+    assert override_curl == .CurlOnly { proxy: .Some("http://127.0.0.1:8080") }
+
+    // BloodLayer proxy guard rejects proxy consistently and accepts absent proxy.
+    assert (try reject_proxy_for_blood(resolve_proxy(NetConfig.default().with_proxy("http://127.0.0.1:8080"), req))) is .Err(e) && e.kind is .Config
+    assert (try reject_proxy_for_blood(resolve_proxy(base_cfg, req))) is .Ok(_)
 }
 
 test "is_private_or_loopback_host blocks loopback, link-local, and RFC 1918" {
@@ -77,22 +119,161 @@ test "is_private_or_loopback_host blocks loopback, link-local, and RFC 1918" {
 
 test "parse_curl_headers_dump uses final response block after proxy and redirects" {
     let dump = "HTTP/1.1 200 Connection established\r\nProxy-Agent: test\r\n\r\nHTTP/2 302\r\nlocation: https://cdn.example.test/file.mp4\r\n\r\nHTTP/2 206\r\ncontent-type: video/mp4\r\ncontent-length: 100\r\ncontent-range: bytes 10-109/200\r\n\r\n"
-    let (status, headers) = parse_curl_headers_dump(dump)
-    assert status == 206
-    assert model.header_get(headers, "Content-Type") == .Some("video/mp4")
-    assert model.header_get(headers, "Content-Length") == .Some("100")
-    assert model.header_get(headers, "Location") is .None
+    match parse_curl_headers_dump(dump) {
+        .Final { status, headers } => {
+            assert status == 206
+            assert model.header_get(headers, "Content-Type") == .Some("video/mp4")
+            assert model.header_get(headers, "Content-Length") == .Some("100")
+            assert model.header_get(headers, "Location") is .None
+            assert model.header_get(headers, "Proxy-Agent") is .None
+        },
+        .Missing => assert false,
+    }
 }
 
-test "build_curl_args handles proxy, resume offset, HEAD, and headers" {
+test "parse_curl_headers_dump skips 1xx and proxy CONNECT blocks and rejects missing or status 0" {
+    // 100 Continue + 103 Early Hints followed by final 200 OK.
+    let with_interim = "HTTP/1.1 100 Continue\r\n\r\nHTTP/2 103\r\nlink: </style.css>; rel=preload\r\n\r\nHTTP/2 200\r\ncontent-type: text/html\r\n\r\n"
+    match parse_curl_headers_dump(with_interim) {
+        .Final { status, headers } => {
+            assert status == 200
+            assert model.header_get(headers, "Content-Type") == .Some("text/html")
+            assert model.header_get(headers, "Link") is .None
+        },
+        .Missing => assert false,
+    }
+
+    // Mid-transfer abort with ONLY 100 Continue or ONLY proxy 200 Connection established => Missing.
+    assert parse_curl_headers_dump("HTTP/1.1 100 Continue\r\n\r\n") is .Missing
+    assert parse_curl_headers_dump("HTTP/1.1 200 Connection established\r\nProxy-Agent: squid\r\n\r\n") is .Missing
+    assert parse_curl_headers_dump("HTTP/1.0 200 Connection Established\r\n\r\n") is .Missing
+    assert parse_curl_headers_dump("") is .Missing
+    assert parse_curl_headers_dump("HTTP/1.1 000 Bad\r\nX-Ignored: 1\r\n\r\n") is .Missing
+    assert parse_curl_headers_dump("HTTP/1.1 0\r\n\r\n") is .Missing
+    assert parse_curl_headers_dump("HTTP/1.1 garbage\r\n\r\n") is .Missing
+
+    // Malformed HTTP/ block after valid 200 MUST NOT clobber prior valid headers (with or without blank line).
+    let trailing_malformed_spaced = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n\r\nHTTP/1.1 broken\r\nX-Bogus: 1\r\n\r\n"
+    match parse_curl_headers_dump(trailing_malformed_spaced) {
+        .Final { status, headers } => {
+            assert status == 200
+            assert model.header_get(headers, "Content-Type") == .Some("video/mp4")
+            assert model.header_get(headers, "X-Bogus") is .None
+        },
+        .Missing => assert false,
+    }
+
+    let trailing_malformed_adjacent = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nHTTP/1.1 000\r\nX-Bogus: 2\r\n"
+    match parse_curl_headers_dump(trailing_malformed_adjacent) {
+        .Final { status, headers } => {
+            assert status == 200
+            assert model.header_get(headers, "Content-Type") == .Some("video/mp4")
+            assert model.header_get(headers, "X-Bogus") is .None
+        },
+        .Missing => assert false,
+    }
+
+    // 100 Continue without separating blank line before final 200 OK, and trailing 1xx after valid 200 OK.
+    match parse_curl_headers_dump("HTTP/1.1 100 Continue\r\nX-Temp: 1\r\nHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n") {
+        .Final { status, headers } => {
+            assert status == 200
+            assert model.header_get(headers, "Content-Type") == .Some("text/plain")
+            assert model.header_get(headers, "X-Temp") is .None
+        },
+        .Missing => assert false,
+    }
+
+    match parse_curl_headers_dump("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n\r\nHTTP/1.1 100 Continue\r\n\r\n") {
+        .Final { status, headers } => {
+            assert status == 200
+            assert model.header_get(headers, "Content-Type") == .Some("audio/mpeg")
+        },
+        .Missing => assert false,
+    }
+
+    // BIO-6: require_curl_headers and parse_curl_download_status reject Missing / status == 0 as Network error.
+    let empty_dl = try parse_curl_download_status("", "https://example.test/video.mp4")
+    assert empty_dl is .Err(e) && e.kind is .Network
+
+    let zero_dl = try parse_curl_download_status("HTTP/1.1 000\r\n\r\n", "https://example.test/video.mp4")
+    assert zero_dl is .Err(e) && e.kind is .Network
+
+    let connect_only_dl = try parse_curl_download_status("HTTP/1.1 200 Connection established\r\n\r\n", "https://example.test/video.mp4")
+    assert connect_only_dl is .Err(e) && e.kind is .Network
+
+    let continue_only_dl = try parse_curl_download_status("HTTP/1.1 100 Continue\r\n\r\n", "https://example.test/video.mp4")
+    assert continue_only_dl is .Err(e) && e.kind is .Network
+
+    let direct_zero = try require_curl_headers(.Final { status: 0, headers: [] }, "https://example.test/video.mp4")
+    assert direct_zero is .Err(e) && e.kind is .Network
+
+    // Proxy 407 and HTTP 404 still fail with HttpStatus; valid 206 passes.
+    let proxy_407 = try parse_curl_download_status("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "https://example.test/video.mp4")
+    assert proxy_407 is .Err(e) && e.kind is .HttpStatus && e.status == 407
+
+    let err_404 = try parse_curl_download_status("HTTP/2 404\r\n\r\n", "https://example.test/video.mp4")
+    assert err_404 is .Err(e) && e.kind is .HttpStatus && e.status == 404
+
+    assert parse_curl_download_status("HTTP/2 206\r\ncontent-length: 10\r\n\r\n", "https://example.test/video.mp4")? == 206
+}
+
+test "build_curl_args enforces CurlTransferMode invariants and forces Accept-Encoding identity for downloads" {
     let cfg = NetConfig.default().with_proxy("http://127.0.0.1:8888")
     let req = model.HttpRequest.get("https://example.test/video.mp4").with_header("Referer", "https://example.test/")
-    let args = build_curl_args(cfg, req, "/tmp/h.txt", "/tmp/out.mp4", "", 512, 1000)
+
+    // BIO-5: Fresh FileDownload (resume_offset == 0) MUST send Accept-Encoding: identity,
+    // even when config/request headers attempt to set gzip.
+    let fresh_req = model.HttpRequest.get("https://example.test/video.mp4").with_header("Accept-Encoding", "gzip")
+    let fresh_cfg = NetConfig.default()
+    fresh_cfg.default_headers.push(model.header("Accept-Encoding", "br"))
+    let fresh_resume = DownloadResume.from_request(fresh_req, 0)
+    assert fresh_resume == .Fresh
+    let fresh_args = build_curl_args(
+        fresh_cfg,
+        fresh_req,
+        .FileDownload { header_dump_path: "/tmp/h.txt", dest_path: "/tmp/out.mp4", resume: fresh_resume },
+        1000,
+    )
+    assert fresh_args.contains("Accept-Encoding: identity")
+    assert !fresh_args.contains("Accept-Encoding: $DEFAULT_ACCEPT_ENCODING")
+    assert !fresh_args.contains("Accept-Encoding: gzip")
+    assert !fresh_args.contains("Accept-Encoding: br")
+    assert !fresh_args.contains("-C")
+    assert !fresh_args.contains("-I")
+    assert fresh_args.contains("-o")
+    assert fresh_args.contains("/tmp/out.mp4")
+
+    // FileDownload with ByteRange (resume_offset == 0 + range bounds) emits Range and Accept-Encoding: identity, no -C.
+    let ranged_req = model.HttpRequest.get("https://example.test/video.mp4").with_range(0, .Some(1023))
+    let range_resume = DownloadResume.from_request(ranged_req, 0)
+    assert range_resume == .ByteRange { start: .Some(0), end_inclusive: .Some(1023) }
+    let range_args = build_curl_args(
+        NetConfig.default(),
+        ranged_req,
+        .FileDownload { header_dump_path: "/tmp/h.txt", dest_path: "/tmp/chunk.bin", resume: range_resume },
+        1000,
+    )
+    assert range_args.contains("Accept-Encoding: identity")
+    assert range_args.contains("Range: bytes=0-1023")
+    assert !range_args.contains("-C")
+
+    // FileDownload with ResumeAt(512) emits -C 512, Accept-Encoding: identity, and strips conflicting Range headers.
+    let resume_req = req.with_range(0, .Some(1023)).with_header("Range", "bytes=0-1023")
+    let resume_mode = DownloadResume.from_request(resume_req, 512)
+    assert resume_mode == .ResumeAt(512)
+    let args = build_curl_args(
+        cfg,
+        resume_req,
+        .FileDownload { header_dump_path: "/tmp/h.txt", dest_path: "/tmp/out.mp4", resume: resume_mode },
+        1000,
+    )
     assert args.contains("--proxy")
     assert args.contains("http://127.0.0.1:8888")
     assert args.contains("--tlsv1.2")
     assert args.contains("-C")
     assert args.contains("512")
+    assert args.contains("Accept-Encoding: identity")
+    assert !args.contains("Range: bytes=0-1023")
     assert args.contains("-D")
     assert args.contains("/tmp/h.txt")
     assert args.contains("-o")
@@ -100,10 +281,56 @@ test "build_curl_args handles proxy, resume offset, HEAD, and headers" {
     assert args.contains("--")
     assert args.contains("Referer: https://example.test/")
 
+    // Head mode emits -I and -D, never -o, -C, or --data-binary.
     let head_req = model.HttpRequest.head("https://example.test/video.mp4")
-    let head_args = build_curl_args(NetConfig.default(), head_req, "/tmp/h.txt", "/tmp/ignored", "", 0, 1000)
+    let head_args = build_curl_args(
+        NetConfig.default(),
+        head_req,
+        .Head { header_dump_path: "/tmp/h.txt" },
+        1000,
+    )
     assert head_args.contains("-I")
+    assert head_args.contains("-D")
     assert !head_args.contains("-o")
+    assert !head_args.contains("-C")
+    assert !head_args.contains("--data-binary")
+    assert !head_args.contains("Accept-Encoding: $DEFAULT_ACCEPT_ENCODING")
+
+    // BufferedRequest GET requests compressed encoding and ignores any body_file; POST sends -X POST + --data-binary.
+    let get_args = build_curl_args(
+        NetConfig.default(),
+        model.HttpRequest.get("https://example.test/api"),
+        .BufferedRequest {
+            method: .Get,
+            header_dump_path: "/tmp/h.txt",
+            output_path: "/tmp/body.bin",
+            body_file: .Some("/tmp/ignored.in"),
+        },
+        1000,
+    )
+    assert get_args.contains("Accept-Encoding: $DEFAULT_ACCEPT_ENCODING")
+    assert !get_args.contains("-X")
+    assert !get_args.contains("--data-binary")
+    assert !get_args.contains("-C")
+    assert get_args.contains("-o")
+
+    let post_args = build_curl_args(
+        NetConfig.default(),
+        model.HttpRequest.post_json("https://example.test/api", "{}"),
+        .BufferedRequest {
+            method: .Post,
+            header_dump_path: "/tmp/h.txt",
+            output_path: "/tmp/body.bin",
+            body_file: .Some("/tmp/req.json"),
+        },
+        1000,
+    )
+    assert post_args.contains("-X")
+    assert post_args.contains("POST")
+    assert post_args.contains("--data-binary")
+    assert post_args.contains("@/tmp/req.json")
+    assert post_args.contains("Accept-Encoding: $DEFAULT_ACCEPT_ENCODING")
+    assert !post_args.contains("-C")
 }
 
 test "blood_send_with_client handles redirects, gzip decoding, and cookie injection" {

@@ -67,19 +67,65 @@ pub fn NetConfig.with_tmp_dir(move config: NetConfig, tmp_dir: str) -> NetConfig
     out
 }
 
-/// Whether `HybridLayer` / `execute_request` should route directly to `curl` instead of trying Blood first.
-pub fn should_use_curl_first(config: NetConfig, req: model.HttpRequest) -> bool {
-    if req.backend is .Curl { return true }
-    if req.backend is .Blood { return false }
-    if config.backend is .Curl { return true }
-    if !req.proxy.is_empty() || !config.proxy.is_empty() { return true }
-    false
+/// Explicit execution plan for hybrid Blood/curl transport routing.
+@derive(Eq, Show)
+pub enum TransportPlan {
+    BloodOnly
+    CurlOnly {
+        proxy: Option<str>
+    }
+    BloodWithCurlFallback
 }
 
-/// Whether a failed Blood transport call should transparently retry on `curl`.
-pub fn should_fallback_to_curl(config: NetConfig, req: model.HttpRequest, err: model.AppError) -> bool {
-    if req.backend is .Blood || config.backend is .Blood { return false }
-    err.kind is .TlsFallbackNeeded
+/// Resolve the effective proxy URL for a request (`req.proxy` overrides `config.proxy`).
+pub fn resolve_proxy(config: NetConfig, req: model.HttpRequest) -> Option<str> {
+    let req_p = req.proxy.trim()
+    if !req_p.is_empty() {
+        return .Some(req_p.clone())
+    }
+    let cfg_p = config.proxy.trim()
+    if !cfg_p.is_empty() {
+        return .Some(cfg_p.clone())
+    }
+    .None
+}
+
+priv fn reject_proxy_for_blood(proxy: Option<str>) fails { model.AppError } {
+    match proxy {
+        .Some(p) => fail model.config_err("pure Blood HTTP backend does not support proxy '$p'; use curl or auto backend"),
+        .None => {},
+    }
+}
+
+/// Resolve the transport execution plan from `config` and `req`.
+/// Strictly honors `config.backend == .Blood` when `req.backend == .Auto`, and explicitly fails
+/// with `model.config_err` if the pure Blood backend is requested together with a non-empty proxy.
+pub fn resolve_transport_plan(config: NetConfig, req: model.HttpRequest) -> TransportPlan fails { model.AppError } {
+    let proxy = resolve_proxy(config, req)
+    let effective_backend: model.HttpBackend = match req.backend {
+        .Auto => config.backend,
+        .Blood => .Blood,
+        .Curl => .Curl,
+    }
+    match effective_backend {
+        .Blood => {
+            reject_proxy_for_blood(proxy)?
+            .BloodOnly
+        },
+        .Curl => .CurlOnly { proxy },
+        .Auto => match proxy {
+            .Some(p) => .CurlOnly { proxy: .Some(p) },
+            .None => .BloodWithCurlFallback,
+        },
+    }
+}
+
+/// Whether a resolved `TransportPlan` permits retrying a failed Blood request on `curl`.
+pub fn TransportPlan.allows_curl_fallback(plan: TransportPlan, err: model.AppError) -> bool {
+    match plan {
+        .BloodWithCurlFallback => err.kind is .TlsFallbackNeeded,
+        .BloodOnly | .CurlOnly { .. } => false,
+    }
 }
 
 /// Detect Cloudflare / WAF / bot-challenge responses that should trigger curl fallback.
@@ -136,16 +182,18 @@ priv fn execute_request_in(
 ) -> model.HttpResponse
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
     fails { model.AppError } {
-    if should_use_curl_first(config, req) {
-        return curl_send_in(config, req, tmp_dir)?
-    }
-    match (try blood_send(config, req)) {
-        .Ok(resp) => move resp,
-        .Err(err) => {
-            if should_fallback_to_curl(config, req, err) {
-                return curl_send_in(config, req, tmp_dir)?
-            }
-            fail err
+    let plan = resolve_transport_plan(config, req)?
+    match plan {
+        .BloodOnly => blood_send(config, req)?,
+        .CurlOnly { .. } => curl_send_in(config, req, tmp_dir)?,
+        .BloodWithCurlFallback => match (try blood_send(config, req)) {
+            .Ok(resp) => move resp,
+            .Err(err) => {
+                if plan.allows_curl_fallback(err) {
+                    return curl_send_in(config, req, tmp_dir)?
+                }
+                fail err
+            },
         },
     }
 }
@@ -172,16 +220,18 @@ priv fn download_file_in(
 ) -> u64
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
     fails { model.AppError } {
-    if should_use_curl_first(config, req) {
-        return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
-    }
-    match (try blood_download_to_file(config, req, dest, resume_offset)) {
-        .Ok(n) => n,
-        .Err(err) => {
-            if should_fallback_to_curl(config, req, err) {
-                return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
-            }
-            fail err
+    let plan = resolve_transport_plan(config, req)?
+    match plan {
+        .BloodOnly => blood_download_to_file(config, req, dest, resume_offset)?,
+        .CurlOnly { .. } => curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?,
+        .BloodWithCurlFallback => match (try blood_download_to_file(config, req, dest, resume_offset)) {
+            .Ok(n) => n,
+            .Err(err) => {
+                if plan.allows_curl_fallback(err) {
+                    return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
+                }
+                fail err
+            },
         },
     }
 }
@@ -241,12 +291,15 @@ pub layer HybridLayer(config: NetConfig): model.HttpTransport
 pub layer BloodLayer(config: NetConfig): model.HttpTransport
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Fs } {
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        reject_proxy_for_blood(resolve_proxy(config, req))?
         blood_send(config, req)?
     }
     fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        reject_proxy_for_blood(resolve_proxy(config, req))?
         blood_send(config, clone_as_head(req))?
     }
     fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        reject_proxy_for_blood(resolve_proxy(config, req))?
         blood_download_to_file(config, req, dest_path, resume_offset)?
     }
 }
