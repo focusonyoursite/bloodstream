@@ -18,7 +18,13 @@ pub fn main() -> u8 {
                 return 0
             }
         }
-        let cfg_args = cli.load_config_args()
+        let cfg_args = match try cli.load_config_args() {
+            .Ok(args) => args
+            .Err(e) => {
+                std.sys.Stdio.eprintln("ERROR: ${e.message()}")
+                return 1
+            }
+        }
         let (cmd, opts) = match try cli.parse_command_with_config(cfg_args, raw_args) {
             .Ok(parsed) => parsed
             .Err(e) => {

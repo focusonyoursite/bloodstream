@@ -84,15 +84,54 @@ pub fn extract_url(
     raw.with_fallback_format()
 }
 
-priv fn effective_ext(opts: model.DownloadOptions, selected_ext: str) -> str {
-    if opts.extract_audio && !opts.audio_format.is_empty() && opts.audio_format != "best" {
-        opts.audio_format.clone()
-    } else if !opts.remux_video.is_empty() {
-        opts.remux_video.clone()
-    } else if !opts.recode_video.is_empty() {
-        opts.recode_video.clone()
-    } else {
-        selected_ext.clone()
+priv enum SingleDownloadTarget {
+    DirectFinal(str)
+    StagedTemp { temp_path: str, final_path: str }
+}
+
+priv enum PipelineArtifact {
+    Single { format: model.Format, target: SingleDownloadTarget }
+    Merge {
+        video: model.Format
+        audio: model.Format
+        video_tmp: str
+        audio_tmp: str
+        final_path: str
+    }
+}
+
+priv fn plan_pipeline_artifact(resolved: model.ResolvedDownload, opts: model.DownloadOptions) -> PipelineArtifact {
+    let out_path = resolved.output_path.clone()
+    match resolved.plan {
+        .Merge { video, audio, .. } => {
+            let v_ext = if video.ext.is_empty() { "mp4" } else { video.ext.clone() }
+            let a_ext = if audio.ext.is_empty() { "m4a" } else { audio.ext.clone() }
+            let video_tmp = temp_path_for(opts, out_path, "f${video.format_id}", v_ext)
+            let audio_tmp = temp_path_for(opts, out_path, "f${audio.format_id}", a_ext)
+            .Merge {
+                video: video.clone(),
+                audio: audio.clone(),
+                video_tmp,
+                audio_tmp,
+                final_path: out_path,
+            }
+        }
+        .Single { format, .. } => {
+            let raw_ext = if format.ext.is_empty() { "mp4" } else { format.ext.clone() }
+            let transform = postproc.plan_media_transform(raw_ext, false, opts)
+            let need_pp_temp = resolved.ext != raw_ext || !(transform is .Passthrough)
+                || opts.embed_metadata || opts.embed_chapters
+                || opts.embed_thumbnail || opts.embed_subs
+            let target: SingleDownloadTarget = if need_pp_temp {
+                .StagedTemp {
+                    temp_path: temp_path_for(opts, out_path, "f${format.format_id}", raw_ext),
+                    final_path: out_path,
+                }
+            } else {
+                .DirectFinal(out_path)
+            }
+            .Single { format: format.clone(), target }
+        }
     }
 }
 
@@ -236,7 +275,7 @@ pub fn process_single_media(
     }
 
     let plan = cli.select_formats_for_opts(info, opts)?
-    let out_ext = effective_ext(opts, plan.ext())
+    let out_ext = postproc.planned_output_ext(plan, opts)
     let resolved = cli.resolve_download(info, plan, opts, out_ext, playlist_index)
     let out_path = resolved.output_path.clone()
 
@@ -277,12 +316,19 @@ pub fn process_single_media(
     pp_opts.write_info_json = false
     pp_opts.write_thumbnail = false
 
-    let target_out = match resolved.plan {
-        .Merge { video, audio, .. } => {
-            let v_ext = if video.ext.is_empty() { "mp4" } else { video.ext.clone() }
-            let a_ext = if audio.ext.is_empty() { "m4a" } else { audio.ext.clone() }
-            let video_tmp = temp_path_for(opts, out_path, "f${video.format_id}", v_ext)
-            let audio_tmp = temp_path_for(opts, out_path, "f${audio.format_id}", a_ext)
+    let artifact = plan_pipeline_artifact(resolved, opts)
+    let target_out = match artifact {
+        .Merge { video, audio, video_tmp, audio_tmp, final_path } => {
+            let keep_video_tmp = false
+            let keep_audio_tmp = false
+            defer {
+                if !keep_video_tmp {
+                    remove_file_quiet(video_tmp)
+                }
+                if !keep_audio_tmp {
+                    remove_file_quiet(audio_tmp)
+                }
+            }
             if !opts.quiet {
                 log_stderr("[download] video -> $video_tmp")
             }
@@ -291,41 +337,38 @@ pub fn process_single_media(
                 log_stderr("[download] audio -> $audio_tmp")
             }
             let _ = download.download_format(audio, audio_tmp, opts)?
-            let final_path = postproc.run_postprocessors(info, resolved.plan, video_tmp, .Some(audio_tmp.clone()), pp_opts)?
-            if video_tmp != final_path {
-                remove_file_quiet(video_tmp)
-            }
-            if audio_tmp != final_path {
-                remove_file_quiet(audio_tmp)
-            }
-            if final_path != out_path {
-                rename_or_move(final_path, out_path)?
-                out_path.clone()
+            let produced = postproc.run_postprocessors(info, resolved.plan, video_tmp, .Some(audio_tmp.clone()), pp_opts)?
+            if produced == final_path {
+                if video_tmp == final_path { keep_video_tmp = true }
+                if audio_tmp == final_path { keep_audio_tmp = true }
+                final_path.clone()
             } else {
-                final_path
+                errdefer remove_file_quiet(produced)
+                rename_or_move(produced, final_path)?
+                final_path.clone()
             }
         }
-        .Single { format, .. } => {
-            let raw_ext = if format.ext.is_empty() { "mp4" } else { format.ext.clone() }
-            let need_pp_temp = out_ext != raw_ext || opts.extract_audio || !opts.remux_video.is_empty()
-                || !opts.recode_video.is_empty() || opts.embed_metadata || opts.embed_chapters
-                || opts.embed_thumbnail || opts.embed_subs
-            let dl_path = if need_pp_temp {
-                temp_path_for(opts, out_path, "f${format.format_id}", raw_ext)
+        .Single { format, target: .StagedTemp { temp_path, final_path } } => {
+            let keep_temp = false
+            defer {
+                if !keep_temp {
+                    remove_file_quiet(temp_path)
+                }
+            }
+            let _ = download.download_format(format, temp_path, opts)?
+            let produced = postproc.run_postprocessors(info, resolved.plan, temp_path, .None, pp_opts)?
+            if produced == final_path {
+                if temp_path == final_path { keep_temp = true }
+                final_path.clone()
             } else {
-                out_path.clone()
+                errdefer remove_file_quiet(produced)
+                rename_or_move(produced, final_path)?
+                final_path.clone()
             }
-            let _ = download.download_format(format, dl_path, opts)?
-            let final_path = postproc.run_postprocessors(info, resolved.plan, dl_path, .None, pp_opts)?
-            if need_pp_temp && dl_path != final_path {
-                remove_file_quiet(dl_path)
-            }
-            if need_pp_temp && final_path != out_path {
-                rename_or_move(final_path, out_path)?
-                out_path.clone()
-            } else {
-                final_path
-            }
+        }
+        .Single { format, target: .DirectFinal(dest_path) } => {
+            let _ = download.download_format(format, dest_path, opts)?
+            postproc.run_postprocessors(info, resolved.plan, dest_path, .None, pp_opts)?
         }
     }
 
@@ -641,6 +684,102 @@ test "BC-2: Download writes info.json and thumbnail once without postproc duplic
             let c = read_mock_counts(counts)
             assert c.media_hits == 1
             assert c.thumb_hits == 1
+        }
+    }
+}
+
+priv layer MockFailAudioHttp: model.HttpTransport needs { std.sys.Fs } {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        let _ = req
+        fail model.http_status_err(500, "boom")
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        let (cl, ar) = if req.url.ends_with("audio.m4a") {
+            ("8", "none")
+        } else {
+            ("8", "none")
+        }
+        model.HttpResponse {
+            status: 200,
+            final_url: req.url.clone(),
+            headers: [
+                model.header("Content-Length", cl),
+                model.header("Accept-Ranges", ar),
+            ],
+        }
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        let _ = start
+        if req.url.ends_with("audio.m4a") {
+            std.sys.write_text(dest_path, "PARTIAL") catch {
+                e => fail model.io_err(e.kind.message())
+            }
+            fail model.http_status_err(404, "audio missing")
+        }
+        std.sys.write_text(dest_path, "VIDEODAT") catch {
+            e => fail model.io_err(e.kind.message())
+        }
+        .Fresh(8)
+    }
+}
+
+test "BC-4: defer cleans merge and staged temp files on ? failures and aligns container precedence" {
+    // Container precedence alignment with postproc.plan_media_transform
+    let v_fmt = model.Format { format_id: "137", url: "https://cdn.example.com/v.mp4", ext: "mp4", vcodec: "avc1", has_video: true }
+    let a_fmt = model.Format { format_id: "140", url: "https://cdn.example.com/a.m4a", ext: "m4a", acodec: "mp4a", has_audio: true }
+    let s_plan = model.DownloadPlan.Single { format: v_fmt.clone(), ext: "mp4" }
+
+    let rr_opts = model.DownloadOptions.default()
+    rr_opts.remux_video = "mp4"
+    rr_opts.recode_video = "webm"
+    assert postproc.planned_output_ext(s_plan, rr_opts) == "webm"
+
+    let x_best_opts = model.DownloadOptions.default()
+    x_best_opts.extract_audio = true
+    x_best_opts.audio_format = "best"
+    assert postproc.planned_output_ext(model.DownloadPlan.Single { format: model.Format { format_id: "251", url: "https://cdn.example.com/a.webm", ext: "webm", acodec: "opus", has_audio: true }, ext: "webm" }, x_best_opts) == "opus"
+    assert postproc.planned_output_ext(model.DownloadPlan.Merge { video: v_fmt.clone(), audio: a_fmt, ext: "mp4" }, x_best_opts) == "m4a"
+
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        provide {
+            std.sys.MemFs,
+            std.sys.Env.Test,
+            MockFailAudioHttp,
+            model.ProgressSink.Null,
+        } {
+            // 1. Merge: audio download fails -> both video_tmp and audio_tmp removed by defer.
+            let m_info = model.MediaInfo.empty("bc4m", "mergefail", "https://example.com/bc4m")
+            m_info.formats = [
+                v_fmt.clone(),
+                model.Format { format_id: "140", url: "https://cdn.example.com/audio.m4a", ext: "m4a", acodec: "mp4a", has_audio: true },
+            ]
+            let m_opts = model.DownloadOptions.default()
+            m_opts.paths_home = "/bc4"
+            m_opts.output_template = "%(title)s.%(ext)s"
+            m_opts.http_connections = 1
+            m_opts.retries = 0
+            m_opts.quiet = true
+            let m_res = try process_single_media(m_info, .Download, m_opts, 0)
+            assert m_res.is_err()
+            assert !(std.sys.Fs.exists("/bc4/mergefail.f137.mp4") ?? false)
+            assert !(std.sys.Fs.exists("/bc4/mergefail.f140.m4a") ?? false)
+
+            // 2. Single staged temp: invalid audio_format fails postproc -> temp_path removed by defer.
+            let s_info = model.MediaInfo.empty("bc4s", "stagefail", "https://example.com/bc4s")
+            s_info.formats = [v_fmt.clone()]
+            let s_opts = model.DownloadOptions.default()
+            s_opts.paths_home = "/bc4"
+            s_opts.output_template = "%(title)s.%(ext)s"
+            s_opts.format_spec = "137"
+            s_opts.extract_audio = true
+            s_opts.audio_format = "bogusfmt"
+            s_opts.http_connections = 1
+            s_opts.retries = 0
+            s_opts.quiet = true
+            let s_res = try process_single_media(s_info, .Download, s_opts, 0)
+            assert s_res.is_err()
+            assert !(std.sys.Fs.exists("/bc4/stagefail.f137.mp4") ?? false)
+            assert !(std.sys.Fs.exists("/bc4/stagefail.bogusfmt") ?? false)
         }
     }
 }

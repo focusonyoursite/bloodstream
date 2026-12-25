@@ -39,6 +39,38 @@ priv fn resolve_sidecar_policy(write_sidecar: bool, embed_sidecar: bool, can_emb
     }
 }
 
+/// Compute the final output extension for `plan` using the exact same container merge and
+/// `plan_media_transform` precedence rules executed by `run_postprocessors`.
+pub fn planned_output_ext(plan: model.DownloadPlan, options: model.DownloadOptions) -> str {
+    let base_ext = match plan {
+        .Merge { video, audio, .. } => choose_merge_container(video, audio, options.merge_output_format)
+        .Single { format, ext } => {
+            let norm = normalize_ext(ext)
+            if !norm.is_empty() {
+                norm
+            } else {
+                let fnorm = normalize_ext(format.ext)
+                if !fnorm.is_empty() { fnorm } else { "mp4" }
+            }
+        }
+    }
+    match plan_media_transform(base_ext, plan.is_merge(), options) {
+        .Passthrough => base_ext
+        .MergeOnly(req) => req ?? base_ext
+        .ExtractAudio => {
+            match try parse_audio_target(options.audio_format, options.audio_quality) {
+                .Ok(target) => target_audio_ext(target, base_ext, plan)
+                .Err(_) => {
+                    let norm = normalize_ext(options.audio_format)
+                    if norm.is_empty() || norm == "best" { base_ext } else { norm }
+                }
+            }
+        }
+        .Remux(target_ext) => target_ext
+        .Recode(target_ext) => target_ext
+    }
+}
+
 /// Derive the subtitle `SidecarPolicy` after checking container and transform embedding support.
 pub fn subtitle_sidecar_policy(options: model.DownloadOptions, cur_ext: str, transform: MediaTransform) -> SidecarPolicy {
     let write_sidecar = options.write_subs || options.write_auto_subs

@@ -518,88 +518,128 @@ priv fn apply_short_flags(
     }
 }
 
-/// Parse a bloodstream config file into argv tokens (supports `#` comments and single/double quotes).
-pub fn parse_config_text(text: str) -> Vec<str> {
+@derive(Copy, Eq, Show)
+priv enum ConfigLexState {
+    BetweenTokens
+    Unquoted
+    UnquotedEscape
+    SingleQuoted
+    DoubleQuoted
+    DoubleQuotedEscape
+}
+
+priv fn flush_config_token(mut buf: std.bytes.Bytes, line_no: u64, mut out: Vec<str>) fails { model.AppError } {
+    let tok = buf.to_str() catch {
+        std.Malformed { .. } => fail model.config_err("invalid UTF-8 token in config line $line_no")
+    }
+    out.push(tok)
+    buf.clear()
+}
+
+/// Parse a bloodstream config file into argv tokens (supports `#` comments, quotes, and escapes).
+/// Fails with `model.config_err` on unterminated quotes, trailing escapes, or invalid UTF-8.
+pub fn parse_config_text(text: str) -> Vec<str> fails { model.AppError } {
     let out: Vec<str> = []
     let lines = text.lines()
+    let line_no: u64 = 1
     for raw_line in lines {
         let line: view str = raw_line.trim()
-        if line.is_empty() || line.starts_with("#") {
-            continue
+        if !line.is_empty() && !line.starts_with("#") {
+            tokenize_config_line(line.to_owned(), line_no, mut out)?
         }
-        tokenize_config_line(line.to_owned(), mut out)
+        line_no += 1
     }
     out
 }
 
-priv fn tokenize_config_line(line: str, mut out: Vec<str>) {
+priv fn tokenize_config_line(line: str, line_no: u64, mut out: Vec<str>) fails { model.AppError } {
+    let buf = std.bytes.Bytes.new()
+    let state: ConfigLexState = .BetweenTokens
     let i: u64 = 0
     let n = line.len()
     while i < n {
-        while i < n && (line.byte(i) == ' ' || line.byte(i) == '\t' || line.byte(i) == '\r') {
-            i += 1
-        }
-        if i >= n || line.byte(i) == '#' {
-            break
-        }
-        let buf = std.bytes.Bytes.new()
-        let quote: u8 = 0
-        while i < n {
-            let c = line.byte(i)
-            if quote == 0 {
+        let c = line.byte(i)
+        state = match state {
+            .BetweenTokens => {
                 if c == ' ' || c == '\t' || c == '\r' {
+                    .BetweenTokens
+                } else if c == '#' {
                     break
-                }
-                if c == '"' || c == '\'' {
-                    quote = c
-                    i += 1
-                    continue
-                }
-                if c == '\\' && i + 1 < n {
-                    i += 1
-                    buf.push_byte(line.byte(i))
-                    i += 1
-                    continue
-                }
-                buf.push_byte(c)
-                i += 1
-            } else if quote == '\'' {
-                if c == '\'' {
-                    quote = 0
-                    i += 1
+                } else if c == '\'' {
+                    buf.clear()
+                    .SingleQuoted
+                } else if c == '"' {
+                    buf.clear()
+                    .DoubleQuoted
+                } else if c == '\\' {
+                    buf.clear()
+                    .UnquotedEscape
                 } else {
+                    buf.clear()
                     buf.push_byte(c)
-                    i += 1
-                }
-            } else {
-                if c == '"' {
-                    quote = 0
-                    i += 1
-                } else if c == '\\' && i + 1 < n {
-                    let next = line.byte(i + 1)
-                    if next == '"' || next == '\\' {
-                        buf.push_byte(next)
-                        i += 2
-                    } else if next == 'n' {
-                        buf.push_byte('\n')
-                        i += 2
-                    } else if next == 't' {
-                        buf.push_byte('\t')
-                        i += 2
-                    } else {
-                        buf.push_byte(c)
-                        i += 1
-                    }
-                } else {
-                    buf.push_byte(c)
-                    i += 1
+                    .Unquoted
                 }
             }
+            .Unquoted => {
+                if c == ' ' || c == '\t' || c == '\r' {
+                    flush_config_token(mut buf, line_no, mut out)?
+                    .BetweenTokens
+                } else if c == '\'' {
+                    .SingleQuoted
+                } else if c == '"' {
+                    .DoubleQuoted
+                } else if c == '\\' {
+                    .UnquotedEscape
+                } else {
+                    buf.push_byte(c)
+                    .Unquoted
+                }
+            }
+            .UnquotedEscape => {
+                buf.push_byte(c)
+                .Unquoted
+            }
+            .SingleQuoted => {
+                if c == '\'' {
+                    .Unquoted
+                } else {
+                    buf.push_byte(c)
+                    .SingleQuoted
+                }
+            }
+            .DoubleQuoted => {
+                if c == '"' {
+                    .Unquoted
+                } else if c == '\\' {
+                    .DoubleQuotedEscape
+                } else {
+                    buf.push_byte(c)
+                    .DoubleQuoted
+                }
+            }
+            .DoubleQuotedEscape => {
+                if c == '"' || c == '\\' {
+                    buf.push_byte(c)
+                } else if c == 'n' {
+                    buf.push_byte('\n')
+                } else if c == 't' {
+                    buf.push_byte('\t')
+                } else {
+                    buf.push_byte('\\')
+                    buf.push_byte(c)
+                }
+                .DoubleQuoted
+            }
         }
-        match (try buf.to_str()).ok() {
-            .Some(tok) => out.push(tok)
-            .None => {}
-        }
+        i += 1
+    }
+    match state {
+        .BetweenTokens => {}
+        .Unquoted => flush_config_token(mut buf, line_no, mut out)?
+        .SingleQuoted => fail model.config_err("unterminated single quote in config line $line_no")
+        .DoubleQuoted => fail model.config_err("unterminated double quote in config line $line_no")
+        .UnquotedEscape => fail model.config_err("trailing backslash in config line $line_no")
+        .DoubleQuotedEscape => fail model.config_err("trailing backslash inside double quotes in config line $line_no")
     }
 }
 
@@ -612,7 +652,8 @@ priv fn trim_trailing_slash(p: str) -> str {
 }
 
 /// Load default config args from `$XDG_CONFIG_HOME/bloodstream/config` or `~/.config/bloodstream/config`.
-pub fn load_config_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+/// Returns `[]` when no config file exists; fails on unreadable or malformed config files.
+pub fn load_config_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { model.AppError } {
     let candidates: Vec<str> = []
     match std.sys.Env.var("XDG_CONFIG_HOME") {
         .Some(xdg) => {
@@ -636,10 +677,11 @@ pub fn load_config_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     }
     for path in candidates {
         if std.sys.Fs.exists(path) ?? false {
-            match (try std.sys.Fs.read_text(path)).ok() {
-                .Some(text) => return parse_config_text(text)
-                .None => {}
+            let text = std.sys.Fs.read_text(path) catch {
+                std.sys.IoError { kind, .. } => fail model.io_err("cannot read config file '$path': ${kind.message()}")
+                std.Malformed { .. } => fail model.config_err("config file '$path' is not valid UTF-8")
             }
+            return parse_config_text(text)?
         }
     }
     []

@@ -293,7 +293,7 @@ test "parse_args covers remaining major flags and errors" {
 
 test "parse_config_text and load_config_args" {
     let cfg = "# sample config\n-o \"%(uploader)s/%(title)s [%(id)s].%(ext)s\"\n--add-header 'Referer: https://example.com' # inline comment\n-N 4 --no-color\n"
-    let toks = parse_config_text(cfg)
+    let toks = parse_config_text(cfg)?
     assert toks.len() == 7
     assert toks[0] == "-o"
     assert toks[1] == "%(uploader)s/%(title)s [%(id)s].%(ext)s"
@@ -305,7 +305,7 @@ test "parse_config_text and load_config_args" {
 }
 
 test "parse_config_text token count with inline comment" {
-    let toks = parse_config_text("# comment\n-o \"%(title)s.%(ext)s\" --add-header 'X-A: 1 2' # trailing\n-q\n")
+    let toks = parse_config_text("# comment\n-o \"%(title)s.%(ext)s\" --add-header 'X-A: 1 2' # trailing\n-q\n")?
     assert toks.len() == 5
     assert toks[0] == "-o"
     assert toks[1] == "%(title)s.%(ext)s"
@@ -314,16 +314,37 @@ test "parse_config_text token count with inline comment" {
     assert toks[4] == "-q"
 }
 
+test "BC-9: ConfigLexState rejects unterminated quotes and trailing escapes and preserves escapes" {
+    let escaped = parse_config_text("--add-header \"X-Q: \\\"a\\\\b\\\"\" --output \"\" '' a\\ b foo#bar # comment\n")?
+    assert escaped.len() == 7
+    assert escaped[0] == "--add-header"
+    assert escaped[1] == "X-Q: \"a\\b\""
+    assert escaped[2] == "--output"
+    assert escaped[3] == ""
+    assert escaped[4] == ""
+    assert escaped[5] == "a b"
+    assert escaped[6] == "foo#bar"
+
+    assert (try parse_config_text("-o \"unterminated\n")) is .Err(e1) && e1.kind is .Config
+    assert (try parse_config_text("-o 'unterminated\n")) is .Err(e2) && e2.kind is .Config
+    assert (try parse_config_text("-o trailing\\")) is .Err(e3) && e3.kind is .Config
+    assert (try parse_config_text("-o \"trailing\\")) is .Err(e4) && e4.kind is .Config
+}
+
 test "load_config_args reads XDG config in MemFs" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
         std.sys.Fs.make_dir_all("/cfg/bloodstream")?
         std.sys.write_text("/cfg/bloodstream/config", "-q\n-N 6\n")?
-        let args = load_config_args()
+        let args = load_config_args()?
         assert args.len() == 3
         assert args[0] == "-q"
         assert args[1] == "-N"
         assert args[2] == "6"
+
+        // Malformed config file fails with Config error instead of silently ignoring.
+        std.sys.write_text("/cfg/bloodstream/config", "-o \"unterminated\n")?
+        assert (try load_config_args()) is .Err(e) && e.kind is .Config
     }
 }
 
@@ -516,7 +537,7 @@ test "BC-2: config file tokens do not break serve subcommand" {
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
         std.sys.Fs.make_dir_all("/cfg/bloodstream")?
         std.sys.write_text("/cfg/bloodstream/config", "-q\n--out-dir /data/media\n")?
-        let loaded = load_config_args()
+        let loaded = load_config_args()?
         let (fs_cmd, fs_opts) = parse_command_with_config(loaded, ["serve"])?
         assert fs_opts.urls.is_empty()
         match fs_cmd {
