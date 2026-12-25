@@ -191,6 +191,7 @@ def run_bloodstream_download(binary: str, url: str, dest: Path, extra: list[str]
         "--no-color",
         "--http-backend",
         "blood",
+        "--allow-private-ips",
         *extra,
         "-o",
         str(dest),
@@ -198,15 +199,20 @@ def run_bloodstream_download(binary: str, url: str, dest: Path, extra: list[str]
         url,
     ]
     t0 = time.perf_counter()
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
+    except subprocess.CalledProcessError as exc:
+        err_text = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"bloodstream failed ({exc.returncode}): {err_text}") from exc
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     size = dest.stat().st_size if dest.exists() else 0
     return (round(elapsed_ms, 1), size)
 
 
 def main() -> int:
+    default_binary = "./bloodstream" if os.access("./bloodstream", os.X_OK) else "bloodstream"
     parser = argparse.ArgumentParser(description="Run local bloodstream benchmarks.")
-    parser.add_argument("--binary", default="bloodstream", help="Path to bloodstream binary")
+    parser.add_argument("--binary", default=default_binary, help="Path to bloodstream binary")
     parser.add_argument("--runs", type=int, default=10, help="Iterations for startup medians")
     parser.add_argument("--size-mib", type=int, default=50, help="Range download size in MiB")
     parser.add_argument("--segments", type=int, default=32, help="Number of HLS segments")

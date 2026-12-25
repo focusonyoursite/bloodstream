@@ -629,7 +629,7 @@ pub layer ServerApp(
             if req_path.starts_with("/api/") {
                 let code = if res.status == 405 { "method_not_allowed" } else { "not_found" }
                 let msg = if res.status == 405 { "method not allowed" } else { "endpoint not found" }
-                return with_cors(api_error(res.status, code, msg, origin), origin)
+                return api_error(res.status, code, msg, origin)
             }
             return res
         }

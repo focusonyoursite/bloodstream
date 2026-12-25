@@ -98,7 +98,6 @@ window.BLOODSTREAM_APP_I18N = {
     cliTitle: "CLI COMMAND",
     copyBtn: "Copy",
     copiedBtn: "Copied",
-    copyFailed: "Copy failed",
 
     queueTitle: "QUEUE & HISTORY",
     pollLive: "Polling /api/jobs every 2s",
@@ -217,7 +216,6 @@ window.BLOODSTREAM_APP_I18N = {
     cliTitle: "CLI-COMMANDO",
     copyBtn: "Kopieer",
     copiedBtn: "Gekopieerd",
-    copyFailed: "Kopieerfout",
 
     queueTitle: "WACHTRIJ & HISTORIE",
     pollLive: "Pollt /api/jobs elke 2s",
@@ -336,7 +334,6 @@ window.BLOODSTREAM_APP_I18N = {
     cliTitle: "CLI 命令",
     copyBtn: "复制",
     copiedBtn: "已复制",
-    copyFailed: "复制失败",
 
     queueTitle: "队列与历史",
     pollLive: "每 2 秒轮询 /api/jobs",

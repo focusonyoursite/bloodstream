@@ -70,6 +70,11 @@
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
+html[data-theme="light"] .bs-hero-title,
+html[data-theme="light"] .bs-hero-lead {
+  text-shadow: none;
+}
+
 .bs-cli-bar {
   display: flex;
   align-items: center;

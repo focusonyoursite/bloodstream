@@ -12,10 +12,10 @@ var DEFAULT_SETTINGS = {
   theme: "dark"
 };
 
-var BADGE_ACCENT = "#dc1f3a";
+var BADGE_ACCENT = "#f04862";
 var BADGE_OK = "#6cc08b";
-var BADGE_FG = "#f4f2ed";
-var BADGE_DARK_FG = "#090909";
+var BADGE_FG = "#f3f5f8";
+var BADGE_DARK_FG = "#07080b";
 
 function hasBrowserPromiseApi() {
   return typeof browser !== "undefined" && Boolean(browser) && Boolean(browser.runtime);

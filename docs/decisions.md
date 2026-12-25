@@ -8,7 +8,7 @@
 | 2026-12-25 | Self-contained FIPS-197 AES-128-CBC in `pkg/download/hls.blood` | Blood `v0.0.22` `std.crypto.aes` exposes length constants and `AesGcmKey` without raw block/CBC decryption; verified against NIST FIPS-197 Appendix B and OpenSSL. |
 | 2026-12-25 | Anchor `/bloodstream` in `.gitignore` | Ignores the compiled root binary while keeping `apps/bloodstream/` tracked. |
 | 2026-12-25 | Post-processor final rename in `apps/bloodstream/pipeline.blood` | Keeps temp stems (`<name>.f<id>.<ext>`) out of final output filenames after `-x`, remux, recode, and merge. |
-| 2026-12-25 | Pure Blood `master` branch | Removes vendored Python code and legacy references from `master`; prior history remains archived on a separate branch. |
+| 2026-12-25 | Pure Blood `master` branch | Removes vendored Python code and legacy references from `master`. |
 | 2026-12-25 | Local `bloodstream serve` HTTP API (`pkg/server`) | Enables the GUI/PWA (`site/app/`) and Manifest V3 browser extension (`ext/`) to drive live native downloads without Electron/Tauri bloat, with offline demo and CLI-copy fallback. |
 | 2026-12-25 | Ink Dark + Letterpress Light design spec (`docs/design-spec.md`) | Unifies brand, website, docs portal, GUI/PWA, extension, and GitHub README SVGs under one zero-bloat system with EN/NL/ZH support. |
 | 2026-12-25 | Neutral benchmark labels | Compares `bloodstream` against `Python CLI baseline`, `Single-stream HTTP`, and `Sequential HLS` with reproducible scripts in `bench/`. |

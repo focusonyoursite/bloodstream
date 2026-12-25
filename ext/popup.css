@@ -1,38 +1,38 @@
 /* Bloodstream Extension Styles (Dark default, Light alternate) */
 :root,
 html[data-theme="dark"] {
-  --bg: #090909;
-  --bg-elevated: #111110;
-  --bg-subtle: #181715;
-  --border: #262320;
-  --border-strong: #3a3631;
-  --fg: #f4f2ed;
-  --fg-muted: #a8a195;
-  --fg-dim: #7d776e;
-  --accent: #dc1f3a;
-  --accent-hover: #f0354f;
-  --accent-soft: rgba(220, 31, 58, 0.14);
-  --accent-ink: #090909;
-  --lit: #d1bc8c;
+  --bg: #07080b;
+  --bg-elevated: #0e1015;
+  --bg-subtle: #151820;
+  --border: #222630;
+  --border-strong: #373d4c;
+  --fg: #f3f5f8;
+  --fg-muted: #9ea5b3;
+  --fg-dim: #868fa0;
+  --accent: #f04862;
+  --accent-hover: #ff617a;
+  --accent-soft: rgba(240, 72, 98, 0.14);
+  --accent-ink: #07080b;
+  --lit: #e5c687;
   --ok: #6cc08b;
   --warn: #e0a856;
   color-scheme: dark;
 }
 
 html[data-theme="light"] {
-  --bg: #f6f4ef;
+  --bg: #f4f5f7;
   --bg-elevated: #ffffff;
-  --bg-subtle: #ece8df;
-  --border: #d4cec3;
-  --border-strong: #aba396;
-  --fg: #0f0e0d;
-  --fg-muted: #57524a;
-  --fg-dim: #6e685e;
-  --accent: #c41630;
-  --accent-hover: #a81127;
-  --accent-soft: rgba(196, 22, 48, 0.10);
-  --accent-ink: #f6f4ef;
-  --lit: #7c5812;
+  --bg-subtle: #e9ecf1;
+  --border: #d0d5df;
+  --border-strong: #949dad;
+  --fg: #0c0e14;
+  --fg-muted: #4d5463;
+  --fg-dim: #565e6f;
+  --accent: #c41834;
+  --accent-hover: #a6112a;
+  --accent-soft: rgba(196, 24, 52, 0.10);
+  --accent-ink: #f4f5f7;
+  --lit: #7a5710;
   --ok: #1d6f42;
   --warn: #8f5b0c;
   color-scheme: light;
@@ -186,7 +186,7 @@ a {
 
 .bs-seg button[aria-pressed="true"] {
   background: var(--accent);
-  color: #f4f2ed;
+  color: var(--accent-ink);
 }
 
 .bs-seg-block {
@@ -493,7 +493,7 @@ html[data-theme="light"] .bs-icon-btn .bs-ico-moon {
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--accent);
-  color: #f4f2ed;
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
