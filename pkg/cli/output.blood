@@ -15,20 +15,14 @@ priv struct FormatRow {
 
 priv fn format_row_of(f: model.Format) -> FormatRow {
     let fps_str = if f.fps > 0.0 { format_compact_f64(f.fps) } else { "" }
-    let eff_sz = f.effective_size()
-    let size_str = if eff_sz > 0 {
-        let base = model.format_bytes(eff_sz)
-        if f.filesize == 0 && f.filesize_approx > 0 { "~$base" } else { base }
-    } else {
-        ""
-    }
+    let size_str = f.file_size().display()
     let tbr_str = if f.tbr > 0.0 { "${format_compact_f64(f.tbr)}k" } else { "" }
     let vc = if f.vcodec.is_empty() { "none" } else { f.vcodec.clone() }
     let ac = if f.acodec.is_empty() { "none" } else { f.acodec.clone() }
     let more_parts: Vec<str> = []
     if !f.format_note.is_empty() { more_parts.push(f.format_note.clone()) }
     if !f.language.is_empty() { more_parts.push(f.language.clone()) }
-    if f.is_drm { more_parts.push("DRM") }
+    if f.access() is .DrmProtected { more_parts.push("DRM") }
     if f.asr > 0 { more_parts.push("${f.asr}Hz") }
     let more = std.text.join(more_parts, ", ")
     FormatRow {
@@ -159,15 +153,33 @@ pub fn format_json(info: model.MediaInfo) -> str {
     std.json.encode(info)
 }
 
+/// Resolve a `model.DownloadPlan` to its concrete output path and extension.
+pub fn resolve_download(
+    info: model.MediaInfo,
+    plan: model.DownloadPlan,
+    opts: model.DownloadOptions,
+    out_ext: str,
+    playlist_index: u64,
+) -> model.ResolvedDownload {
+    let effective = if out_ext.is_empty() { plan.ext() } else { out_ext.clone() }
+    let out_path = resolve_output_path(opts, info, plan.primary(), effective, playlist_index)
+    model.ResolvedDownload {
+        plan: plan.clone(),
+        output_path: out_path,
+        ext: effective,
+    }
+}
+
 /// Render lines requested by `-g`, `-e`, `--get-id`, `--get-filename`, and `--print`
-/// with an explicit `playlist_index`.
+/// with an explicit `model.ResolvedDownload` and `playlist_index`.
 pub fn print_lines_at(
     info: model.MediaInfo,
-    selected: model.SelectedDownload,
+    resolved: model.ResolvedDownload,
     options: model.DownloadOptions,
     playlist_index: u64,
 ) -> str {
     let lines: Vec<str> = []
+    let primary = resolved.primary()
     if options.get_title {
         lines.push(info.title.clone())
     }
@@ -175,29 +187,24 @@ pub fn print_lines_at(
         lines.push(info.id.clone())
     }
     if options.get_url {
-        lines.push(selected.primary.url.clone())
-        if selected.needs_merge {
-            match selected.audio {
-                .Some(a) => lines.push(a.url.clone())
-                .None => {}
+        match resolved.plan {
+            .Single { format, .. } => lines.push(format.url.clone())
+            .Merge { video, audio, .. } => {
+                lines.push(video.url.clone())
+                lines.push(audio.url.clone())
             }
         }
     }
-    let resolved_path = if !selected.output_path.is_empty() {
-        selected.output_path.clone()
-    } else {
-        resolve_output_path(options, info, selected.primary, selected.ext, playlist_index)
-    }
     if options.get_filename {
-        lines.push(resolved_path.clone())
+        lines.push(resolved.output_path.clone())
     }
     for tmpl in options.print_templates {
         if tmpl.contains("%(") {
-            lines.push(expand_print_template(tmpl, info, selected.primary, selected.ext, playlist_index))
+            lines.push(expand_print_template(tmpl, info, primary, resolved.ext, playlist_index))
         } else if tmpl == "filename" || tmpl == "filepath" {
-            lines.push(resolved_path.clone())
+            lines.push(resolved.output_path.clone())
         } else {
-            let val = lookup_template_field(tmpl.trim(), info, selected.primary, selected.ext, playlist_index, true) ?? tmpl.clone()
+            let val = lookup_template_field(tmpl.trim(), info, primary, resolved.ext, playlist_index, true) ?? tmpl.clone()
             lines.push(val)
         }
     }
@@ -207,8 +214,9 @@ pub fn print_lines_at(
 /// Render lines requested by `-g`, `-e`, `--get-id`, `--get-filename`, and `--print`.
 pub fn print_lines(
     info: model.MediaInfo,
-    selected: model.SelectedDownload,
+    plan: model.DownloadPlan,
     opts: model.DownloadOptions,
 ) -> str {
-    print_lines_at(info, selected, opts, 0)
+    let resolved = resolve_download(info, plan, opts, plan.ext(), 0)
+    print_lines_at(info, resolved, opts, 0)
 }

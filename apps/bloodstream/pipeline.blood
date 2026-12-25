@@ -63,35 +63,6 @@ priv fn strip_ext(path: str) -> str {
     }
 }
 
-priv fn has_media_output(info: model.MediaInfo) -> bool {
-    info.formats.len() > 0 || !info.url.is_empty() || info.entries.len() > 0
-}
-
-priv fn ensure_fallback_format(info: model.MediaInfo) -> model.MediaInfo {
-    if info.formats.len() > 0 || info.url.is_empty() {
-        return info.clone()
-    }
-    let out = info.clone()
-    let proto = model.protocol_from_url(out.url)
-    let ext = if out.ext.is_empty() {
-        let e = model.ext_from_url(out.url)
-        if e.is_empty() { "mp4" } else { e }
-    } else {
-        out.ext.clone()
-    }
-    let f = model.Format {
-        format_id: "0",
-        url: out.url.clone(),
-        ext,
-        protocol: proto,
-        has_video: true,
-        has_audio: true,
-        http_headers: out.http_headers.clone(),
-    }
-    out.formats.push(move f)
-    out
-}
-
 pub fn extract_url(
     url: str,
     opts: model.DownloadOptions,
@@ -99,7 +70,7 @@ pub fn extract_url(
     if !opts.plugin_path.trim().is_empty() {
         log_verbose(opts, "route: LocalPlugin (${opts.plugin_path})")
         let plugged = extract_core.run_local_plugin(opts.plugin_path, url)?
-        return ensure_fallback_format(plugged)
+        return plugged.with_fallback_format()
     }
     let route = extract_core.route_url(url)
     match route {
@@ -110,7 +81,7 @@ pub fn extract_url(
         .GenericHtml => log_verbose(opts, "route: GenericHtml (HTML5 / OpenGraph / JSON-LD)")
     }
     let raw = extract_core.extract_generic(url, opts)?
-    ensure_fallback_format(raw)
+    raw.with_fallback_format()
 }
 
 priv fn effective_ext(opts: model.DownloadOptions, selected_ext: str) -> str {
@@ -218,7 +189,7 @@ priv fn download_thumbnail_if_requested(
     }
     let t_path = "${strip_ext(out_path)}.$t_ext"
     let req = build_sidecar_request(thumb_url, info, opts)
-    match try model.HttpTransport.download_to_file(req, t_path, 0) {
+    match try model.HttpTransport.download_to_file(req, t_path, .Fresh) {
         .Ok(_) => {}
         .Err(e) => {
             if !opts.quiet {
@@ -264,12 +235,12 @@ pub fn process_single_media(
         fail model.format_not_found_err("no downloadable formats found for '${info.webpage_url}'")
     }
 
-    let selected = cli.select_formats_for_opts(info, opts)?
-    let out_ext = effective_ext(opts, selected.ext)
-    let out_path = cli.resolve_output_path(opts, info, selected.primary, out_ext, playlist_index)
-    selected.output_path = out_path.clone()
+    let plan = cli.select_formats_for_opts(info, opts)?
+    let out_ext = effective_ext(opts, plan.ext())
+    let resolved = cli.resolve_download(info, plan, opts, out_ext, playlist_index)
+    let out_path = resolved.output_path.clone()
 
-    let printed = cli.print_lines_at(info, selected, opts, playlist_index)
+    let printed = cli.print_lines_at(info, resolved, opts, playlist_index)
     if !printed.is_empty() {
         write_stdout_line(printed)
     }
@@ -306,56 +277,55 @@ pub fn process_single_media(
     pp_opts.write_info_json = false
     pp_opts.write_thumbnail = false
 
-    let target_out = if selected.needs_merge {
-        let aud_fmt = match selected.audio {
-            .Some(a) => a
-            .None => fail model.format_not_found_err("merge requested without audio format")
+    let target_out = match resolved.plan {
+        .Merge { video, audio, .. } => {
+            let v_ext = if video.ext.is_empty() { "mp4" } else { video.ext.clone() }
+            let a_ext = if audio.ext.is_empty() { "m4a" } else { audio.ext.clone() }
+            let video_tmp = temp_path_for(opts, out_path, "f${video.format_id}", v_ext)
+            let audio_tmp = temp_path_for(opts, out_path, "f${audio.format_id}", a_ext)
+            if !opts.quiet {
+                log_stderr("[download] video -> $video_tmp")
+            }
+            let _ = download.download_format(video, video_tmp, opts)?
+            if !opts.quiet {
+                log_stderr("[download] audio -> $audio_tmp")
+            }
+            let _ = download.download_format(audio, audio_tmp, opts)?
+            let final_path = postproc.run_postprocessors(info, resolved.plan, video_tmp, .Some(audio_tmp.clone()), pp_opts)?
+            if video_tmp != final_path {
+                remove_file_quiet(video_tmp)
+            }
+            if audio_tmp != final_path {
+                remove_file_quiet(audio_tmp)
+            }
+            if final_path != out_path {
+                rename_or_move(final_path, out_path)?
+                out_path.clone()
+            } else {
+                final_path
+            }
         }
-        let v_ext = if selected.primary.ext.is_empty() { "mp4" } else { selected.primary.ext.clone() }
-        let a_ext = if aud_fmt.ext.is_empty() { "m4a" } else { aud_fmt.ext.clone() }
-        let video_tmp = temp_path_for(opts, out_path, "f${selected.primary.format_id}", v_ext)
-        let audio_tmp = temp_path_for(opts, out_path, "f${aud_fmt.format_id}", a_ext)
-        if !opts.quiet {
-            log_stderr("[download] video -> $video_tmp")
-        }
-        let _ = download.download_format(selected.primary, video_tmp, opts)?
-        if !opts.quiet {
-            log_stderr("[download] audio -> $audio_tmp")
-        }
-        let _ = download.download_format(aud_fmt, audio_tmp, opts)?
-        let final_path = postproc.run_postprocessors(info, selected, video_tmp, .Some(audio_tmp.clone()), pp_opts)?
-        if video_tmp != final_path {
-            remove_file_quiet(video_tmp)
-        }
-        if audio_tmp != final_path {
-            remove_file_quiet(audio_tmp)
-        }
-        if final_path != out_path {
-            rename_or_move(final_path, out_path)?
-            out_path.clone()
-        } else {
-            final_path
-        }
-    } else {
-        let raw_ext = if selected.primary.ext.is_empty() { "mp4" } else { selected.primary.ext.clone() }
-        let need_pp_temp = out_ext != raw_ext || opts.extract_audio || !opts.remux_video.is_empty()
-            || !opts.recode_video.is_empty() || opts.embed_metadata || opts.embed_chapters
-            || opts.embed_thumbnail || opts.embed_subs
-        let dl_path = if need_pp_temp {
-            temp_path_for(opts, out_path, "f${selected.primary.format_id}", raw_ext)
-        } else {
-            out_path.clone()
-        }
-        let _ = download.download_format(selected.primary, dl_path, opts)?
-        let final_path = postproc.run_postprocessors(info, selected, dl_path, .None, pp_opts)?
-        if need_pp_temp && dl_path != final_path {
-            remove_file_quiet(dl_path)
-        }
-        if need_pp_temp && final_path != out_path {
-            rename_or_move(final_path, out_path)?
-            out_path.clone()
-        } else {
-            final_path
+        .Single { format, .. } => {
+            let raw_ext = if format.ext.is_empty() { "mp4" } else { format.ext.clone() }
+            let need_pp_temp = out_ext != raw_ext || opts.extract_audio || !opts.remux_video.is_empty()
+                || !opts.recode_video.is_empty() || opts.embed_metadata || opts.embed_chapters
+                || opts.embed_thumbnail || opts.embed_subs
+            let dl_path = if need_pp_temp {
+                temp_path_for(opts, out_path, "f${format.format_id}", raw_ext)
+            } else {
+                out_path.clone()
+            }
+            let _ = download.download_format(format, dl_path, opts)?
+            let final_path = postproc.run_postprocessors(info, resolved.plan, dl_path, .None, pp_opts)?
+            if need_pp_temp && dl_path != final_path {
+                remove_file_quiet(dl_path)
+            }
+            if need_pp_temp && final_path != out_path {
+                rename_or_move(final_path, out_path)?
+                out_path.clone()
+            } else {
+                final_path
+            }
         }
     }
 
@@ -372,38 +342,44 @@ pub fn process_url_with_action(
     opts: model.DownloadOptions,
 ) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
     let info = extract_url(url, opts)?
-    if info.is_playlist && !opts.no_playlist && info.entries.len() > 0 {
-        if action is .DumpSingleJson {
-            write_stdout_line(cli.format_json(info))
-            return
+    match info.classify() {
+        .Playlist { info: playlist_info, entries } => {
+            if opts.no_playlist {
+                return process_single_media(playlist_info.with_fallback_format(), action, opts, 0)?
+            }
+            if action is .DumpSingleJson {
+                write_stdout_line(cli.format_json(playlist_info))
+                return
+            }
+            let indices = if opts.playlist_items.is_empty() {
+                let all: Vec<u64> = []
+                for i in 1..=entries.len() {
+                    all.push(i)
+                }
+                all
+            } else {
+                cli.parse_playlist_items(opts.playlist_items, entries.len())
+            }
+            for idx in indices {
+                if idx == 0 || idx > entries.len() {
+                    continue
+                }
+                let entry = entries[idx - 1]
+                let entry_url = entry.url.clone()
+                if entry_url.is_empty() {
+                    continue
+                }
+                if !opts.quiet {
+                    log_stderr("[playlist] ($idx/${entries.len()}) ${entry.title}")
+                }
+                let child = extract_url(entry_url, opts)?
+                process_single_media(child, action, opts, idx)?
+            }
         }
-        let indices = if opts.playlist_items.is_empty() {
-            let all: Vec<u64> = []
-            for i in 1..=info.entries.len() {
-                all.push(i)
-            }
-            all
-        } else {
-            cli.parse_playlist_items(opts.playlist_items, info.entries.len())
+        .Single(single_info) => {
+            process_single_media(single_info, action, opts, 0)?
         }
-        for idx in indices {
-            if idx == 0 || idx > info.entries.len() {
-                continue
-            }
-            let entry = info.entries[idx - 1]
-            let entry_url = entry.url.clone()
-            if entry_url.is_empty() {
-                continue
-            }
-            if !opts.quiet {
-                log_stderr("[playlist] ($idx/${info.entries.len()}) ${entry.title}")
-            }
-            let child = extract_url(entry_url, opts)?
-            process_single_media(child, action, opts, idx)?
-        }
-        return
     }
-    process_single_media(info, action, opts, 0)?
 }
 
 pub fn process_url(
@@ -460,7 +436,7 @@ pub fn run_all_with_action(
     let failed = false
     provide {
         net.HybridLayer(net_cfg),
-        download.ProgressSink.TerminalWith(opts.quiet, opts.no_progress, !opts.no_color),
+        download.ProgressSink.TerminalWith(download.TerminalProgressMode.from_options(opts)),
     } {
         for url in urls {
             match try process_url_with_action(url, action, opts) {
@@ -534,8 +510,8 @@ priv layer MockSidecarHttp(
         }
     }
 
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
-        let _ = resume_offset
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        let _ = start
         let payload = if req.url.ends_with(".jpg") {
             std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
                 c.thumb_hits += 1
@@ -550,7 +526,7 @@ priv layer MockSidecarHttp(
         std.sys.write_text(dest_path, payload) catch {
             e => fail model.io_err("mock write failed: ${e.kind.message()}")
         }
-        payload.len()
+        .Fresh(payload.len())
     }
 }
 

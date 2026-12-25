@@ -153,31 +153,6 @@ priv fn fallback_index_response() -> http.Response {
     http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
 }
 
-priv fn ensure_fallback_format(info: model.MediaInfo) -> model.MediaInfo {
-    if info.formats.len() > 0 || info.url.is_empty() {
-        return info.clone()
-    }
-    let out = info.clone()
-    let proto = model.protocol_from_url(out.url)
-    let ext = if out.ext.is_empty() {
-        let e = model.ext_from_url(out.url)
-        if e.is_empty() { "mp4" } else { e }
-    } else {
-        out.ext.clone()
-    }
-    let f = model.Format {
-        format_id: "0",
-        url: out.url.clone(),
-        ext,
-        protocol: proto,
-        has_video: true,
-        has_audio: true,
-        http_headers: out.http_headers.clone(),
-    }
-    out.formats.push(move f)
-    out
-}
-
 priv fn clone_env_map(src: std.sys.EnvMap) -> std.sys.EnvMap {
     let entries = src.entries_bytes()
     (try std.sys.EnvMap.from_entries_in(src.case_mode(), move entries)).ok() ?? std.sys.EnvMap.empty()
@@ -195,7 +170,7 @@ priv fn inspect_media_url(
     let env_copy = clone_env_map(env_map)
     provide { std.sys.Env.Fixed(move env_copy), net.HybridLayer(net_cfg) } {
         let raw = extract_core.extract_generic(url, opts)?
-        ensure_fallback_format(raw)
+        raw.with_fallback_format()
     }
 }
 

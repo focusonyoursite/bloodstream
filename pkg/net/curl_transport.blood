@@ -237,22 +237,28 @@ pub fn BufferedHttpMethod.as_str(method: BufferedHttpMethod) -> str {
 @derive(Copy, Eq, Show)
 pub enum DownloadResume {
     Fresh
-    ByteRange {
-        start: Option<u64>
-        end_inclusive: Option<u64>
-    }
+    ByteRange(model.ByteRange)
     ResumeAt(u64)
 }
 
-/// Derive the download resume/range mode from a request and resume offset.
-pub fn DownloadResume.from_request(req: model.HttpRequest, resume_offset: u64) -> DownloadResume {
-    if resume_offset > 0 {
-        return .ResumeAt(resume_offset)
+/// Derive the download resume/range mode from a request and `model.TransferStart`.
+pub fn DownloadResume.from_request(req: model.HttpRequest, start: model.TransferStart) -> DownloadResume {
+    match start {
+        .ResumeFrom(offset) => {
+            if offset > 0 {
+                .ResumeAt(offset)
+            } else {
+                match req.range {
+                    .Some(r) => .ByteRange(r),
+                    .None => .Fresh,
+                }
+            }
+        },
+        .Fresh => match req.range {
+            .Some(r) => .ByteRange(r),
+            .None => .Fresh,
+        },
     }
-    if req.range_start is .Some(_) || req.range_end is .Some(_) {
-        return .ByteRange { start: req.range_start, end_inclusive: req.range_end }
-    }
-    .Fresh
 }
 
 /// Explicit transfer mode for `/usr/bin/curl` invocations.
@@ -321,7 +327,7 @@ pub fn build_curl_args(
     match mode {
         .Head { .. } | .BufferedRequest { .. } => {
             if model.header_get(merged, "range") is .None {
-                match build_range_value(req.range_start, req.range_end) {
+                match build_range_value(req.range) {
                     .Some(rv) => model.header_set(mut merged, "Range", rv),
                     .None => {},
                 }
@@ -329,16 +335,13 @@ pub fn build_curl_args(
         },
         .FileDownload { resume, .. } => {
             // Streaming downloads write raw wire bytes directly to disk without decoding Content-Encoding,
-            // so Accept-Encoding MUST always be forced to identity (even for fresh resume_offset == 0 transfers).
+            // so Accept-Encoding MUST always be forced to identity (even for fresh transfers).
             model.header_set(mut merged, "Accept-Encoding", "identity")
             match resume {
                 .Fresh => {},
-                .ByteRange { start, end_inclusive } => {
+                .ByteRange(r) => {
                     if model.header_get(merged, "range") is .None {
-                        match build_range_value(start, end_inclusive) {
-                            .Some(rv) => model.header_set(mut merged, "Range", rv),
-                            .None => {},
-                        }
+                        model.header_set(mut merged, "Range", r.header_value())
                     }
                 },
                 .ResumeAt(offset) => {
@@ -537,7 +540,7 @@ pub fn curl_send_in(
         final_url: if final_url.is_empty() { req.url.clone() } else { final_url },
         headers,
         body,
-        used_backend: "curl",
+        used_backend: .Curl,
     }
     if mode is .BufferedRequest { .. } {
         normalize_response_encoding(mut resp, std.num.max<u64>(req.max_response_bytes, DEFAULT_MAX_DECOMPRESSED_BYTES))?
@@ -556,22 +559,22 @@ pub fn curl_send(
     curl_send_in(config, req, tmp_dir)?
 }
 
-/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <resume_offset>` when resuming).
+/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <offset>` when resuming).
 /// Safe to invoke from `shareable` service layers (does not require `std.sys.Env`).
 pub fn curl_download_to_file_in(
     config: NetConfig,
     req: model.HttpRequest,
     dest_path: str,
-    resume_offset: u64,
+    start: model.TransferStart,
     tmp_dir: str,
-) -> u64
+) -> model.TransferWrite
     needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
     fails { model.AppError } {
     check_url_scheme_policy(config, req, req.url)?
     check_curl_host_policy(config, req, req.url)?
     let base = temp_base_path_in(tmp_dir, "dl")
     let hdr_path = "$base.hdr"
-    let resume = DownloadResume.from_request(req, resume_offset)
+    let resume = DownloadResume.from_request(req, start)
     let mode: CurlTransferMode = .FileDownload {
         header_dump_path: hdr_path.clone(),
         dest_path: dest_path.clone(),
@@ -594,25 +597,24 @@ pub fn curl_download_to_file_in(
     match resume {
         .ResumeAt(offset) => {
             if offset > 0 && status == 206 && st.len >= offset {
-                st.len - offset
+                .Resumed { offset, written: st.len - offset }
             } else {
-                st.len
+                .DowngradedToFull(st.len)
             }
         },
-        .Fresh | .ByteRange { .. } => st.len,
+        .Fresh | .ByteRange(_) => .Fresh(st.len),
     }
 }
 
-/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <resume_offset>` when resuming).
-/// Returns bytes written in this transfer.
+/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <offset>` when resuming).
 pub fn curl_download_to_file(
     config: NetConfig,
     req: model.HttpRequest,
     dest_path: str,
-    resume_offset: u64,
-) -> u64
+    start: model.TransferStart,
+) -> model.TransferWrite
     needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
     fails { model.AppError } {
     let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
-    curl_download_to_file_in(config, req, dest_path, resume_offset, tmp_dir)?
+    curl_download_to_file_in(config, req, dest_path, start, tmp_dir)?
 }

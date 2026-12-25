@@ -129,8 +129,8 @@ layer StubHttp: model.HttpTransport {
     fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         model.HttpResponse { status: 200, final_url: req.url.clone() }
     }
-    fn download_to_file(_req: model.HttpRequest, _dest_path: str, _resume_offset: u64) -> u64 fails { model.AppError } {
-        0u64
+    fn download_to_file(_req: model.HttpRequest, _dest_path: str, _start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        .Fresh(0u64)
     }
 }
 
@@ -323,9 +323,8 @@ test "run_postprocessors writes subtitles, thumbnail, and info json without ffmp
             model.Thumbnail { url: "https://example.com/small.jpg", width: 120, height: 90, preference: 0 },
             model.Thumbnail { url: "https://example.com/best.png", width: 1280, height: 720, preference: 1 },
         ]
-        let selected = model.SelectedDownload {
-            primary: mk_format("avc1", "mp4a", "mp4"),
-            output_path: "/tmp/out.mp4",
+        let selected = model.DownloadPlan.Single {
+            format: mk_format("avc1", "mp4a", "mp4"),
             ext: "mp4",
         }
         let opts = model.DownloadOptions.default()
@@ -467,7 +466,7 @@ test "BIO-16 audio quality best maps to VBR 0 and unknown audio_format fails con
         std.sys.Fs.make_dir_all("/tmp")?
         std.sys.write_text("/tmp/in.mp4", "video")?
         let info = model.MediaInfo.empty("v1", "Demo", "https://example.com/v1")
-        let selected = model.SelectedDownload { primary: mk_format("avc1", "mp4a", "mp4"), ext: "mp4" }
+        let selected = model.DownloadPlan.Single { format: mk_format("avc1", "mp4a", "mp4"), ext: "mp4" }
         let opts = model.DownloadOptions.default()
         opts.extract_audio = true
         opts.audio_format = "bogusfmt"
@@ -656,7 +655,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
         info_avi.thumbnails = [
             model.Thumbnail { url: "https://example.com/should-not-fetch.png", width: 640, height: 360, preference: 1 },
         ]
-        let sel_avi = model.SelectedDownload { primary: mk_format("mpeg4", "mp3", "avi"), ext: "avi" }
+        let sel_avi = model.DownloadPlan.Single { format: mk_format("mpeg4", "mp3", "avi"), ext: "avi" }
         let opts_avi = model.DownloadOptions.default()
         opts_avi.embed_subs = true
         opts_avi.embed_thumbnail = true
@@ -670,7 +669,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
 
         // 2. embed_thumbnail on unsupported .webm container must NOT fetch or write thumbnail file.
         std.sys.write_text("/tmp/clip.webm", "webm-bytes")?
-        let sel_webm = model.SelectedDownload { primary: mk_format("vp9", "opus", "webm"), ext: "webm" }
+        let sel_webm = model.DownloadPlan.Single { format: mk_format("vp9", "opus", "webm"), ext: "webm" }
         let opts_webm = model.DownloadOptions.default()
         opts_webm.embed_thumbnail = true
         let out_webm = run_postprocessors(info_avi, sel_webm, "/tmp/clip.webm", .None, opts_webm)?
@@ -682,7 +681,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
         setup_fake_ffmpeg()?
         std.sys.write_text("/tmp/ex.mp4", "video-bytes")?
         std.sys.write_text("/tmp/ex.postproc_audio.m4a", "extracted-m4a")?
-        let sel_ex = model.SelectedDownload { primary: mk_format("avc1", "mp4a", "mp4"), ext: "mp4" }
+        let sel_ex = model.DownloadPlan.Single { format: mk_format("avc1", "mp4a", "mp4"), ext: "mp4" }
         let opts_ex = model.DownloadOptions.default()
         opts_ex.extract_audio = true
         opts_ex.audio_format = "m4a"
@@ -738,9 +737,9 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
         setup_fake_ffmpeg()?
         std.sys.Fs.make_dir_all("/tmp")?
 
-        let selected = model.SelectedDownload {
-            primary: mk_format("avc1", "mp4a", "mp4"),
-            audio: .Some(mk_format("none", "mp4a.40.2", "m4a")),
+        let selected = model.DownloadPlan.Merge {
+            video: mk_format("avc1", "mp4a", "mp4"),
+            audio: mk_format("none", "mp4a.40.2", "m4a"),
             ext: "mp4",
         }
 

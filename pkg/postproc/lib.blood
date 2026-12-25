@@ -121,14 +121,14 @@ priv fn supports_embed_thumbnail(ext: str) -> bool {
     e == "mp4" || e == "m4a" || e == "m4v" || e == "mp3" || e == "mkv" || e == "flac"
 }
 
-priv fn default_extracted_audio_ext(cur_ext: str, selected: model.SelectedDownload) -> str {
+priv fn default_extracted_audio_ext(cur_ext: str, plan: model.DownloadPlan) -> str {
     let e = normalize_ext(cur_ext)
     if e == "mp3" || e == "m4a" || e == "opus" || e == "flac" || e == "wav" || e == "aac" || e == "ogg" {
         return e
     }
-    let ac = match selected.audio {
-        .Some(af) => model.ascii_lower(af.acodec)
-        .None => model.ascii_lower(selected.primary.acodec)
+    let ac = match plan {
+        .Merge { audio, .. } => model.ascii_lower(audio.acodec)
+        .Single { format, .. } => model.ascii_lower(format.acodec)
     }
     if ac.starts_with("opus") { return "opus" }
     if ac.starts_with("vorbis") { return "ogg" }
@@ -138,9 +138,9 @@ priv fn default_extracted_audio_ext(cur_ext: str, selected: model.SelectedDownlo
     "m4a"
 }
 
-priv fn target_audio_ext(target: AudioTarget, cur_ext: str, selected: model.SelectedDownload) -> str {
+priv fn target_audio_ext(target: AudioTarget, cur_ext: str, plan: model.DownloadPlan) -> str {
     match target {
-        .BestCopy => default_extracted_audio_ext(cur_ext, selected)
+        .BestCopy => default_extracted_audio_ext(cur_ext, plan)
         .Mp3(_) => "mp3"
         .Aac { m4a, .. } => if m4a { "m4a" } else { "aac" }
         .Opus(_) => "opus"
@@ -154,12 +154,12 @@ priv fn run_merge_stage(
     cur_path: str,
     cur_ext: str,
     audio_path: str,
-    selected: model.SelectedDownload,
+    plan: model.DownloadPlan,
     options: model.DownloadOptions,
 ) -> (str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
-    let target_ext = match selected.audio {
-        .Some(af) => choose_merge_container(selected.primary, af, options.merge_output_format)
-        .None => {
+    let target_ext = match plan {
+        .Merge { video, audio, .. } => choose_merge_container(video, audio, options.merge_output_format)
+        .Single { .. } => {
             let req = normalize_ext(options.merge_output_format)
             if !req.is_empty() { req } else { cur_ext.clone() }
         }
@@ -186,11 +186,11 @@ priv fn run_merge_stage(
 priv fn run_extract_audio_stage(
     cur_path: str,
     cur_ext: str,
-    selected: model.SelectedDownload,
+    plan: model.DownloadPlan,
     options: model.DownloadOptions,
 ) -> (str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
     let target = parse_audio_target(options.audio_format, options.audio_quality)?
-    let target_ext = target_audio_ext(target, cur_ext, selected)
+    let target_ext = target_audio_ext(target, cur_ext, plan)
     let stem = path_stem(cur_path)
     let final_path = "$stem.$target_ext"
     let tmp_path = "$stem.postproc_audio.$target_ext"
@@ -379,7 +379,7 @@ priv fn run_thumbnail_stage(
 /// Run the full post-processing pipeline on downloaded stream(s) and return the final output path.
 pub fn run_postprocessors(
     info: model.MediaInfo,
-    selected: model.SelectedDownload,
+    plan: model.DownloadPlan,
     video_path: str,
     audio_path: Option<str>,
     opts: model.DownloadOptions,
@@ -387,14 +387,14 @@ pub fn run_postprocessors(
     let cur_path = video_path.clone()
     let cur_ext = path_ext(cur_path)
     if cur_ext.is_empty() {
-        cur_ext = normalize_ext(selected.ext)
+        cur_ext = normalize_ext(plan.ext())
     }
 
     // 1. Merge separate video and audio streams.
     let merged = false
     match normalize_merge_input(audio_path) {
         .SeparateAudio(ap) => {
-            let (next_path, next_ext) = run_merge_stage(cur_path, cur_ext, ap, selected, opts)?
+            let (next_path, next_ext) = run_merge_stage(cur_path, cur_ext, ap, plan, opts)?
             cur_path = next_path
             cur_ext = next_ext
             merged = true
@@ -408,7 +408,7 @@ pub fn run_postprocessors(
         .Passthrough => {}
         .MergeOnly(_) => {}
         .ExtractAudio => {
-            let (next_path, next_ext) = run_extract_audio_stage(cur_path, cur_ext, selected, opts)?
+            let (next_path, next_ext) = run_extract_audio_stage(cur_path, cur_ext, plan, opts)?
             cur_path = next_path
             cur_ext = next_ext
         }

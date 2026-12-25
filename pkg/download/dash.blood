@@ -1010,20 +1010,17 @@ pub fn parse_dash_formats(manifest_url: str, content: str, base_headers: Vec<mod
 
 priv fn fetch_dash_bytes(url: str, byterange: Option<(u64, u64)>, headers: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<u8> needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
     let req_headers = clone_headers(headers)
-    let r_start: Option<u64> = .None
-    let r_end: Option<u64> = .None
+    let range_opt: Option<model.ByteRange> = .None
     if byterange is .Some(pair) {
         let (s, e) = pair
         model.header_set(mut req_headers, "Range", "bytes=$s-$e")
-        r_start = .Some(s)
-        r_end = .Some(e)
+        range_opt = .Some(.Inclusive { start: s, end: e })
     }
     let req = model.HttpRequest {
         url: url.clone(),
         method: .Get,
         headers: req_headers,
-        range_start: r_start,
-        range_end: r_end,
+        range: range_opt,
         backend: opts.http_backend,
         proxy: opts.proxy.clone(),
     }
@@ -1043,7 +1040,7 @@ priv fn pick_dash_track_index(tracks: Vec<DashTrack>, fmt: model.Format) -> Opti
         }
     }
     for i in 0u64..tracks.len() {
-        if !tracks[i].format.is_drm {
+        if tracks[i].format.access() is .Playable {
             return .Some(i)
         }
     }
@@ -1062,7 +1059,7 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
     let tracks = parse_dash_tracks(mpd_url, text, headers)?
     let idx = pick_dash_track_index(tracks, fmt) ?? fail model.format_not_found_err("DASH MPD contains no representations")
     let track = tracks[idx]
-    if track.format.is_drm {
+    if track.format.access() is .DrmProtected {
         fail model.download_err("DRM-protected DASH representation is not supported")
     }
     if track.segments.len() == 0 {
@@ -1110,14 +1107,15 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
             throttle_rate(cur_bytes, start_ns, opts.limit_rate)?
             let now_ns = std.sys.Clock.now()
             let speed = calc_speed_bps(cur_bytes, start_ns, now_ns)
-            model.ProgressSink.update(model.ProgressStats {
-                downloaded_bytes: cur_bytes,
-                total_bytes: 0,
+            model.ProgressSink.update(model.ProgressState.Downloading {
+                units: .Fragments {
+                    downloaded_bytes: cur_bytes,
+                    total_bytes: .None,
+                    frag_index: cur_frags,
+                    frag_count: n_segs,
+                },
                 speed_bps: speed,
-                eta_secs: 0.0,
-                frag_index: cur_frags,
-                frag_count: n_segs,
-                status: .Downloading,
+                eta_secs: .None,
                 label: dest_path.clone(),
             })
             sz

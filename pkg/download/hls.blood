@@ -881,20 +881,17 @@ priv fn find_bytes_cache(keys: Vec<str>, target: str) -> Option<u64> {
 
 priv fn fetch_hls_bytes(url: str, byterange: Option<ByteRange>, headers: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<u8> needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
     let req_headers = clone_headers(headers)
-    let r_start: Option<u64> = .None
-    let r_end: Option<u64> = .None
+    let range_opt: Option<model.ByteRange> = .None
     if byterange is .Some(br) {
         let end = br.offset + br.length - 1
         model.header_set(mut req_headers, "Range", "bytes=${br.offset}-$end")
-        r_start = .Some(br.offset)
-        r_end = .Some(end)
+        range_opt = .Some(.Inclusive { start: br.offset, end })
     }
     let req = model.HttpRequest {
         url: url.clone(),
         method: .Get,
         headers: req_headers,
-        range_start: r_start,
-        range_end: r_end,
+        range: range_opt,
         backend: opts.http_backend,
         proxy: opts.proxy.clone(),
     }
@@ -914,7 +911,7 @@ priv fn select_best_variant_url(formats: Vec<model.Format>) -> Option<str> {
     let best_score: f64 = -1.0
     for i in 0u64..formats.len() {
         let f = formats[i]
-        if !f.has_video && f.height == 0 && best_idx is .Some(_) {
+        if !f.stream_kind().has_video() && f.height == 0 && best_idx is .Some(_) {
             continue
         }
         let score = f.height.to_f64() * 100000.0 + f.tbr
@@ -1029,14 +1026,15 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
             throttle_rate(cur_bytes, start_ns, opts.limit_rate)?
             let now_ns = std.sys.Clock.now()
             let speed = calc_speed_bps(cur_bytes, start_ns, now_ns)
-            model.ProgressSink.update(model.ProgressStats {
-                downloaded_bytes: cur_bytes,
-                total_bytes: 0,
+            model.ProgressSink.update(model.ProgressState.Downloading {
+                units: .Fragments {
+                    downloaded_bytes: cur_bytes,
+                    total_bytes: .None,
+                    frag_index: cur_frags,
+                    frag_count: n_segs,
+                },
                 speed_bps: speed,
-                eta_secs: 0.0,
-                frag_index: cur_frags,
-                frag_count: n_segs,
-                status: .Downloading,
+                eta_secs: .None,
                 label: dest_path.clone(),
             })
             sz

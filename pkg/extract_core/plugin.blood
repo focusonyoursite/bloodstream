@@ -62,7 +62,7 @@ pub fn run_local_plugin(plugin_path: str, url: str) -> model.MediaInfo needs { s
     }
     let safe_formats: Vec<model.Format> = []
     for fmt in decoded.formats {
-        if fmt.is_drm { continue }
+        if fmt.access() is .DrmProtected { continue }
         let f_scheme = model.extract_scheme(fmt.url)
         if f_scheme == "http" || f_scheme == "https" {
             safe_formats.push(fmt.clone())

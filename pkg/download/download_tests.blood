@@ -71,18 +71,19 @@ test "compute_eta edge cases and normal calculation" {
     assert eta == 4.0
 }
 
-test "format_progress_line plain and colored output" {
-    let stats = model.ProgressStats {
-        downloaded_bytes: 524288,
-        total_bytes: 1048576,
+test "format_progress_line plain, colored, and silent output" {
+    let state = model.ProgressState.Downloading {
+        units: .Fragments {
+            downloaded_bytes: 524288,
+            total_bytes: .Some(1048576),
+            frag_index: 2,
+            frag_count: 4,
+        },
         speed_bps: 1048576.0,
-        eta_secs: 0.5,
-        frag_index: 2,
-        frag_count: 4,
-        status: .Downloading,
+        eta_secs: .Some(0.5),
         label: "video.mp4",
     }
-    let plain = format_progress_line(stats, false)
+    let plain = format_progress_line(state, .Plain)
     assert plain.contains("[download]")
     assert plain.contains("50.0%")
     assert plain.contains("512.0KiB / 1.0MiB")
@@ -90,29 +91,44 @@ test "format_progress_line plain and colored output" {
     assert plain.contains("(frag 2/4)")
     assert plain.contains("video.mp4")
 
-    let colored = format_progress_line(stats, true)
+    let colored = format_progress_line(state, .AnsiColor)
     assert colored.byte(0) == 27u8
     assert colored.contains("50.0%")
 
-    let done = format_progress_line(model.ProgressStats {
-        downloaded_bytes: 2048,
+    assert format_progress_line(state, .Silent) == ""
+
+    let done = format_progress_line(model.ProgressState.Finished {
         total_bytes: 2048,
-        status: .Finished,
         label: "done.mp4",
-    }, false)
+    }, .Plain)
     assert done.contains("[done]")
     assert done.contains("100.0%")
     assert !done.contains("ETA")
+
+    let post = format_progress_line(model.ProgressState.PostProcessing { label: "muxing" }, .Plain)
+    assert post.contains("[post]")
+    assert post.contains("muxing")
+
+    let q_opts = model.DownloadOptions.default()
+    q_opts.quiet = true
+    assert TerminalProgressMode.from_options(q_opts) == .Silent
+    let np_opts = model.DownloadOptions.default()
+    np_opts.no_progress = true
+    assert TerminalProgressMode.from_options(np_opts) == .Silent
+    let nc_opts = model.DownloadOptions.default()
+    nc_opts.no_color = true
+    assert TerminalProgressMode.from_options(nc_opts) == .Plain
+    assert TerminalProgressMode.from_options(model.DownloadOptions.default()) == .AnsiColor
 }
 
-test "ProgressSink.TerminalWith writes stderr and respects quiet" {
+test "ProgressSink.TerminalWith writes stderr and respects TerminalProgressMode.Silent" {
     provide { std.sys.Stdio.Capture } {
-        provide { ProgressSink.TerminalWith(false, false, false) } {
-            model.ProgressSink.update(model.ProgressStats {
-                downloaded_bytes: 100,
-                total_bytes: 200,
+        provide { ProgressSink.TerminalWith(.Plain) } {
+            model.ProgressSink.update(model.ProgressState.Downloading {
+                units: .Bytes { downloaded: 100, total: 200 },
                 speed_bps: 50.0,
-                status: .Downloading,
+                eta_secs: .None,
+                label: "",
             })
             model.ProgressSink.finish("clip.mp4", 200)
         }
@@ -122,15 +138,13 @@ test "ProgressSink.TerminalWith writes stderr and respects quiet" {
         assert err.ends_with("\n")
     }
     provide { std.sys.Stdio.Capture } {
-        provide { ProgressSink.TerminalWith(true, false, false) } {
-            model.ProgressSink.update(model.ProgressStats { downloaded_bytes: 10, total_bytes: 20 })
-            model.ProgressSink.finish("clip.mp4", 20)
-        }
-        assert std.sys.Stdio.Capture.stderr_text()? == ""
-    }
-    provide { std.sys.Stdio.Capture } {
-        provide { ProgressSink.TerminalWith(false, true, false) } {
-            model.ProgressSink.update(model.ProgressStats { downloaded_bytes: 10, total_bytes: 20 })
+        provide { ProgressSink.TerminalWith(.Silent) } {
+            model.ProgressSink.update(model.ProgressState.Downloading {
+                units: .Bytes { downloaded: 10, total: 20 },
+                speed_bps: 0.0,
+                eta_secs: .None,
+                label: "",
+            })
             model.ProgressSink.finish("clip.mp4", 20)
         }
         assert std.sys.Stdio.Capture.stderr_text()? == ""
@@ -361,8 +375,11 @@ layer MockRangeTransport(payload: Vec<u8>): model.HttpTransport {
         ])
     }
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
-        let start = req.range_start ?? 0u64
-        let end = req.range_end ?? (payload.len() - 1)
+        let (start, end) = match req.range {
+            .Some(.Inclusive { start, end }) => (start, end)
+            .Some(.From(start)) => (start, payload.len() - 1)
+            .None => (0u64, payload.len() - 1)
+        }
         let chunk = slice_vec(payload, start, end)
         model.HttpResponse {
             status: 206,
@@ -371,10 +388,10 @@ layer MockRangeTransport(payload: Vec<u8>): model.HttpTransport {
             body: chunk,
         }
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unexpected single-stream fallback")
     }
 }
@@ -419,10 +436,10 @@ layer MockHlsTransport(key_bytes: Vec<u8>, seg0_enc: Vec<u8>, seg1_enc: Vec<u8>)
         }
         fail model.http_status_err(404, req.url)
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }
@@ -469,10 +486,10 @@ layer MockDashTransport: model.HttpTransport {
         }
         fail model.http_status_err(404, req.url)
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }
@@ -506,12 +523,11 @@ layer MockSingleStreamTransport: model.HttpTransport needs { std.sys.Fs } {
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         ok_resp(req.url, std.bytes.of_str("hello world"), [])
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
-        let tail = if resume_offset == 0 {
-            std.bytes.of_str("hello world")
-        } else {
-            std.bytes.of_str("world")
+        let tail = match start {
+            .Fresh => std.bytes.of_str("hello world")
+            .ResumeFrom(_) => std.bytes.of_str("world")
         }
         let n = tail.len()
         let fd = std.sys.Fs.open(dest_path, .Append) catch {
@@ -521,7 +537,10 @@ layer MockSingleStreamTransport: model.HttpTransport needs { std.sys.Fs } {
         std.sys.Fs.write_all(fd, tail.view_of()) catch {
             e => fail model.io_err(e.path)
         }
-        n
+        match start {
+            .Fresh => .Fresh(n)
+            .ResumeFrom(offset) => .Resumed { offset, written: n }
+        }
     }
 }
 
@@ -553,10 +572,10 @@ layer MockProbeFallbackTransport: model.HttpTransport {
         }
         fail model.http_status_err(400, req.url)
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }
@@ -585,10 +604,10 @@ layer MockHlsResumeTransport: model.HttpTransport {
         }
         fail model.http_status_err(404, req.url)
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }
@@ -617,15 +636,14 @@ layer MockSmallRangeTransport: model.HttpTransport needs { std.sys.Fs } {
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         fail model.download_err("unexpected send for small single-stream range download")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
-        let _ = resume_offset
-        assert req.range_start == .Some(0u64)
-        assert req.range_end == .Some(4095u64)
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        let _ = start
+        assert req.range == .Some(.Inclusive { start: 0u64, end: 4095u64 })
         let data = make_pattern_bytes(4096)
         std.sys.Fs.write(dest_path, data) catch {
             e => fail model.io_err(e.path)
         }
-        4096
+        .Fresh(4096)
     }
 }
 
@@ -681,9 +699,9 @@ layer MockFlakyRetryTransport(fail_count: u64): model.HttpTransport needs { std.
         }
         ok_resp(req.url, std.bytes.of_str("OK"), [])
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
-        assert resume_offset == 0
+        assert start == .Fresh
         let n = dl_attempts.fetch_add(1u64, .Relaxed)
         if n < fail_count {
             fail model.network_err("transient reset")
@@ -691,7 +709,7 @@ layer MockFlakyRetryTransport(fail_count: u64): model.HttpTransport needs { std.
         std.sys.Fs.write(dest_path, std.bytes.of_str("hello")) catch {
             e => fail model.io_err(e.path)
         }
-        5
+        .Fresh(5)
     }
 }
 
@@ -880,10 +898,10 @@ test "SingleStreamState, ChunkState, and TransferOutcome prevent 416, non-resuma
     assert classify_single_stream_state(.Some(512), .None, false, true) == .Fresh
 
     // TransferOutcome reconciles 206 resume vs 200 OK full rewrite without double counting.
-    assert resolve_transfer_outcome(.Resuming(6), 5, .Some(11), .Some(11)) == .Resumed(11)
-    assert resolve_transfer_outcome(.Resuming(6), 11, .Some(11), .Some(11)) == .RestartedFromZero(11)
-    assert resolve_transfer_outcome(.Resuming(6), 11, .None, .Some(11)) == .RestartedFromZero(11)
-    assert resolve_transfer_outcome(.Fresh, 11, .Some(11), .Some(11)) == .RestartedFromZero(11)
+    assert resolve_transfer_outcome(.Resuming(6), .Resumed { offset: 6, written: 5 }, .Some(11), .Some(11)) == .Resumed(11)
+    assert resolve_transfer_outcome(.Resuming(6), .DowngradedToFull(11), .Some(11), .Some(11)) == .RestartedFromZero(11)
+    assert resolve_transfer_outcome(.Resuming(6), .Resumed { offset: 6, written: 11 }, .None, .Some(11)) == .RestartedFromZero(11)
+    assert resolve_transfer_outcome(.Fresh, .Fresh(11), .Some(11), .Some(11)) == .RestartedFromZero(11)
 
     // ChunkState classifies complete, partial, and oversized chunks cleanly.
     assert classify_chunk_state(.Some(100), 100, true) == .Complete
@@ -902,10 +920,10 @@ layer MockAlreadyCompleteTransport: model.HttpTransport {
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         fail model.http_status_err(416, "should not request range for already-complete .part")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.http_status_err(416, "download_to_file must not be called when .part is complete")
     }
 }
@@ -933,14 +951,14 @@ layer MockResumable200DowngradeTransport: model.HttpTransport needs { std.sys.Fs
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         fail model.download_err("unused")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
-        assert resume_offset == 6
+        assert start == .ResumeFrom(6)
         // Simulate server ignoring Range and returning 200 OK (truncate + full body).
         std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
             e => fail model.io_err(e.path)
         }
-        11
+        .DowngradedToFull(11)
     }
 }
 
@@ -968,10 +986,10 @@ layer MockNonResumableRetryTransport: model.HttpTransport needs { std.sys.Fs } {
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         fail model.download_err("unused")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
-        // Must NEVER receive resume_offset > 0 when server reports Accept-Ranges: none.
-        assert resume_offset == 0
+        // Must NEVER receive ResumeFrom when server reports Accept-Ranges: none.
+        assert start == .Fresh
         let attempt = calls.fetch_add(1u64, .Relaxed)
         if attempt == 0 {
             std.sys.Fs.write(dest_path, std.bytes.of_str("hel")) catch {
@@ -982,7 +1000,7 @@ layer MockNonResumableRetryTransport: model.HttpTransport needs { std.sys.Fs } {
         std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
             e => fail model.io_err(e.path)
         }
-        11
+        .Fresh(11)
     }
 }
 
@@ -1009,10 +1027,10 @@ layer MockHlsEagerInvalidIvTransport: model.HttpTransport {
         // Key or segment must NEVER be fetched when playlist IV is invalid.
         fail model.download_err("unexpected fetch of ${req.url} despite invalid playlist IV")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }
@@ -1076,14 +1094,13 @@ layer MockApproxSizeSingleStreamTransport: model.HttpTransport needs { std.sys.F
         }
         fail model.download_err("must not launch parallel range chunks from filesize_approx")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
-        assert req.range_start is .None
-        assert req.range_end is .None
-        assert resume_offset == 0
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        assert req.range is .None
+        assert start == .Fresh
         std.sys.Fs.write(dest_path, std.bytes.of_str("approx-body")) catch {
             e => fail model.io_err(e.path)
         }
-        11
+        .Fresh(11)
     }
 }
 
@@ -1114,9 +1131,9 @@ layer MockResumable206AndOversizedTransport: model.HttpTransport needs { std.sys
     fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         fail model.download_err("unused")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
-        if resume_offset == 6 {
+        if start == .ResumeFrom(6) {
             let fd = std.sys.Fs.open(dest_path, .Append) catch {
                 e => fail model.io_err(e.path)
             }
@@ -1124,13 +1141,13 @@ layer MockResumable206AndOversizedTransport: model.HttpTransport needs { std.sys
             std.sys.Fs.write_all(fd, std.bytes.of_str("world").view_of()) catch {
                 e => fail model.io_err(e.path)
             }
-            return 5
+            return .Resumed { offset: 6, written: 5 }
         }
-        assert resume_offset == 0
+        assert start == .Fresh
         std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
             e => fail model.io_err(e.path)
         }
-        11
+        .Fresh(11)
     }
 }
 
@@ -1165,10 +1182,10 @@ layer MockChunkStateTransport(status_code: u16, body: Vec<u8>): model.HttpTransp
             body: body.clone(),
         }
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
+        let _ = start
         fail model.download_err("unused")
     }
 }

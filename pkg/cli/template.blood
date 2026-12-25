@@ -42,10 +42,13 @@ priv fn lookup_template_field(
     if field == "channel_id" { return .Some(info.channel_id.clone()) }
     if field == "upload_date" { return .Some(info.upload_date.clone()) }
     if field == "duration" {
-        let secs = if info.duration > 0.0 { info.duration.to_u64() } else { 0u64 }
+        let secs = match info.media_duration() {
+            .Vod(d) => d.to_u64()
+            .Live | .Unknown => 0u64
+        }
         return .Some("$secs")
     }
-    if field == "duration_string" { return .Some(model.format_duration(info.duration)) }
+    if field == "duration_string" { return .Some(info.media_duration().display()) }
     if field == "view_count" { return .Some("${info.view_count}") }
     if field == "like_count" { return .Some("${info.like_count}") }
     if field == "extractor" { return .Some(info.extractor.clone()) }

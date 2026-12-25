@@ -5,21 +5,21 @@ namespace model
 pub shareable service HttpTransport {
     fn send(req: HttpRequest) -> HttpResponse fails { AppError };
     fn head(req: HttpRequest) -> HttpResponse fails { AppError };
-    /// Stream response body directly to `dest_path`, starting at `resume_offset`
-    /// when `resume_offset > 0` (HTTP Range / `-C`). Returns total bytes written
-    /// in this transfer.
-    fn download_to_file(req: HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { AppError };
+    /// Stream response body directly to `dest_path`, using `start` to distinguish
+    /// fresh writes from resumed transfers (HTTP Range / `-C`). Returns structured
+    /// write accounting distinguishing fresh, resumed, and 200 OK downgraded writes.
+    fn download_to_file(req: HttpRequest, dest_path: str, start: TransferStart) -> TransferWrite fails { AppError };
 }
 
 /// Optional progress sink for downloads and post-processing.
 pub shareable service ProgressSink default ProgressSink.Null {
-    fn update(stats: ProgressStats);
+    fn update(state: ProgressState);
     fn finish(label: str, total_bytes: u64);
 }
 
 pub layer ProgressSink.Null: ProgressSink {
-    fn update(stats: ProgressStats) {
-        let _ = stats
+    fn update(state: ProgressState) {
+        let _ = state
     }
     fn finish(label: str, total_bytes: u64) {
         let _ = label

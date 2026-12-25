@@ -351,69 +351,69 @@ test "select_formats handles complex selectors, fallbacks, sorting, and DRM" {
 
     // Default skips DRM format 999 and picks 313 + 251
     let def = select_formats(info, "", [], "")?
-    assert def.primary.format_id == "313"
-    assert def.needs_merge
-    match def.audio {
+    assert def.is_merge()
+    assert def.primary().format_id == "313"
+    match def.audio_format() {
         .Some(a) => assert a.format_id == "251"
         .None => fail model.format_not_found_err("expected audio track")
     }
 
     // Complex selector: <=1080p mp4 + bestaudio
     let sel = select_formats(info, "bv*[height<=1080][ext=mp4]+ba/b", [], "")?
-    assert sel.primary.format_id == "299"
-    assert sel.needs_merge
-    assert sel.ext == "mkv"
-    match sel.audio {
+    assert sel.primary().format_id == "299"
+    assert sel.is_merge()
+    assert sel.ext() == "mkv"
+    match sel.audio_format() {
         .Some(a) => assert a.format_id == "251"
         .None => fail model.format_not_found_err("expected audio track")
     }
 
     // Filter filesize + format_note substring + explicit merge ext
     let sel2 = select_formats(info, "bv[height<=1080][filesize<50M][format_note*=dash]+ba[ext=m4a]/b", [], "mp4")?
-    assert sel2.primary.format_id == "137"
-    assert sel2.ext == "mp4"
-    match sel2.audio {
+    assert sel2.primary().format_id == "137"
+    assert sel2.ext() == "mp4"
+    match sel2.audio_format() {
         .Some(a) => assert a.format_id == "140"
         .None => fail model.format_not_found_err("expected 140")
     }
 
     // Explicit format IDs including merge 137+140
     let explicit = select_formats(info, "137+140", [], "")?
-    assert explicit.primary.format_id == "137"
-    assert explicit.ext == "mp4"
-    assert explicit.needs_merge
+    assert explicit.primary().format_id == "137"
+    assert explicit.ext() == "mp4"
+    assert explicit.is_merge()
 
     // DRM strictly excluded, even when targeted by explicit format_id
     let drm_only = try select_formats(info, "bv[height>=2160][ext=mp4]", [], "")
     assert drm_only.is_err()
     let no_drm = select_formats(info, "bv[height>=2160][ext=mp4]/b", [], "")?
-    assert no_drm.primary.format_id == "313"
+    assert no_drm.primary().format_id == "313"
     let drm_explicit = try select_formats(info, "999", [], "")
     assert drm_explicit.is_err()
 
     // Ascending sort with +size picks smallest matching format
     let small = select_formats(info, "bv[height=1080]", ["+size"], "")?
-    assert small.primary.format_id == "248"
+    assert small.primary().format_id == "248"
 
     // Sort by ext prefers mp4 over webm at 1080p
     let mp4_pref = select_formats(info, "bv[height=1080]", ["ext", "+fps"], "")?
-    assert mp4_pref.primary.format_id == "137"
+    assert mp4_pref.primary().format_id == "137"
 
     // select_formats_for_opts defaults to bestaudio/best when extract_audio is true
     let audio_opts = model.DownloadOptions.default()
     audio_opts.extract_audio = true
     let aud = select_formats_for_opts(info, audio_opts)?
-    assert aud.primary.format_id == "251"
-    assert !aud.needs_merge
+    assert aud.primary().format_id == "251"
+    assert !aud.is_merge()
 
     // Filters: protocol, language, vcodec!=none, acodec!=none, fps>=60
     let flt_sel = select_formats(info, "bv[fps>=60][vcodec!=none][protocol=https]+ba[language=en][acodec!=none]", [], "")?
-    assert flt_sel.primary.format_id == "299"
-    assert flt_sel.needs_merge
+    assert flt_sel.primary().format_id == "299"
+    assert flt_sel.is_merge()
 
     // Worst selector
     let w = select_formats(info, "worstvideo", [], "")?
-    assert w.primary.format_id == "248"
+    assert w.primary().format_id == "248"
 
     // Unmatched selector returns error
     let miss = try select_formats(info, "bv[height>=9999]", [], "")
@@ -478,18 +478,16 @@ test "format_table, format_json, and print_lines produce expected output" {
     assert lines[5] == "137:mp4"
     assert lines[6] == "https://cdn.example.com/137.mp4"
 
-    // print_lines_at preserves playlist_index and omits secondary audio URL when needs_merge is false
-    let non_merge = model.SelectedDownload {
-        primary: sel.primary.clone(),
-        audio: sel.audio.clone(),
-        output_path: "",
+    // print_lines_at preserves playlist_index and prints a single URL for DownloadPlan.Single
+    let single_plan = model.DownloadPlan.Single {
+        format: sel.primary(),
         ext: "mp4",
-        needs_merge: false,
     }
     let idx_opts = model.DownloadOptions.default()
     idx_opts.get_url = true
     idx_opts.print_templates = ["%(playlist_index)02d:%(id)s"]
-    let printed_idx = print_lines_at(info, non_merge, idx_opts, 5)
+    let resolved_single = resolve_download(info, single_plan, idx_opts, "mp4", 5)
+    let printed_idx = print_lines_at(info, resolved_single, idx_opts, 5)
     let idx_lines = printed_idx.split("\n")
     assert idx_lines.len() == 2
     assert idx_lines[0] == "https://cdn.example.com/137.mp4"
@@ -575,21 +573,21 @@ test "BC-8: optional truthy [height?] filter, field alignment, and typed predica
     // [height] rejects audio-only formats (height == 0), while [height?] allows missing height
     assert (try select_formats(info, "ba[height]", [], "")).is_err()
     let opt_height = select_formats(info, "ba[height?]", [], "")?
-    assert opt_height.primary.format_id == "251"
+    assert opt_height.primary().format_id == "251"
     let req_height = select_formats(info, "bv[height]", [], "")?
-    assert req_height.primary.format_id == "313"
+    assert req_height.primary().format_id == "313"
 
     // Previously missing truthy fields are now aligned with matches_filter
     let approx = select_formats(info, "b[filesize_approx]", [], "")?
-    assert approx.primary.format_id == "251"
+    assert approx.primary().format_id == "251"
     let proto = select_formats(info, "b[protocol]", [], "")?
-    assert proto.primary.format_id == "313"
+    assert proto.primary().format_id == "313"
     let fid = select_formats(info, "b[format_id]", [], "")?
-    assert fid.primary.format_id == "313"
+    assert fid.primary().format_id == "313"
     let res = select_formats(info, "b[resolution]", [], "")?
-    assert res.primary.format_id == "313"
+    assert res.primary().format_id == "313"
     let has_url = select_formats(info, "b[url]", [], "")?
-    assert has_url.primary.format_id == "313"
+    assert has_url.primary().format_id == "313"
 
     // quality and preference truthy filters (unset == 0 -> missing; non-zero -> truthy)
     assert (try select_formats(info, "b[quality]", [], "")).is_err()
@@ -599,8 +597,8 @@ test "BC-8: optional truthy [height?] filter, field alignment, and typed predica
     let info_q = sample_info()
     info_q.formats[0].quality = 7
     info_q.formats[1].preference = 3
-    assert (select_formats(info_q, "b[quality]", [], "")?).primary.format_id == "18"
-    assert (select_formats(info_q, "b[preference]", [], "")?).primary.format_id == "137"
+    assert (select_formats(info_q, "b[quality]", [], "")?).primary().format_id == "18"
+    assert (select_formats(info_q, "b[preference]", [], "")?).primary().format_id == "137"
 
     // Known boolean fields are never "missing", so [has_video?] still rejects audio-only
     assert (try select_formats(info, "ba[has_video?]", [], "")).is_err()
@@ -610,7 +608,7 @@ test "BC-8: optional truthy [height?] filter, field alignment, and typed predica
     let info_unk = sample_info()
     info_unk.formats[7].vcodec = ""
     assert (try select_formats(info_unk, "ba[vcodec]", [], "")).is_err()
-    assert (select_formats(info_unk, "ba[vcodec?]", [], "")?).primary.format_id == "251"
+    assert (select_formats(info_unk, "ba[vcodec?]", [], "")?).primary().format_id == "251"
 
     // Unknown fields honor allow_missing
     assert (try select_formats(info, "b[custom_meta]", [], "")).is_err()

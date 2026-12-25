@@ -18,10 +18,9 @@ test "build_default_headers merges defaults and request overrides" {
 }
 
 test "build_range_value formats inclusive and open-ended ranges" {
-    assert build_range_value(.Some(10), .Some(99)) == .Some("bytes=10-99")
-    assert build_range_value(.Some(512), .None) == .Some("bytes=512-")
-    assert build_range_value(.None, .Some(63)) == .Some("bytes=0-63")
-    assert build_range_value(.None, .None) is .None
+    assert build_range_value(.Some(.Inclusive { start: 10, end: 99 })) == .Some("bytes=10-99")
+    assert build_range_value(.Some(.From(512))) == .Some("bytes=512-")
+    assert build_range_value(.None) is .None
 }
 
 test "is_bot_challenge distinguishes Cloudflare challenges from normal 403s" {
@@ -226,7 +225,7 @@ test "build_curl_args enforces CurlTransferMode invariants and forces Accept-Enc
     let fresh_req = model.HttpRequest.get("https://example.test/video.mp4").with_header("Accept-Encoding", "gzip")
     let fresh_cfg = NetConfig.default()
     fresh_cfg.default_headers.push(model.header("Accept-Encoding", "br"))
-    let fresh_resume = DownloadResume.from_request(fresh_req, 0)
+    let fresh_resume = DownloadResume.from_request(fresh_req, .Fresh)
     assert fresh_resume == .Fresh
     let fresh_args = build_curl_args(
         fresh_cfg,
@@ -245,8 +244,8 @@ test "build_curl_args enforces CurlTransferMode invariants and forces Accept-Enc
 
     // FileDownload with ByteRange (resume_offset == 0 + range bounds) emits Range and Accept-Encoding: identity, no -C.
     let ranged_req = model.HttpRequest.get("https://example.test/video.mp4").with_range(0, .Some(1023))
-    let range_resume = DownloadResume.from_request(ranged_req, 0)
-    assert range_resume == .ByteRange { start: .Some(0), end_inclusive: .Some(1023) }
+    let range_resume = DownloadResume.from_request(ranged_req, .Fresh)
+    assert range_resume == .ByteRange(.Inclusive { start: 0, end: 1023 })
     let range_args = build_curl_args(
         NetConfig.default(),
         ranged_req,
@@ -259,7 +258,7 @@ test "build_curl_args enforces CurlTransferMode invariants and forces Accept-Enc
 
     // FileDownload with ResumeAt(512) emits -C 512, Accept-Encoding: identity, and strips conflicting Range headers.
     let resume_req = req.with_range(0, .Some(1023)).with_header("Range", "bytes=0-1023")
-    let resume_mode = DownloadResume.from_request(resume_req, 512)
+    let resume_mode = DownloadResume.from_request(resume_req, .ResumeFrom(512))
     assert resume_mode == .ResumeAt(512)
     let args = build_curl_args(
         cfg,
@@ -358,7 +357,7 @@ test "blood_send_with_client handles redirects, gzip decoding, and cookie inject
         let resp = blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/start"))?
         assert resp.status == 200
         assert resp.final_url == "https://example.test/final"
-        assert resp.used_backend == "blood"
+        assert resp.used_backend == .Blood
         assert resp.text()? == "hello stubbed blood"
         assert resp.header("Content-Encoding") is .None
 
@@ -415,16 +414,16 @@ test "blood_download_with_client streams fresh and resumed transfers into MemFs"
     provide { std.sys.Clock.Fixed, std.sys.MemFs, http.Client.Stub(http.ClientStubConfig.empty()) } {
         // Fresh 200 download.
         http.ClientStubCtrl.on_get("/file.bin", 200, "hello")
-        let n1 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", 0)?
-        assert n1 == 5
+        let w1 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", .Fresh)?
+        assert w1 == .Fresh(5)
         assert std.sys.Fs.read_text("/dl.bin")? == "hello"
 
         // Resumed 206 partial download.
         http.ClientStubCtrl.clear_routes()
         http.ClientStubCtrl.clear_requests()
         http.ClientStubCtrl.on_get("/file.bin", 206, " world")
-        let n2 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", 5)?
-        assert n2 == 6
+        let w2 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", .ResumeFrom(5))?
+        assert w2 == .Resumed { offset: 5, written: 6 }
         assert std.sys.Fs.read_text("/dl.bin")? == "hello world"
         let seen = http.ClientStubCtrl.requests()
         assert seen[0].headers.get("Range") == .Some("bytes=5-")

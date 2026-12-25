@@ -49,3 +49,85 @@ test "app_error message formatting" {
     let e = http_status_err(403, "forbidden")
     assert e.message() == "http 403: forbidden"
 }
+
+test "Wave 3A model state machines and JSON wire compatibility" {
+    // BC-11: ByteRange, TransferStart, TransferWrite, ResolvedBackend
+    assert ByteRange.From(512).header_value() == "bytes=512-"
+    assert ByteRange.Inclusive { start: 0, end: 1023 }.header_value() == "bytes=0-1023"
+    assert TransferStart.from_offset(0) == .Fresh
+    assert TransferStart.from_offset(128) == .ResumeFrom(128)
+    assert TransferStart.ResumeFrom(128).offset() == 128
+    assert TransferWrite.Resumed { offset: 6, written: 5 }.bytes_written() == 5
+    assert TransferWrite.Resumed { offset: 6, written: 5 }.total_file_bytes() == 11
+    assert TransferWrite.DowngradedToFull(11).total_file_bytes() == 11
+    assert ResolvedBackend.Blood.as_str() == "blood"
+    assert ResolvedBackend.Curl.as_str() == "curl"
+
+    // BC-6: StreamKind, FormatAccess, FileSize
+    let fmt = Format {
+        format_id: "251",
+        url: "https://cdn.example.com/251.webm",
+        ext: "webm",
+        vcodec: "none",
+        acodec: "opus",
+        filesize_approx: 2048,
+    }
+    assert fmt.stream_kind() == .AudioOnly
+    assert !fmt.stream_kind().has_video()
+    assert fmt.stream_kind().has_audio()
+    assert fmt.access() == .Playable
+    assert fmt.file_size() == .Approx(2048)
+    assert fmt.file_size().exact_bytes() is .None
+    assert fmt.file_size().display() == "~2.0KiB"
+    assert fmt.resolution_label() == "audio only"
+
+    let drm_fmt = Format {
+        format_id: "999",
+        url: "https://cdn.example.com/drm.mp4",
+        vcodec: "avc1",
+        acodec: "mp4a",
+        filesize: 4096,
+        is_drm: true,
+    }
+    assert drm_fmt.stream_kind() == .Muxed
+    assert drm_fmt.access() == .DrmProtected
+    assert drm_fmt.file_size() == .Exact(4096)
+    assert drm_fmt.file_size().exact_bytes() == .Some(4096)
+    assert drm_fmt.file_size().display() == "4.0KiB"
+
+    // BC-7: MediaDuration, with_fallback_format, ExtractedMedia, and JSON wire keys unchanged
+    let info = MediaInfo.empty("wire01", "Wire Clip", "https://example.com/wire01")
+    info.url = "https://cdn.example.com/wire01.mp4"
+    info.is_live = true
+    assert info.media_duration() == .Live
+    assert info.media_duration().display() == "LIVE"
+    info.is_live = false
+    info.duration = 95.0
+    assert info.media_duration() == .Vod(95.0)
+    assert info.media_duration().display() == "01:35"
+
+    let with_fb = info.with_fallback_format()
+    assert with_fb.formats.len() == 1
+    assert with_fb.formats[0].format_id == "0"
+    assert with_fb.formats[0].ext == "mp4"
+    assert with_fb.classify() is .Single(_)
+
+    let encoded = std.json.encode(with_fb)
+    assert encoded.contains("\"is_live\"")
+    assert encoded.contains("\"is_playlist\"")
+    assert encoded.contains("\"has_video\"")
+    assert encoded.contains("\"has_audio\"")
+    assert encoded.contains("\"is_drm\"")
+    assert encoded.contains("\"filesize_approx\"")
+    let decoded = std.json.decode<MediaInfo>(encoded)?
+    assert decoded == with_fb
+
+    // BC-5: DownloadPlan and ResolvedDownload
+    let plan = DownloadPlan.Merge { video: drm_fmt.clone(), audio: fmt.clone(), ext: "mkv" }
+    assert plan.is_merge()
+    assert plan.primary().format_id == "999"
+    assert plan.audio_format() is .Some(a) && a.format_id == "251"
+    let resolved = ResolvedDownload { plan, output_path: "/out/wire01.mkv", ext: "mkv" }
+    assert resolved.primary().format_id == "999"
+    assert resolved.audio_format() is .Some(_)
+}

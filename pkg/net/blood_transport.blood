@@ -23,13 +23,11 @@ pub fn build_default_headers(
     out
 }
 
-/// Format HTTP `Range` header value from optional inclusive bounds.
-pub fn build_range_value(start: Option<u64>, end_inclusive: Option<u64>) -> Option<str> {
-    match (start, end_inclusive) {
-        (.Some(s), .Some(e)) => .Some("bytes=$s-$e"),
-        (.Some(s), .None) => .Some("bytes=$s-"),
-        (.None, .Some(e)) => .Some("bytes=0-$e"),
-        (.None, .None) => .None,
+/// Format HTTP `Range` header value from an optional `model.ByteRange`.
+pub fn build_range_value(range: Option<model.ByteRange>) -> Option<str> {
+    match range {
+        .Some(r) => .Some(r.header_value()),
+        .None => .None,
     }
 }
 
@@ -164,19 +162,22 @@ priv fn build_http_request(
     creq
 }
 
-priv fn prepare_req_headers_with_range(req: model.HttpRequest, resume_offset: u64) -> Vec<model.Header> {
+priv fn prepare_req_headers_with_range(req: model.HttpRequest, start: model.TransferStart) -> Vec<model.Header> {
     let hdrs: Vec<model.Header> = []
     for h in req.headers {
         hdrs.push(h.clone())
     }
     if model.header_get(hdrs, "range") is .None {
-        if resume_offset > 0 {
-            model.header_set(mut hdrs, "Range", "bytes=$resume_offset-")
-        } else {
-            match build_range_value(req.range_start, req.range_end) {
-                .Some(rv) => model.header_set(mut hdrs, "Range", rv),
-                .None => {},
-            }
+        match start {
+            .ResumeFrom(offset) => {
+                model.header_set(mut hdrs, "Range", "bytes=$offset-")
+            },
+            .Fresh => {
+                match build_range_value(req.range) {
+                    .Some(rv) => model.header_set(mut hdrs, "Range", rv),
+                    .None => {},
+                }
+            },
         }
     }
     hdrs
@@ -245,7 +246,7 @@ pub fn blood_send_with_client(
     let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
     let cur_url = req.url.clone()
     let cur_method = req.method
-    let cur_headers = prepare_req_headers_with_range(req, 0)
+    let cur_headers = prepare_req_headers_with_range(req, .Fresh)
     let cur_body: Vec<u8> = []
     cur_body.push_bytes(req.body.view_of())
     let hops: u64 = 0
@@ -301,7 +302,7 @@ pub fn blood_send_with_client(
             final_url: cur_url,
             headers,
             body,
-            used_backend: "blood",
+            used_backend: .Blood,
         }
         if !(cur_method is .Head) {
             normalize_response_encoding(mut resp, std.num.max<u64>(req.max_response_bytes, DEFAULT_MAX_DECOMPRESSED_BYTES))?
@@ -327,17 +328,17 @@ priv fn write_all_at(fd: std.os.Fd, offset: u64, data: [u8]) needs { std.sys.Fs 
 }
 
 /// Stream a response body directly to `dest_path` using the active `http.Client` layer.
-/// Sends `Range: bytes=<resume_offset>-` when `resume_offset > 0` and requests `Accept-Encoding: identity`
-/// so byte offsets map directly to file offsets. Returns bytes written in this transfer.
+/// Sends `Range: bytes=<offset>-` on `.ResumeFrom(offset)` and requests `Accept-Encoding: identity`
+/// so byte offsets map directly to file offsets.
 pub fn blood_download_with_client(
     config: NetConfig,
     req: model.HttpRequest,
     dest_path: str,
-    resume_offset: u64,
-) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { model.AppError } {
+    start: model.TransferStart,
+) -> model.TransferWrite needs { http.Client, std.sys.Clock, std.sys.Fs } fails { model.AppError } {
     let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
     let cur_url = req.url.clone()
-    let cur_headers = prepare_req_headers_with_range(req, resume_offset)
+    let cur_headers = prepare_req_headers_with_range(req, start)
     model.header_set(mut cur_headers, "Accept-Encoding", "identity")
     let hops: u64 = 0
     loop {
@@ -387,7 +388,8 @@ pub fn blood_download_with_client(
             fail model.http_status_err(status, "download failed for $cur_url")
         }
         defer http.Client.close_body_quiet(move body_handle)
-        let start_offset: u64 = if resume_offset > 0 && status == 206 { resume_offset } else { 0 }
+        let req_offset = start.offset()
+        let start_offset: u64 = if req_offset > 0 && status == 206 { req_offset } else { 0 }
         let open_how = if start_offset > 0 { std.sys.OpenHow.ReadWriteCreate } else { std.sys.OpenHow.Truncate }
         let fd = std.sys.Fs.open(dest_path, open_how) catch {
             e => fail model.io_err("cannot open destination $dest_path: ${std.text.show(e)}")
@@ -404,7 +406,16 @@ pub fn blood_download_with_client(
             }
             if chunk.done { break }
         }
-        return written
+        return match start {
+            .Fresh => .Fresh(written),
+            .ResumeFrom(offset) => {
+                if status == 206 {
+                    .Resumed { offset, written }
+                } else {
+                    .DowngradedToFull(written)
+                }
+            },
+        }
     }
 }
 
@@ -435,12 +446,12 @@ pub fn blood_download_to_file(
     config: NetConfig,
     req: model.HttpRequest,
     dest_path: str,
-    resume_offset: u64,
-) -> u64
+    start: model.TransferStart,
+) -> model.TransferWrite
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Fs }
     fails { model.AppError } {
     let rcfg = reactor_config_for(config, req)
     provide { http.DnsLookup, http.Client.Reactor(rcfg) } {
-        blood_download_with_client(config, req, dest_path, resume_offset)?
+        blood_download_with_client(config, req, dest_path, start)?
     }
 }

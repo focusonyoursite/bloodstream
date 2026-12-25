@@ -107,8 +107,7 @@ pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.Down
         url: url.clone(),
         method: .Get,
         headers: range_headers,
-        range_start: .Some(0),
-        range_end: .Some(0),
+        range: .Some(.Inclusive { start: 0, end: 0 }),
         backend: opts.http_backend,
         proxy: opts.proxy.clone(),
     }
@@ -178,10 +177,8 @@ priv fn TransferOutcome.total_bytes(outcome: TransferOutcome) -> u64 {
 priv fn plan_http_transfer(probed_total: u64, supports_ranges: bool, fmt: model.Format, opts: model.DownloadOptions) -> HttpTransferPlan {
     let exact_total: Option<u64> = if probed_total > 0 {
         .Some(probed_total)
-    } else if fmt.filesize > 0 {
-        .Some(fmt.filesize)
     } else {
-        .None
+        fmt.file_size().exact_bytes()
     }
     let conc = clamp_concurrency(opts.http_connections, 4)
     let min_chunk = if opts.http_chunk_size > 0 { opts.http_chunk_size } else { 524288u64 }
@@ -233,28 +230,34 @@ priv fn classify_single_stream_state(existing_part: Option<u64>, total_hint: Opt
     }
 }
 
-/// Reconcile a single-stream `download_to_file` result against the actual `.part` size
+/// Reconcile a single-stream `model.TransferWrite` result against the actual `.part` size
 /// on disk so a server `200 OK` downgrade from a resume attempt never double-counts bytes.
-priv fn resolve_transfer_outcome(state: SingleStreamState, written: u64, disk_size: Option<u64>, total_hint: Option<u64>) -> TransferOutcome {
+priv fn resolve_transfer_outcome(state: SingleStreamState, write: model.TransferWrite, disk_size: Option<u64>, total_hint: Option<u64>) -> TransferOutcome {
     match state {
         .AlreadyComplete(sz) => .Resumed(sz)
-        .Fresh => .RestartedFromZero(disk_size ?? written)
+        .Fresh => .RestartedFromZero(disk_size ?? write.bytes_written())
         .Resuming(offset) => {
-            match disk_size {
-                .Some(sz) => {
-                    if sz == offset + written {
-                        .Resumed(sz)
-                    } else {
-                        .RestartedFromZero(sz)
-                    }
-                }
-                .None => {
-                    if total_hint is .Some(expected) {
-                        if written == expected {
-                            return .RestartedFromZero(written)
+            match write {
+                .DowngradedToFull(n) => .RestartedFromZero(disk_size ?? n)
+                .Fresh(n) => .RestartedFromZero(disk_size ?? n)
+                .Resumed { offset: w_off, written } => {
+                    match disk_size {
+                        .Some(sz) => {
+                            if sz == w_off + written {
+                                .Resumed(sz)
+                            } else {
+                                .RestartedFromZero(sz)
+                            }
+                        }
+                        .None => {
+                            if total_hint is .Some(expected) {
+                                if written == expected {
+                                    return .RestartedFromZero(written)
+                                }
+                            }
+                            .Resumed(if w_off > 0 { w_off + written } else { offset + written })
                         }
                     }
-                    .Resumed(offset + written)
                 }
             }
         }
@@ -302,15 +305,14 @@ priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, de
                 if resumable {
                     if total_hint is .Some(total) {
                         if total > 0 {
-                            req.range_start = .Some(0)
-                            req.range_end = .Some(total - 1)
+                            req.range = .Some(.Inclusive { start: 0, end: total - 1 })
                         }
                     }
                 }
-                match try model.HttpTransport.download_to_file(req, part_path, 0u64) {
-                    .Ok(n) => {
+                match try model.HttpTransport.download_to_file(req, part_path, .Fresh) {
+                    .Ok(w) => {
                         let disk_sz = file_size_if_exists(part_path)
-                        break resolve_transfer_outcome(state, n, disk_sz, total_hint)
+                        break resolve_transfer_outcome(state, w, disk_sz, total_hint)
                     }
                     .Err(err) => {
                         if !is_retryable_err(err) || !policy.can_retry(attempt) {
@@ -321,10 +323,10 @@ priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, de
             }
             .Resuming(resume_offset) => {
                 let req = make_request(fmt.url, headers, opts)
-                match try model.HttpTransport.download_to_file(req, part_path, resume_offset) {
-                    .Ok(n) => {
+                match try model.HttpTransport.download_to_file(req, part_path, .ResumeFrom(resume_offset)) {
+                    .Ok(w) => {
                         let disk_sz = file_size_if_exists(part_path)
-                        break resolve_transfer_outcome(state, n, disk_sz, total_hint)
+                        break resolve_transfer_outcome(state, w, disk_sz, total_hint)
                     }
                     .Err(err) => {
                         if !is_retryable_err(err) || !policy.can_retry(attempt) {
@@ -354,12 +356,15 @@ priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, de
         .Some(t) => if t > 0 { t } else { final_bytes }
         .None => if fmt.filesize_approx > 0 { fmt.filesize_approx } else { final_bytes }
     }
-    model.ProgressSink.update(model.ProgressStats {
-        downloaded_bytes: final_bytes,
-        total_bytes: report_total,
+    let units: model.ProgressUnits = if report_total > 0 {
+        .Bytes { downloaded: final_bytes, total: report_total }
+    } else {
+        .Indeterminate { downloaded_bytes: final_bytes }
+    }
+    model.ProgressSink.update(model.ProgressState.Downloading {
+        units,
         speed_bps: speed,
-        eta_secs: 0.0,
-        status: .Downloading,
+        eta_secs: .None,
         label: dest_path.clone(),
     })
     model.ProgressSink.finish(dest_path, final_bytes)
@@ -386,8 +391,7 @@ priv fn download_range_chunk(url: str, headers: Vec<model.Header>, opts: model.D
         url: url.clone(),
         method: .Get,
         headers: req_headers,
-        range_start: .Some(fetch_start),
-        range_end: .Some(end),
+        range: .Some(.Inclusive { start: fetch_start, end }),
         backend: opts.http_backend,
         proxy: opts.proxy.clone(),
     }
@@ -440,14 +444,15 @@ pub fn download_http(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
                     throttle_rate(cur, start_ns, opts.limit_rate)?
                     let now_ns = std.sys.Clock.now()
                     let speed = calc_speed_bps(cur, start_ns, now_ns)
-                    model.ProgressSink.update(model.ProgressStats {
-                        downloaded_bytes: cur,
-                        total_bytes: exact_total,
+                    model.ProgressSink.update(model.ProgressState.Downloading {
+                        units: .Fragments {
+                            downloaded_bytes: cur,
+                            total_bytes: .Some(exact_total),
+                            frag_index: frags,
+                            frag_count: n_chunks,
+                        },
                         speed_bps: speed,
-                        eta_secs: compute_eta(cur, exact_total, speed),
-                        frag_index: frags,
-                        frag_count: n_chunks,
-                        status: .Downloading,
+                        eta_secs: .Some(compute_eta(cur, exact_total, speed)),
                         label: dest_path.clone(),
                     })
                     sz

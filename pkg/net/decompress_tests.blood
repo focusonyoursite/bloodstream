@@ -76,7 +76,7 @@ test "normalize_response_encoding decodes body and strips Content-Encoding" {
             model.header("Content-Type", "text/plain"),
         ],
         body: gz,
-        used_backend: "blood",
+        used_backend: .Blood,
     }
     normalize_response_encoding(mut resp, 4096)?
     assert resp.text()? == src

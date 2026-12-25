@@ -47,11 +47,11 @@ priv layer MockGenericHttp: model.HttpTransport {
         }
         fail model.network_err("HEAD disabled")
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         let _ = req
         let _ = dest_path
-        let _ = resume_offset
-        0
+        let _ = start
+        .Fresh(0)
     }
 }
 

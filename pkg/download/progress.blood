@@ -55,30 +55,88 @@ priv fn format_bar(pct: f64, width: u64) -> str {
     b.to_str() ?? "[]"
 }
 
-/// Format a single-line ANSI carriage-return progress readout (without leading `\r`).
-pub fn format_progress_line(stats: model.ProgressStats, use_color: bool) -> str {
-    let pct: f64 = if stats.total_bytes > 0 {
-        stats.downloaded_bytes.to_f64() * 100.0 / stats.total_bytes.to_f64()
-    } else if stats.frag_count > 0 {
-        stats.frag_index.to_f64() * 100.0 / stats.frag_count.to_f64()
-    } else if stats.status == .Finished {
-        100.0
+/// Explicit terminal rendering mode for progress reporting.
+@derive(Copy, Eq, Show)
+pub enum TerminalProgressMode {
+    Silent
+    Plain
+    AnsiColor
+}
+
+/// Derive `TerminalProgressMode` from parsed CLI `DownloadOptions`.
+pub fn TerminalProgressMode.from_options(opts: model.DownloadOptions) -> TerminalProgressMode {
+    if opts.quiet || opts.no_progress {
+        .Silent
+    } else if opts.no_color {
+        .Plain
     } else {
-        0.0
+        .AnsiColor
+    }
+}
+
+/// Format a single-line ANSI carriage-return progress readout (without leading `\r`).
+/// Returns `""` when `mode` is `.Silent`.
+pub fn format_progress_line(state: model.ProgressState, mode: TerminalProgressMode) -> str {
+    if mode is .Silent {
+        return ""
+    }
+    let use_color = mode is .AnsiColor
+
+    let prefix = match state {
+        .Downloading { .. } => "[download]"
+        .Finished { .. } => "[done]"
+        .PostProcessing { .. } => "[post]"
+    }
+    let color = match state {
+        .Downloading { .. } => "36"
+        .Finished { .. } => "32"
+        .PostProcessing { .. } => "33"
+    }
+
+    let (dl_bytes, total_opt, speed_bps, eta_opt, frags_opt, label, is_downloading): (
+        u64,
+        Option<u64>,
+        f64,
+        Option<f64>,
+        Option<(u64, u64)>,
+        str,
+        bool,
+    ) = match state {
+        .Downloading { units, speed_bps, eta_secs, label } => {
+            let (dl, tot, frags): (u64, Option<u64>, Option<(u64, u64)>) = match units {
+                .Indeterminate { downloaded_bytes } => (downloaded_bytes, .None, .None)
+                .Bytes { downloaded, total } => {
+                    let t: Option<u64> = if total > 0 { .Some(total) } else { .None }
+                    (downloaded, t, .None)
+                }
+                .Fragments { downloaded_bytes, total_bytes, frag_index, frag_count } => {
+                    let t: Option<u64> = match total_bytes {
+                        .Some(n) => if n > 0 { .Some(n) } else { .None }
+                        .None => .None
+                    }
+                    let f: Option<(u64, u64)> = if frag_count > 0 { .Some((frag_index, frag_count)) } else { .None }
+                    (downloaded_bytes, t, f)
+                }
+            }
+            (dl, tot, speed_bps, eta_secs, frags, label.clone(), true)
+        }
+        .PostProcessing { label } => (0u64, .None, 0.0, .None, .None, label.clone(), false)
+        .Finished { total_bytes, label } => {
+            let t: Option<u64> = if total_bytes > 0 { .Some(total_bytes) } else { .None }
+            (total_bytes, t, 0.0, .None, .None, label.clone(), false)
+        }
+    }
+
+    let pct: f64 = match total_opt {
+        .Some(total) => dl_bytes.to_f64() * 100.0 / total.to_f64()
+        .None => match frags_opt {
+            .Some((fi, fc)) => fi.to_f64() * 100.0 / fc.to_f64()
+            .None => if state is .Finished { .. } { 100.0 } else { 0.0 }
+        }
     }
 
     let b = std.bytes.Bytes.with_capacity(128)
-    let prefix = match stats.status {
-        .Downloading => "[download]"
-        .Finished => "[done]"
-        .PostProcessing => "[post]"
-    }
     if use_color {
-        let color = match stats.status {
-            .Downloading => "36"
-            .Finished => "32"
-            .PostProcessing => "33"
-        }
         push_ansi(mut b, color)
         b.push_str(prefix)
         push_ansi(mut b, "0")
@@ -92,16 +150,17 @@ pub fn format_progress_line(stats: model.ProgressStats, use_color: bool) -> str 
     b.push_str(format_bar(pct, 20))
     b.push_byte(' ')
 
-    let dl_str = model.format_bytes(stats.downloaded_bytes)
-    if stats.total_bytes > 0 {
-        b.push_str(dl_str)
-        b.push_str(" / ")
-        b.push_str(model.format_bytes(stats.total_bytes))
-    } else {
-        b.push_str(dl_str)
+    let dl_str = model.format_bytes(dl_bytes)
+    match total_opt {
+        .Some(total) => {
+            b.push_str(dl_str)
+            b.push_str(" / ")
+            b.push_str(model.format_bytes(total))
+        }
+        .None => b.push_str(dl_str)
     }
 
-    let speed_u64 = if stats.speed_bps > 0.0 { stats.speed_bps.to_u64() } else { 0u64 }
+    let speed_u64 = if speed_bps > 0.0 { speed_bps.to_u64() } else { 0u64 }
     b.push_str(" at ")
     if use_color {
         push_ansi(mut b, "32")
@@ -116,27 +175,30 @@ pub fn format_progress_line(stats: model.ProgressStats, use_color: bool) -> str 
         push_ansi(mut b, "0")
     }
 
-    let eta = if stats.eta_secs > 0.0 {
-        stats.eta_secs
-    } else {
-        compute_eta(stats.downloaded_bytes, stats.total_bytes, stats.speed_bps)
-    }
-    if stats.status == .Downloading && stats.total_bytes > 0 && stats.downloaded_bytes < stats.total_bytes && eta > 0.0 {
-        b.push_str(" ETA ")
-        b.push_str(model.format_duration(eta))
+    if is_downloading {
+        if total_opt is .Some(total) && dl_bytes < total {
+            let eta = match eta_opt {
+                .Some(e) => if e > 0.0 { e } else { compute_eta(dl_bytes, total, speed_bps) }
+                .None => compute_eta(dl_bytes, total, speed_bps)
+            }
+            if eta > 0.0 {
+                b.push_str(" ETA ")
+                b.push_str(model.format_duration(eta))
+            }
+        }
     }
 
-    if stats.frag_count > 0 {
+    if frags_opt is .Some((frag_index, frag_count)) {
         b.push_str(" (frag ")
-        b.push_u64(stats.frag_index)
+        b.push_u64(frag_index)
         b.push_byte('/')
-        b.push_u64(stats.frag_count)
+        b.push_u64(frag_count)
         b.push_byte(')')
     }
 
-    if !stats.label.is_empty() {
+    if !label.is_empty() {
         b.push_byte(' ')
-        b.push_str(stats.label)
+        b.push_str(label)
     }
 
     b.to_str() ?? "[download]"
@@ -150,44 +212,34 @@ priv fn write_stderr_line(s: str) needs { std.sys.Stdio } {
 /// Terminal progress sink writing carriage-returned single-line updates to stderr
 /// and finishing with a trailing newline.
 pub layer ProgressSink.Terminal: model.ProgressSink needs { std.sys.Stdio } {
-    fn update(stats: model.ProgressStats) {
-        let use_color = std.sys.Stdio.is_tty(2)
-        let line = format_progress_line(stats, use_color)
+    fn update(state: model.ProgressState) {
+        let mode: TerminalProgressMode = if std.sys.Stdio.is_tty(2) { .AnsiColor } else { .Plain }
+        let line = format_progress_line(state, mode)
         write_stderr_line("\r$line")
     }
     fn finish(label: str, total_bytes: u64) {
-        let use_color = std.sys.Stdio.is_tty(2)
-        let stats = model.ProgressStats {
-            downloaded_bytes: total_bytes,
-            total_bytes,
-            status: .Finished,
-            label: label.clone(),
-        }
-        let line = format_progress_line(stats, use_color)
+        let mode: TerminalProgressMode = if std.sys.Stdio.is_tty(2) { .AnsiColor } else { .Plain }
+        let state = model.ProgressState.Finished { total_bytes, label: label.clone() }
+        let line = format_progress_line(state, mode)
         write_stderr_line("\r$line\n")
     }
 }
 
-/// Configurable terminal progress sink respecting `quiet`, `no_progress`, and `use_color`.
-pub layer ProgressSink.TerminalWith(quiet: bool, no_progress: bool, use_color: bool): model.ProgressSink needs { std.sys.Stdio } {
-    fn update(stats: model.ProgressStats) {
-        if quiet || no_progress {
+/// Configurable terminal progress sink governed by an explicit `TerminalProgressMode`.
+pub layer ProgressSink.TerminalWith(mode: TerminalProgressMode): model.ProgressSink needs { std.sys.Stdio } {
+    fn update(state: model.ProgressState) {
+        if mode is .Silent {
             return
         }
-        let line = format_progress_line(stats, use_color)
+        let line = format_progress_line(state, mode)
         write_stderr_line("\r$line")
     }
     fn finish(label: str, total_bytes: u64) {
-        if quiet || no_progress {
+        if mode is .Silent {
             return
         }
-        let stats = model.ProgressStats {
-            downloaded_bytes: total_bytes,
-            total_bytes,
-            status: .Finished,
-            label: label.clone(),
-        }
-        let line = format_progress_line(stats, use_color)
+        let state = model.ProgressState.Finished { total_bytes, label: label.clone() }
+        let line = format_progress_line(state, mode)
         write_stderr_line("\r$line\n")
     }
 }

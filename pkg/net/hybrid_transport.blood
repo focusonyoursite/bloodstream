@@ -215,20 +215,20 @@ priv fn download_file_in(
     config: NetConfig,
     req: model.HttpRequest,
     dest: str,
-    resume_offset: u64,
+    start: model.TransferStart,
     tmp_dir: str,
-) -> u64
+) -> model.TransferWrite
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
     fails { model.AppError } {
     let plan = resolve_transport_plan(config, req)?
     match plan {
-        .BloodOnly => blood_download_to_file(config, req, dest, resume_offset)?,
-        .CurlOnly { .. } => curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?,
-        .BloodWithCurlFallback => match (try blood_download_to_file(config, req, dest, resume_offset)) {
-            .Ok(n) => n,
+        .BloodOnly => blood_download_to_file(config, req, dest, start)?,
+        .CurlOnly { .. } => curl_download_to_file_in(config, req, dest, start, tmp_dir)?,
+        .BloodWithCurlFallback => match (try blood_download_to_file(config, req, dest, start)) {
+            .Ok(w) => w,
             .Err(err) => {
                 if plan.allows_curl_fallback(err) {
-                    return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
+                    return curl_download_to_file_in(config, req, dest, start, tmp_dir)?
                 }
                 fail err
             },
@@ -237,17 +237,16 @@ priv fn download_file_in(
 }
 
 /// Stream a download to `dest` via hybrid Blood-first + transparent curl fallback routing.
-/// Returns bytes written in this transfer.
 pub fn download_file(
     config: NetConfig,
     req: model.HttpRequest,
     dest: str,
-    resume_offset: u64,
-) -> u64
+    start: model.TransferStart,
+) -> model.TransferWrite
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env }
     fails { model.AppError } {
     let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
-    download_file_in(config, req, dest, resume_offset, tmp_dir)?
+    download_file_in(config, req, dest, start, tmp_dir)?
 }
 
 priv fn clone_as_head(req: model.HttpRequest) -> model.HttpRequest {
@@ -258,8 +257,7 @@ priv fn clone_as_head(req: model.HttpRequest) -> model.HttpRequest {
         body: [],
         timeout_ms: req.timeout_ms,
         max_redirects: req.max_redirects,
-        range_start: req.range_start,
-        range_end: req.range_end,
+        range: req.range,
         backend: req.backend,
         proxy: req.proxy.clone(),
         allow_http: req.allow_http,
@@ -282,8 +280,8 @@ pub layer HybridLayer(config: NetConfig): model.HttpTransport
     fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         execute_request_in(config, clone_as_head(req), config.tmp_dir)?
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
-        download_file_in(config, req, dest_path, resume_offset, config.tmp_dir)?
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        download_file_in(config, req, dest_path, start, config.tmp_dir)?
     }
 }
 
@@ -298,9 +296,9 @@ pub layer BloodLayer(config: NetConfig): model.HttpTransport
         reject_proxy_for_blood(resolve_proxy(config, req))?
         blood_send(config, clone_as_head(req))?
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
         reject_proxy_for_blood(resolve_proxy(config, req))?
-        blood_download_to_file(config, req, dest_path, resume_offset)?
+        blood_download_to_file(config, req, dest_path, start)?
     }
 }
 
@@ -314,7 +312,7 @@ pub layer CurlLayer(config: NetConfig): model.HttpTransport
     fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
         curl_send_in(config, clone_as_head(req), config.tmp_dir)?
     }
-    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
-        curl_download_to_file_in(config, req, dest_path, resume_offset, config.tmp_dir)?
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        curl_download_to_file_in(config, req, dest_path, start, config.tmp_dir)?
     }
 }

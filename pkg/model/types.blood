@@ -71,6 +71,72 @@ pub struct Cookie {
     pub value: str
 }
 
+@derive(Copy, Eq, Show)
+pub enum ByteRange {
+    From(u64)
+    Inclusive { start: u64, end: u64 }
+}
+
+pub fn ByteRange.header_value(r: ByteRange) -> str {
+    match r {
+        .From(start) => "bytes=$start-"
+        .Inclusive { start, end } => "bytes=$start-$end"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TransferStart {
+    Fresh
+    ResumeFrom(u64)
+}
+
+pub fn TransferStart.from_offset(offset: u64) -> TransferStart {
+    if offset > 0 { .ResumeFrom(offset) } else { .Fresh }
+}
+
+pub fn TransferStart.offset(start: TransferStart) -> u64 {
+    match start {
+        .Fresh => 0u64
+        .ResumeFrom(offset) => offset
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TransferWrite {
+    Fresh(u64)
+    Resumed { offset: u64, written: u64 }
+    DowngradedToFull(u64)
+}
+
+pub fn TransferWrite.bytes_written(w: TransferWrite) -> u64 {
+    match w {
+        .Fresh(n) => n
+        .Resumed { written, .. } => written
+        .DowngradedToFull(n) => n
+    }
+}
+
+pub fn TransferWrite.total_file_bytes(w: TransferWrite) -> u64 {
+    match w {
+        .Fresh(n) => n
+        .Resumed { offset, written } => offset + written
+        .DowngradedToFull(n) => n
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum ResolvedBackend {
+    Blood
+    Curl
+}
+
+pub fn ResolvedBackend.as_str(b: ResolvedBackend) -> str {
+    match b {
+        .Blood => "blood"
+        .Curl => "curl"
+    }
+}
+
 pub struct HttpRequest {
     pub url: str
     pub method: HttpMethod = .Get
@@ -78,8 +144,7 @@ pub struct HttpRequest {
     pub body: Vec<u8> = []
     pub timeout_ms: u64 = 30000
     pub max_redirects: u64 = 10
-    pub range_start: Option<u64> = .None
-    pub range_end: Option<u64> = .None
+    pub range: Option<ByteRange> = .None
     pub backend: HttpBackend = .Auto
     pub proxy: str = ""
     pub allow_http: bool = true
@@ -119,8 +184,16 @@ pub fn HttpRequest.with_header(move req: HttpRequest, name: str, value: str) -> 
 
 pub fn HttpRequest.with_range(move req: HttpRequest, start: u64, end_inclusive: Option<u64>) -> HttpRequest {
     let out = req
-    out.range_start = .Some(start)
-    out.range_end = end_inclusive
+    out.range = match end_inclusive {
+        .Some(end) => .Some(.Inclusive { start, end })
+        .None => .Some(.From(start))
+    }
+    out
+}
+
+pub fn HttpRequest.with_byte_range(move req: HttpRequest, range: ByteRange) -> HttpRequest {
+    let out = req
+    out.range = .Some(range)
     out
 }
 
@@ -141,7 +214,7 @@ pub struct HttpResponse {
     pub final_url: str
     pub headers: Vec<Header> = []
     pub body: Vec<u8> = []
-    pub used_backend: str = "blood"
+    pub used_backend: ResolvedBackend = .Blood
 }
 
 pub fn HttpResponse.is_ok(r: HttpResponse) -> bool {
@@ -186,19 +259,111 @@ pub struct Format {
     pub is_drm: bool = false
 }
 
+@derive(Copy, Eq, Show)
+pub enum StreamKind {
+    None
+    VideoOnly
+    AudioOnly
+    Muxed
+}
+
+pub fn StreamKind.has_video(k: StreamKind) -> bool {
+    match k {
+        .VideoOnly | .Muxed => true
+        .None | .AudioOnly => false
+    }
+}
+
+pub fn StreamKind.has_audio(k: StreamKind) -> bool {
+    match k {
+        .AudioOnly | .Muxed => true
+        .None | .VideoOnly => false
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FormatAccess {
+    Playable
+    DrmProtected
+}
+
+@derive(Copy, Eq, Show)
+pub enum FileSize {
+    Unknown
+    Approx(u64)
+    Exact(u64)
+}
+
+pub fn FileSize.bytes(sz: FileSize) -> Option<u64> {
+    match sz {
+        .Unknown => .None
+        .Approx(n) => .Some(n)
+        .Exact(n) => .Some(n)
+    }
+}
+
+pub fn FileSize.exact_bytes(sz: FileSize) -> Option<u64> {
+    match sz {
+        .Exact(n) => .Some(n)
+        .Unknown | .Approx(_) => .None
+    }
+}
+
+pub fn FileSize.display(sz: FileSize) -> str {
+    match sz {
+        .Unknown => ""
+        .Approx(n) => "~${format_bytes(n)}"
+        .Exact(n) => format_bytes(n)
+    }
+}
+
+pub fn Format.stream_kind(f: Format) -> StreamKind {
+    let vc = ascii_lower(f.vcodec.trim())
+    let ac = ascii_lower(f.acodec.trim())
+    let hv = f.has_video || (!vc.is_empty() && vc != "none")
+    let ha = f.has_audio || (!ac.is_empty() && ac != "none")
+    if hv && ha {
+        .Muxed
+    } else if hv {
+        .VideoOnly
+    } else if ha {
+        .AudioOnly
+    } else {
+        .None
+    }
+}
+
+pub fn Format.access(f: Format) -> FormatAccess {
+    if f.is_drm { .DrmProtected } else { .Playable }
+}
+
+pub fn Format.file_size(f: Format) -> FileSize {
+    if f.filesize > 0 {
+        .Exact(f.filesize)
+    } else if f.filesize_approx > 0 {
+        .Approx(f.filesize_approx)
+    } else {
+        .Unknown
+    }
+}
+
 pub fn Format.effective_size(f: Format) -> u64 {
-    if f.filesize > 0 { f.filesize } else { f.filesize_approx }
+    f.file_size().bytes() ?? 0u64
 }
 
 pub fn Format.resolution_label(f: Format) -> str {
-    if f.has_video && f.width > 0 && f.height > 0 {
-        "${f.width}x${f.height}"
-    } else if f.has_video && f.height > 0 {
-        "${f.height}p"
-    } else if f.has_audio && !f.has_video {
-        "audio only"
-    } else {
-        "unknown"
+    match f.stream_kind() {
+        .VideoOnly | .Muxed => {
+            if f.width > 0 && f.height > 0 {
+                "${f.width}x${f.height}"
+            } else if f.height > 0 {
+                "${f.height}p"
+            } else {
+                "unknown"
+            }
+        }
+        .AudioOnly => "audio only"
+        .None => "unknown"
     }
 }
 
@@ -265,8 +430,72 @@ pub struct MediaInfo {
     pub http_headers: Vec<Header> = []
 }
 
+@derive(Copy, Eq, Show)
+pub enum MediaDuration {
+    Live
+    Vod(f64)
+    Unknown
+}
+
+pub fn MediaDuration.display(d: MediaDuration) -> str {
+    match d {
+        .Live => "LIVE"
+        .Vod(secs) => format_duration(secs)
+        .Unknown => "00:00"
+    }
+}
+
+@derive(Eq, Show)
+pub enum ExtractedMedia {
+    Single(MediaInfo)
+    Playlist { info: MediaInfo, entries: Vec<PlaylistEntry> }
+}
+
 pub fn MediaInfo.empty(id: str, title: str, webpage_url: str) -> MediaInfo {
     MediaInfo { id: id.clone(), title: title.clone(), webpage_url: webpage_url.clone() }
+}
+
+pub fn MediaInfo.media_duration(info: MediaInfo) -> MediaDuration {
+    if info.is_live {
+        .Live
+    } else if info.duration > 0.0 {
+        .Vod(info.duration)
+    } else {
+        .Unknown
+    }
+}
+
+pub fn MediaInfo.with_fallback_format(info: MediaInfo) -> MediaInfo {
+    if info.formats.len() > 0 || info.url.is_empty() {
+        return info.clone()
+    }
+    let out = info.clone()
+    let proto = protocol_from_url(out.url)
+    let ext = if out.ext.is_empty() {
+        let e = ext_from_url(out.url)
+        if e.is_empty() { "mp4" } else { e }
+    } else {
+        out.ext.clone()
+    }
+    let f = Format {
+        format_id: "0",
+        url: out.url.clone(),
+        ext,
+        protocol: proto,
+        has_video: true,
+        has_audio: true,
+        http_headers: out.http_headers.clone(),
+    }
+    out.formats.push(move f)
+    out
+}
+
+pub fn MediaInfo.classify(info: MediaInfo) -> ExtractedMedia {
+    if info.is_playlist && info.entries.len() > 0 {
+        .Playlist { info: info.clone(), entries: info.entries.clone() }
+    } else {
+        .Single(info.with_fallback_format())
+    }
 }
 
 pub struct DownloadOptions {
@@ -339,28 +568,72 @@ pub fn DownloadOptions.default() -> DownloadOptions {
     DownloadOptions {}
 }
 
-pub struct SelectedDownload {
-    pub primary: Format
-    pub audio: Option<Format> = .None
-    pub output_path: str = ""
-    pub ext: str = "mp4"
-    pub needs_merge: bool = false
+@derive(Eq, Show)
+pub enum DownloadPlan {
+    Single { format: Format, ext: str }
+    Merge { video: Format, audio: Format, ext: str }
+}
+
+pub fn DownloadPlan.primary(plan: DownloadPlan) -> Format {
+    match plan {
+        .Single { format, .. } => format.clone()
+        .Merge { video, .. } => video.clone()
+    }
+}
+
+pub fn DownloadPlan.audio_format(plan: DownloadPlan) -> Option<Format> {
+    match plan {
+        .Single { .. } => .None
+        .Merge { audio, .. } => .Some(audio.clone())
+    }
+}
+
+pub fn DownloadPlan.ext(plan: DownloadPlan) -> str {
+    match plan {
+        .Single { ext, .. } => ext.clone()
+        .Merge { ext, .. } => ext.clone()
+    }
+}
+
+pub fn DownloadPlan.is_merge(plan: DownloadPlan) -> bool {
+    plan is .Merge { .. }
+}
+
+@derive(Eq, Show)
+pub struct ResolvedDownload {
+    pub plan: DownloadPlan
+    pub output_path: str
+    pub ext: str
+}
+
+pub fn ResolvedDownload.primary(r: ResolvedDownload) -> Format {
+    r.plan.primary()
+}
+
+pub fn ResolvedDownload.audio_format(r: ResolvedDownload) -> Option<Format> {
+    r.plan.audio_format()
 }
 
 @derive(Copy, Eq, Show)
-pub enum DownloadStatus {
-    Downloading
-    Finished
-    PostProcessing
+pub enum ProgressUnits {
+    Indeterminate { downloaded_bytes: u64 }
+    Bytes { downloaded: u64, total: u64 }
+    Fragments {
+        downloaded_bytes: u64
+        total_bytes: Option<u64>
+        frag_index: u64
+        frag_count: u64
+    }
 }
 
-pub struct ProgressStats {
-    pub downloaded_bytes: u64 = 0
-    pub total_bytes: u64 = 0
-    pub speed_bps: f64 = 0.0
-    pub eta_secs: f64 = 0.0
-    pub frag_index: u64 = 0
-    pub frag_count: u64 = 0
-    pub status: DownloadStatus = .Downloading
-    pub label: str = ""
+@derive(Eq, Show)
+pub enum ProgressState {
+    Downloading {
+        units: ProgressUnits
+        speed_bps: f64
+        eta_secs: Option<f64>
+        label: str
+    }
+    PostProcessing { label: str }
+    Finished { total_bytes: u64, label: str }
 }

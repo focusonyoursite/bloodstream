@@ -65,19 +65,13 @@ priv struct SortKey {
 }
 
 /// Select media format(s) using `opts` defaults (`bestaudio/best` for `-x`, else `bestvideo+bestaudio/best`).
-pub fn select_formats_for_opts(info: model.MediaInfo, opts: model.DownloadOptions) -> model.SelectedDownload fails { model.AppError } {
+pub fn select_formats_for_opts(info: model.MediaInfo, opts: model.DownloadOptions) -> model.DownloadPlan fails { model.AppError } {
     let spec = if opts.format_spec.trim().is_empty() {
         if opts.extract_audio { "bestaudio/best" } else { "bestvideo+bestaudio/best" }
     } else {
         opts.format_spec.clone()
     }
-    let merge_ext = if !opts.merge_output_format.trim().is_empty() {
-        opts.merge_output_format.trim().clone()
-    } else if !opts.remux_video.trim().is_empty() {
-        opts.remux_video.trim().clone()
-    } else {
-        ""
-    }
+    let merge_ext = opts.merge_output_format.trim().clone()
     select_formats(info, spec, opts.format_sort, merge_ext)?
 }
 
@@ -87,7 +81,7 @@ pub fn select_formats(
     spec: str,
     sort_spec: Vec<str>,
     merge_ext: str,
-) -> model.SelectedDownload fails { model.AppError } {
+) -> model.DownloadPlan fails { model.AppError } {
     if info.formats.is_empty() {
         fail model.format_not_found_err("no formats available")
     }
@@ -398,38 +392,30 @@ priv fn eval_format_expr(
     expr: FormatExpr,
     sort_keys: Vec<SortKey>,
     merge_ext: str,
-) -> Option<model.SelectedDownload> {
+) -> Option<model.DownloadPlan> {
     let p_idx = pick_format_index(formats, expr.primary, sort_keys) ?? return .None
     let primary = formats[p_idx].clone()
     match expr.secondary {
         .None => {
-            .Some(model.SelectedDownload {
-                primary: primary.clone(),
-                audio: .None,
-                output_path: "",
+            .Some(.Single {
+                format: primary.clone(),
                 ext: primary.ext.clone(),
-                needs_merge: false,
             })
         }
         .Some(sec_atom) => {
             let s_idx = pick_format_index(formats, sec_atom, sort_keys) ?? return .None
             let secondary = formats[s_idx].clone()
             if primary.format_id == secondary.format_id {
-                return .Some(model.SelectedDownload {
-                    primary: primary.clone(),
-                    audio: .None,
-                    output_path: "",
+                return .Some(.Single {
+                    format: primary.clone(),
                     ext: primary.ext.clone(),
-                    needs_merge: false,
                 })
             }
             let out_ext = resolve_merge_ext(primary, secondary, merge_ext)
-            .Some(model.SelectedDownload {
-                primary,
-                audio: .Some(secondary),
-                output_path: "",
+            .Some(.Merge {
+                video: primary,
+                audio: secondary,
                 ext: out_ext,
-                needs_merge: true,
             })
         }
     }
@@ -454,43 +440,18 @@ priv fn resolve_merge_ext(v: model.Format, a: model.Format, merge_ext: str) -> s
     "mkv"
 }
 
-priv fn fmt_has_video(f: model.Format) -> bool {
-    if f.has_video {
-        return true
-    }
-    let vc = model.ascii_lower(f.vcodec.trim())
-    !vc.is_empty() && vc != "none"
-}
-
-priv fn fmt_has_audio(f: model.Format) -> bool {
-    if f.has_audio {
-        return true
-    }
-    let ac = model.ascii_lower(f.acodec.trim())
-    !ac.is_empty() && ac != "none"
-}
-
 priv fn atom_matches_kind(f: model.Format, kind: SelectorKind) -> bool {
-    let hv = fmt_has_video(f)
-    let ha = fmt_has_audio(f)
+    if f.access() is .DrmProtected {
+        return false
+    }
+    let sk = f.stream_kind()
     match kind {
-        .FormatId(want) => !f.is_drm && f.format_id == want
-        .Best => {
-            if f.is_drm { return false }
-            true
-        }
-        .Worst => {
-            if f.is_drm { return false }
-            true
-        }
-        .BestVideo => !f.is_drm && hv && !ha
-        .WorstVideo => !f.is_drm && hv && !ha
-        .BestVideoAny => !f.is_drm && hv
-        .WorstVideoAny => !f.is_drm && hv
-        .BestAudio => !f.is_drm && ha && !hv
-        .WorstAudio => !f.is_drm && ha && !hv
-        .BestAudioAny => !f.is_drm && ha
-        .WorstAudioAny => !f.is_drm && ha
+        .FormatId(want) => f.format_id == want
+        .Best | .Worst => true
+        .BestVideo | .WorstVideo => sk is .VideoOnly
+        .BestVideoAny | .WorstVideoAny => sk.has_video()
+        .BestAudio | .WorstAudio => sk is .AudioOnly
+        .BestAudioAny | .WorstAudioAny => sk.has_audio()
     }
 }
 
@@ -600,11 +561,16 @@ priv fn lookup_num_field(f: model.Format, name: str) -> Option<f64> {
     if name == "abr" { return if f.abr > 0.0 { .Some(f.abr) } else { .None } }
     if name == "asr" { return if f.asr > 0 { .Some(f.asr.to_f64()) } else { .None } }
     if name == "filesize" || name == "size" {
-        let sz = f.effective_size()
-        return if sz > 0 { .Some(sz.to_f64()) } else { .None }
+        return match f.file_size().bytes() {
+            .Some(sz) => .Some(sz.to_f64())
+            .None => .None
+        }
     }
     if name == "filesize_approx" {
-        return if f.filesize_approx > 0 { .Some(f.filesize_approx.to_f64()) } else { .None }
+        return match f.file_size() {
+            .Approx(sz) => .Some(sz.to_f64())
+            .Exact(_) | .Unknown => .None
+        }
     }
     if name == "quality" { return .Some(f.quality.to_f64()) }
     if name == "preference" { return .Some(f.preference.to_f64()) }
@@ -612,9 +578,9 @@ priv fn lookup_num_field(f: model.Format, name: str) -> Option<f64> {
 }
 
 priv fn lookup_bool_field(f: model.Format, name: str) -> Option<bool> {
-    if name == "is_drm" { return .Some(f.is_drm) }
-    if name == "has_video" { return .Some(fmt_has_video(f)) }
-    if name == "has_audio" { return .Some(fmt_has_audio(f)) }
+    if name == "is_drm" { return .Some(f.access() is .DrmProtected) }
+    if name == "has_video" { return .Some(f.stream_kind().has_video()) }
+    if name == "has_audio" { return .Some(f.stream_kind().has_audio()) }
     .None
 }
 
@@ -646,16 +612,22 @@ priv fn field_truthiness(f: model.Format, name: str) -> Option<bool> {
     if name == "abr" { return if f.abr > 0.0 { .Some(true) } else { .None } }
     if name == "asr" { return if f.asr > 0 { .Some(true) } else { .None } }
     if name == "filesize" || name == "size" {
-        return if f.effective_size() > 0 { .Some(true) } else { .None }
+        return match f.file_size() {
+            .Exact(_) | .Approx(_) => .Some(true)
+            .Unknown => .None
+        }
     }
     if name == "filesize_approx" {
-        return if f.filesize_approx > 0 { .Some(true) } else { .None }
+        return match f.file_size() {
+            .Approx(_) => .Some(true)
+            .Exact(_) | .Unknown => .None
+        }
     }
     if name == "quality" { return if f.quality != 0 { .Some(true) } else { .None } }
     if name == "preference" { return if f.preference != 0 { .Some(true) } else { .None } }
-    if name == "has_video" { return .Some(fmt_has_video(f)) }
-    if name == "has_audio" { return .Some(fmt_has_audio(f)) }
-    if name == "is_drm" { return .Some(f.is_drm) }
+    if name == "has_video" { return .Some(f.stream_kind().has_video()) }
+    if name == "has_audio" { return .Some(f.stream_kind().has_audio()) }
+    if name == "is_drm" { return .Some(f.access() is .DrmProtected) }
     if name == "vcodec" {
         if f.vcodec.is_empty() { return .None }
         return .Some(model.ascii_lower(f.vcodec) != "none")
