@@ -207,9 +207,10 @@ test "parse_hls_formats handles master playlist variants and media tracks" {
 
 test "parse_hls_media_playlist handles map, byterange, keys, sequence, and endlist" {
     let m3u8 = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"keys/k.bin\",IV=0x0000000000000000000000000000002a\n#EXTINF:5.5,seg 0\n#EXT-X-BYTERANGE:1000@720\nfile.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:500\nfile.mp4\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:3.0,\nplain.mp4\n#EXT-X-ENDLIST\n"
-    let pl = parse_hls_media_playlist("https://cdn.example.com/v/list.m3u8", m3u8)
+    let pl = parse_hls_media_playlist("https://cdn.example.com/v/list.m3u8", m3u8)?
     assert pl.target_duration == 6.0
     assert pl.media_sequence == 10
+    assert pl.phase == .Ended
     assert pl.is_endlist
     assert pl.segments.len() == 3
 
@@ -219,12 +220,17 @@ test "parse_hls_media_playlist handles map, byterange, keys, sequence, and endli
     assert s0.url == "https://cdn.example.com/v/file.mp4"
     assert s0.byterange == .Some(ByteRange { length: 1000, offset: 720 })
     assert s0.map == .Some(HlsMap { uri: "https://cdn.example.com/v/init.mp4", byterange: .Some(ByteRange { length: 720, offset: 0 }) })
-    if s0.key is .Some(k0) {
-        assert k0.method == .Aes128
-        assert k0.uri == "https://cdn.example.com/v/keys/k.bin"
-        assert k0.iv_hex == "0x0000000000000000000000000000002a"
-    } else {
-        assert false
+    match s0.encryption {
+        .Aes128 { uri, iv } => {
+            assert uri == "https://cdn.example.com/v/keys/k.bin"
+            if iv is .Some(iv_bytes) {
+                assert iv_bytes[15] == 0x2au8
+                assert iv_bytes[0] == 0u8
+            } else {
+                assert false
+            }
+        }
+        _ => assert false
     }
 
     // Second segment inherits implicit offset 720 + 1000 = 1720.
@@ -232,10 +238,10 @@ test "parse_hls_media_playlist handles map, byterange, keys, sequence, and endli
     assert s1.sequence == 11
     assert s1.byterange == .Some(ByteRange { length: 500, offset: 1720 })
 
-    // Third segment has METHOD=NONE clearing the key.
+    // Third segment has METHOD=NONE clearing the encryption state.
     let s2 = pl.segments[2]
     assert s2.sequence == 12
-    assert s2.key is .None
+    assert s2.encryption == .Clear
     assert s2.url == "https://cdn.example.com/v/plain.mp4"
 }
 
@@ -631,5 +637,571 @@ test "download_http sets explicit full Range on small range-capable single-strea
         let written = download_http(fmt, "/tmp/small-range.m4a", opts)?
         assert written == 4096
         assert std.sys.Fs.exists("/tmp/small-range.m4a")?
+    }
+}
+
+// ---------------------------------------------------------------------------
+// BC-3: RetryPolicy & --retries infinite (std.u64.MAX) without overflow
+// ---------------------------------------------------------------------------
+
+test "RetryPolicy maps std.u64.MAX to Infinite and avoids u64 overflow" {
+    assert RetryPolicy.from_raw(0) == .Finite(0)
+    assert RetryPolicy.from_raw(3) == .Finite(3)
+    assert RetryPolicy.from_raw(std.u64.MAX - 1) == .Finite(std.u64.MAX - 1)
+    assert RetryPolicy.from_raw(std.u64.MAX) == .Infinite
+
+    assert !RetryPolicy.Finite(0).can_retry(0)
+    assert RetryPolicy.Finite(2).can_retry(0)
+    assert RetryPolicy.Finite(2).can_retry(1)
+    assert !RetryPolicy.Finite(2).can_retry(2)
+    assert !RetryPolicy.Finite(std.u64.MAX - 1).can_retry(std.u64.MAX - 1)
+    assert RetryPolicy.Infinite.can_retry(0)
+    assert RetryPolicy.Infinite.can_retry(std.u64.MAX)
+}
+
+layer MockFlakyRetryTransport(fail_count: u64): model.HttpTransport needs { std.sys.Fs } {
+    let send_attempts: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+    let dl_attempts: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "5"),
+            model.header("Accept-Ranges", "none"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        let n = send_attempts.fetch_add(1u64, .Relaxed)
+        if n < fail_count {
+            return model.HttpResponse {
+                status: 503,
+                final_url: req.url.clone(),
+                headers: [],
+                body: [],
+            }
+        }
+        ok_resp(req.url, std.bytes.of_str("OK"), [])
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        assert resume_offset == 0
+        let n = dl_attempts.fetch_add(1u64, .Relaxed)
+        if n < fail_count {
+            fail model.network_err("transient reset")
+        }
+        std.sys.Fs.write(dest_path, std.bytes.of_str("hello")) catch {
+            e => fail model.io_err(e.path)
+        }
+        5
+    }
+}
+
+test "send_with_retries and download_http support std.u64.MAX infinite retries without overflow" {
+    let opts = model.DownloadOptions { retries: std.u64.MAX, continue_dl: true }
+    let fmt = model.Format { format_id: "inf", url: "https://cdn.example.com/inf.bin", protocol: .Https }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockFlakyRetryTransport(2) } {
+        let resp = send_with_retries(model.HttpRequest.get("https://cdn.example.com/ping"), std.u64.MAX)?
+        assert resp.status == 200
+        assert resp.text()? == "OK"
+
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_http(fmt, "/tmp/inf.bin", opts)?
+        assert written == 5
+        assert std.sys.Fs.read_text("/tmp/inf.bin")? == "hello"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// BIO-1 & BIO-2: DASH scope stack, SegmentAddressing, SegmentTimelineRepeat
+// ---------------------------------------------------------------------------
+
+test "parse_dash_tracks child SegmentList overrides inherited parent SegmentTemplate" {
+    let mpd = "<MPD mediaPresentationDuration=\"PT6S\"><BaseURL>https://cdn.example.com/dash/</BaseURL><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate initialization=\"init-$$RepresentationID$$.mp4\" media=\"tmpl-$$Number$$.m4s\" duration=\"2000\" timescale=\"1000\" startNumber=\"1\"/><Representation id=\"from-tmpl\" bandwidth=\"1000000\"/><Representation id=\"from-list\" bandwidth=\"2000000\"><SegmentList><Initialization sourceURL=\"list-init.mp4\" range=\"0-127\"/><SegmentURL media=\"list-1.m4s\" mediaRange=\"128-255\"/><SegmentURL media=\"list-2.m4s\"/></SegmentList></Representation><Representation id=\"from-base\" bandwidth=\"500000\"><BaseURL>single.mp4</BaseURL><SegmentBase><Initialization range=\"0-63\"/></SegmentBase></Representation></AdaptationSet></Period></MPD>"
+    let tracks = parse_dash_tracks("https://origin.example.com/m.mpd", mpd, [])?
+    assert tracks.len() == 3
+
+    let t0 = tracks[0]
+    assert t0.format.format_id == "from-tmpl"
+    assert t0.init_url == "https://cdn.example.com/dash/init-from-tmpl.mp4"
+    assert t0.segments.len() == 3
+    assert t0.segments[0].url == "https://cdn.example.com/dash/tmpl-1.m4s"
+
+    // Child SegmentList must atomically replace parent SegmentTemplate (not be shadowed).
+    let t1 = tracks[1]
+    assert t1.format.format_id == "from-list"
+    assert t1.init_url == "https://cdn.example.com/dash/list-init.mp4"
+    assert t1.init_range == .Some((0u64, 127u64))
+    assert t1.segments.len() == 2
+    assert t1.segments[0].url == "https://cdn.example.com/dash/list-1.m4s"
+    assert t1.segments[0].byterange == .Some((128u64, 255u64))
+    assert t1.segments[1].url == "https://cdn.example.com/dash/list-2.m4s"
+
+    // Child SegmentBase must replace parent SegmentTemplate with SingleFile addressing.
+    let t2 = tracks[2]
+    assert t2.format.format_id == "from-base"
+    assert t2.segments.len() == 0
+    assert t2.init_url == "https://cdn.example.com/dash/single.mp4"
+    assert t2.init_range == .Some((0u64, 63u64))
+    assert t2.format.url == "https://cdn.example.com/dash/single.mp4"
+}
+
+test "parse_dash_tracks handles SegmentTemplate Initialization child, MPD-level templates, self-closing MPD, and r=-1" {
+    // Self-closing <MPD/> must leave an empty stack and return 0 tracks.
+    let empty_tracks = parse_dash_tracks("https://cdn.example.com/empty.mpd", "<MPD/>", [])?
+    assert empty_tracks.len() == 0
+
+    // MPD-level SegmentTemplate with <Initialization> child and r="-1" until period end.
+    let mpd = "<MPD mediaPresentationDuration=\"PT10S\"><BaseURL>https://cdn.example.com/vod/</BaseURL><SegmentTemplate media=\"seg-$$RepresentationID$$-$$Time$$.m4s\" timescale=\"1000\" startNumber=\"1\"><Initialization sourceURL=\"shared-init.mp4\" range=\"0-99\"/><SegmentTimeline><S t=\"0\" d=\"2000\" r=\"-1\"/></SegmentTimeline></SegmentTemplate><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"v1\" bandwidth=\"800000\"/></AdaptationSet></Period></MPD>"
+    let tracks = parse_dash_tracks("https://origin.example.com/m.mpd", mpd, [])?
+    assert tracks.len() == 1
+    assert tracks[0].init_url == "https://cdn.example.com/vod/shared-init.mp4"
+    assert tracks[0].init_range == .Some((0u64, 99u64))
+    assert tracks[0].segments.len() == 5
+    assert tracks[0].segments[0].url == "https://cdn.example.com/vod/seg-v1-0.m4s"
+    assert tracks[0].segments[4].url == "https://cdn.example.com/vod/seg-v1-8000.m4s"
+
+    // r="-1" followed by a subsequent <S t="..."> repeats up to the next entry's t.
+    let mpd2 = "<MPD mediaPresentationDuration=\"PT10S\"><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate media=\"c-$$Time$$.m4s\" timescale=\"1000\"><SegmentTimeline><S t=\"0\" d=\"2000\" r=\"-1\"/><S t=\"6000\" d=\"1000\"/></SegmentTimeline></SegmentTemplate><Representation id=\"v2\" bandwidth=\"800000\"/></AdaptationSet></Period></MPD>"
+    let tracks2 = parse_dash_tracks("https://cdn.example.com/p/m.mpd", mpd2, [])?
+    assert tracks2.len() == 1
+    assert tracks2[0].segments.len() == 4
+    assert tracks2[0].segments[0].url == "https://cdn.example.com/p/c-0.m4s"
+    assert tracks2[0].segments[2].url == "https://cdn.example.com/p/c-4000.m4s"
+    assert tracks2[0].segments[3].url == "https://cdn.example.com/p/c-6000.m4s"
+
+    // MPD-level SegmentList inherited cleanly.
+    let mpd3 = "<MPD><SegmentList><Initialization sourceURL=\"i.mp4\"/><SegmentURL media=\"a.m4s\"/><SegmentURL media=\"b.m4s\"/></SegmentList><Period><AdaptationSet mimeType=\"audio/mp4\"><Representation id=\"a0\" bandwidth=\"128000\"/></AdaptationSet></Period></MPD>"
+    let tracks3 = parse_dash_tracks("https://cdn.example.com/mpd-list/m.mpd", mpd3, [])?
+    assert tracks3.len() == 1
+    assert tracks3[0].init_url == "https://cdn.example.com/mpd-list/i.mp4"
+    assert tracks3[0].segments.len() == 2
+    assert tracks3[0].segments[1].url == "https://cdn.example.com/mpd-list/b.m4s"
+}
+
+// ---------------------------------------------------------------------------
+// BIO-3: HLS RFC 8216 cross-URI byterange, stray tags, ENDLIST, eager AES validation
+// ---------------------------------------------------------------------------
+
+test "parse_hls_media_playlist resolves cross-URI relative byteranges and stops at ENDLIST" {
+    let m3u8 = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:1000@720\na.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:500\na.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:300\nb.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:200\nb.mp4\n#EXTINF:4.0,\nb.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:100\nb.mp4\n#EXT-X-ENDLIST\n#EXTINF:4.0,\nafter_endlist.mp4\n"
+    let pl = parse_hls_media_playlist("https://cdn.example.com/hls/list.m3u8", m3u8)?
+    assert pl.phase == .Ended
+    assert pl.is_endlist
+    // Segment after #EXT-X-ENDLIST must be ignored.
+    assert pl.segments.len() == 6
+
+    // Same URI inherits previous end (720 + 1000 = 1720).
+    assert pl.segments[0].byterange == .Some(ByteRange { length: 1000, offset: 720 })
+    assert pl.segments[1].byterange == .Some(ByteRange { length: 500, offset: 1720 })
+
+    // URI changed from a.mp4 -> b.mp4: relative byterange resets offset to 0.
+    assert pl.segments[2].url == "https://cdn.example.com/hls/b.mp4"
+    assert pl.segments[2].byterange == .Some(ByteRange { length: 300, offset: 0 })
+
+    // Next segment on same b.mp4 continues at 0 + 300 = 300.
+    assert pl.segments[3].byterange == .Some(ByteRange { length: 200, offset: 300 })
+
+    // Non-byteranged segment clears previous range; subsequent relative range starts at 0.
+    assert pl.segments[4].byterange is .None
+    assert pl.segments[5].byterange == .Some(ByteRange { length: 100, offset: 0 })
+}
+
+test "parse_hls_media_playlist rejects stray byterange and validates AES-128 URI and IV eagerly" {
+    // Stray #EXT-X-BYTERANGE without #EXTINF must fail at parse time.
+    let stray = "#EXTM3U\n#EXT-X-BYTERANGE:100@0\n#EXTINF:4.0,\nseg.mp4\n"
+    assert (try parse_hls_media_playlist("https://cdn.example.com/a.m3u8", stray)).is_err()
+
+    // AES-128 missing URI must fail at parse time.
+    let no_uri = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128\n#EXTINF:4.0,\nseg.ts\n"
+    assert (try parse_hls_media_playlist("https://cdn.example.com/a.m3u8", no_uri)).is_err()
+
+    // AES-128 with invalid hex IV must fail at parse time.
+    let bad_iv = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\",IV=0xZZZZ\n#EXTINF:4.0,\nseg.ts\n"
+    assert (try parse_hls_media_playlist("https://cdn.example.com/a.m3u8", bad_iv)).is_err()
+
+    // AES-128 with oversized (>16 bytes) IV must fail at parse time.
+    let long_iv = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\",IV=0x00112233445566778899aabbccddeeff00\n#EXTINF:4.0,\nseg.ts\n"
+    assert (try parse_hls_media_playlist("https://cdn.example.com/a.m3u8", long_iv)).is_err()
+
+    // Unsupported encryption methods map cleanly to HlsEncryption.Unsupported.
+    let sample_aes = "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k.bin\"\n#EXTINF:4.0,\nseg.ts\n"
+    let pl = parse_hls_media_playlist("https://cdn.example.com/a.m3u8", sample_aes)?
+    assert pl.segments.len() == 1
+    assert pl.segments[0].encryption == .Unsupported("SAMPLE-AES")
+}
+
+// ---------------------------------------------------------------------------
+// BIO-8: HTTP transfer plan, 416 prevention, !resumable safety, 200 OK accounting
+// ---------------------------------------------------------------------------
+
+test "plan_http_transfer never splits parallel ranges from filesize_approx" {
+    let approx_fmt = model.Format {
+        format_id: "approx",
+        url: "https://cdn.example.com/approx.mp4",
+        filesize: 0,
+        filesize_approx: 4194304,
+        protocol: .Https,
+    }
+    let opts = model.DownloadOptions { http_connections: 4 }
+    let plan = plan_http_transfer(0, true, approx_fmt, opts)
+    match plan {
+        .SingleStream { total_hint, resumable } => {
+            assert total_hint is .None
+            assert resumable
+        }
+        .ParallelRanges { .. } => assert false
+    }
+
+    let exact_fmt = model.Format {
+        format_id: "exact",
+        url: "https://cdn.example.com/exact.mp4",
+        filesize: 4194304,
+        protocol: .Https,
+    }
+    let exact_plan = plan_http_transfer(0, true, exact_fmt, opts)
+    match exact_plan {
+        .ParallelRanges { exact_total, ranges, conc } => {
+            assert exact_total == 4194304
+            assert ranges.len() == 4
+            assert conc == 4
+        }
+        .SingleStream { .. } => assert false
+    }
+}
+
+test "SingleStreamState, ChunkState, and TransferOutcome prevent 416, non-resumable offsets, and 200 OK double counting" {
+    // Already-complete .part must not trigger a Range request (prevents 416).
+    assert classify_single_stream_state(.Some(1024), .Some(1024), true, true) == .AlreadyComplete(1024)
+    assert classify_single_stream_state(.Some(1024), .Some(1024), false, true) == .AlreadyComplete(1024)
+    // Oversized .part must restart Fresh instead of requesting past EOF (prevents 416).
+    assert classify_single_stream_state(.Some(2048), .Some(1024), true, true) == .Fresh
+    // Partial .part resumes only when server supports Ranges.
+    assert classify_single_stream_state(.Some(512), .Some(1024), true, true) == .Resuming(512)
+    assert classify_single_stream_state(.Some(512), .Some(1024), false, true) == .Fresh
+    assert classify_single_stream_state(.Some(512), .None, false, true) == .Fresh
+
+    // TransferOutcome reconciles 206 resume vs 200 OK full rewrite without double counting.
+    assert resolve_transfer_outcome(.Resuming(6), 5, .Some(11), .Some(11)) == .Resumed(11)
+    assert resolve_transfer_outcome(.Resuming(6), 11, .Some(11), .Some(11)) == .RestartedFromZero(11)
+    assert resolve_transfer_outcome(.Resuming(6), 11, .None, .Some(11)) == .RestartedFromZero(11)
+    assert resolve_transfer_outcome(.Fresh, 11, .Some(11), .Some(11)) == .RestartedFromZero(11)
+
+    // ChunkState classifies complete, partial, and oversized chunks cleanly.
+    assert classify_chunk_state(.Some(100), 100, true) == .Complete
+    assert classify_chunk_state(.Some(40), 100, true) == .Partial(40)
+    assert classify_chunk_state(.Some(120), 100, true) == .Fresh
+    assert classify_chunk_state(.Some(40), 100, false) == .Fresh
+}
+
+layer MockAlreadyCompleteTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "11"),
+            model.header("Accept-Ranges", "bytes"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(416, "should not request range for already-complete .part")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.http_status_err(416, "download_to_file must not be called when .part is complete")
+    }
+}
+
+test "download_http completes already-finished .part without issuing HTTP 416" {
+    let fmt = model.Format { format_id: "done", url: "https://cdn.example.com/done.bin", protocol: .Https }
+    let opts = model.DownloadOptions { continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockAlreadyCompleteTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/done.bin.part", std.bytes.of_str("hello world"))?
+        let written = download_http(fmt, "/tmp/done.bin", opts)?
+        assert written == 11
+        assert std.sys.Fs.read_text("/tmp/done.bin")? == "hello world"
+        assert !std.sys.Fs.exists("/tmp/done.bin.part")?
+    }
+}
+
+layer MockResumable200DowngradeTransport: model.HttpTransport needs { std.sys.Fs } {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "11"),
+            model.header("Accept-Ranges", "bytes"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.download_err("unused")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        assert resume_offset == 6
+        // Simulate server ignoring Range and returning 200 OK (truncate + full body).
+        std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
+            e => fail model.io_err(e.path)
+        }
+        11
+    }
+}
+
+test "download_http handles 200 OK downgrade during single-stream resume without double counting" {
+    let fmt = model.Format { format_id: "r200", url: "https://cdn.example.com/r200.bin", protocol: .Https }
+    let opts = model.DownloadOptions { continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockResumable200DowngradeTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/r200.bin.part", std.bytes.of_str("hello "))?
+        let written = download_http(fmt, "/tmp/r200.bin", opts)?
+        assert written == 11
+        assert std.sys.Fs.read_text("/tmp/r200.bin")? == "hello world"
+    }
+}
+
+layer MockNonResumableRetryTransport: model.HttpTransport needs { std.sys.Fs } {
+    let calls: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "11"),
+            model.header("Accept-Ranges", "none"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.download_err("unused")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        // Must NEVER receive resume_offset > 0 when server reports Accept-Ranges: none.
+        assert resume_offset == 0
+        let attempt = calls.fetch_add(1u64, .Relaxed)
+        if attempt == 0 {
+            std.sys.Fs.write(dest_path, std.bytes.of_str("hel")) catch {
+                e => fail model.io_err(e.path)
+            }
+            fail model.network_err("connection dropped mid-stream")
+        }
+        std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
+            e => fail model.io_err(e.path)
+        }
+        11
+    }
+}
+
+test "download_http never sends resume_offset > 0 on retries when server does not support Ranges" {
+    let fmt = model.Format { format_id: "no-range", url: "https://cdn.example.com/norange.bin", protocol: .Https }
+    let opts = model.DownloadOptions { continue_dl: true, retries: 2 }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockNonResumableRetryTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/norange.bin.part", std.bytes.of_str("stale"))?
+        let written = download_http(fmt, "/tmp/norange.bin", opts)?
+        assert written == 11
+        assert std.sys.Fs.read_text("/tmp/norange.bin")? == "hello world"
+    }
+}
+
+layer MockHlsEagerInvalidIvTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with("bad_iv.m3u8") {
+            return text_resp(req.url, "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0xZZZZ\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n")
+        }
+        // Key or segment must NEVER be fetched when playlist IV is invalid.
+        fail model.download_err("unexpected fetch of ${req.url} despite invalid playlist IV")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "download_hls rejects invalid AES-128 IV eagerly before fetching keys or segments" {
+    let fmt = model.Format { format_id: "hls-bad-iv", url: "https://cdn.example.com/hls/bad_iv.m3u8", protocol: .Hls }
+    let opts = model.DownloadOptions { concurrent_fragments: 2, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockHlsEagerInvalidIvTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        match try download_hls(fmt, "/tmp/bad_iv.ts", opts) {
+            .Ok(_) => assert false
+            .Err(err) => assert err.kind == .Parse
+        }
+    }
+}
+
+test "parse_hls_media_playlist keeps PlaylistPhase.Open when ENDLIST is absent" {
+    let open_m3u8 = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nlive0.ts\n"
+    let pl = parse_hls_media_playlist("https://cdn.example.com/live/index.m3u8", open_m3u8)?
+    assert pl.phase == .Open
+    assert !pl.is_endlist
+    assert pl.segments.len() == 1
+}
+
+test "parse_dash_tracks handles child SegmentTemplate overriding parent SegmentList, timeline override, and unknown-duration r=-1" {
+    // Child SegmentTemplate overrides parent SegmentList atomically.
+    let mpd = "<MPD mediaPresentationDuration=\"PT4S\"><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentList><SegmentURL media=\"old-list.m4s\"/></SegmentList><Representation id=\"v-tmpl\" bandwidth=\"1000000\"><SegmentTemplate media=\"new-$$Number$$.m4s\" duration=\"2000\" timescale=\"1000\" startNumber=\"1\"/></Representation></AdaptationSet></Period></MPD>"
+    let tracks = parse_dash_tracks("https://cdn.example.com/d/m.mpd", mpd, [])?
+    assert tracks.len() == 1
+    assert tracks[0].segments.len() == 2
+    assert tracks[0].segments[0].url == "https://cdn.example.com/d/new-1.m4s"
+    assert tracks[0].segments[1].url == "https://cdn.example.com/d/new-2.m4s"
+
+    // Child SegmentTemplate with its own SegmentTimeline replaces parent timeline (does not append).
+    let mpd2 = "<MPD><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate media=\"seg-$$Time$$.m4s\" timescale=\"1000\"><SegmentTimeline><S t=\"0\" d=\"1000\" r=\"2\"/></SegmentTimeline></SegmentTemplate><Representation id=\"v-ovr\" bandwidth=\"1000000\"><SegmentTemplate><SegmentTimeline><S t=\"5000\" d=\"500\"/></SegmentTimeline></SegmentTemplate></Representation></AdaptationSet></Period></MPD>"
+    let tracks2 = parse_dash_tracks("https://cdn.example.com/d/m.mpd", mpd2, [])?
+    assert tracks2.len() == 1
+    assert tracks2[0].segments.len() == 1
+    assert tracks2[0].segments[0].url == "https://cdn.example.com/d/seg-5000.m4s"
+
+    // r="-1" with unknown MPD/Period duration emits 1 segment gracefully without looping.
+    let mpd3 = "<MPD><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate media=\"live-$$Time$$.m4s\" timescale=\"1000\"><SegmentTimeline><S t=\"1000\" d=\"2000\" r=\"-1\"/></SegmentTimeline></SegmentTemplate><Representation id=\"live\" bandwidth=\"500000\"/></AdaptationSet></Period></MPD>"
+    let tracks3 = parse_dash_tracks("https://cdn.example.com/d/live.mpd", mpd3, [])?
+    assert tracks3.len() == 1
+    assert tracks3[0].segments.len() == 1
+    assert tracks3[0].segments[0].url == "https://cdn.example.com/d/live-1000.m4s"
+}
+
+layer MockApproxSizeSingleStreamTransport: model.HttpTransport needs { std.sys.Fs } {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [model.header("Accept-Ranges", "bytes")])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if model.header_get(req.headers, "Range") == .Some("bytes=0-0") {
+            return model.HttpResponse {
+                status: 206,
+                final_url: req.url.clone(),
+                headers: [model.header("Content-Range", "bytes 0-0/*")],
+                body: [0x41u8],
+            }
+        }
+        fail model.download_err("must not launch parallel range chunks from filesize_approx")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        assert req.range_start is .None
+        assert req.range_end is .None
+        assert resume_offset == 0
+        std.sys.Fs.write(dest_path, std.bytes.of_str("approx-body")) catch {
+            e => fail model.io_err(e.path)
+        }
+        11
+    }
+}
+
+test "download_http uses single stream when only filesize_approx is large and probed total is unknown" {
+    let fmt = model.Format {
+        format_id: "approx-e2e",
+        url: "https://cdn.example.com/approx-e2e.mp4",
+        filesize: 0,
+        filesize_approx: 4194304,
+        protocol: .Https,
+    }
+    let opts = model.DownloadOptions { http_connections: 4, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockApproxSizeSingleStreamTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_http(fmt, "/tmp/approx-e2e.mp4", opts)?
+        assert written == 11
+        assert std.sys.Fs.read_text("/tmp/approx-e2e.mp4")? == "approx-body"
+    }
+}
+
+layer MockResumable206AndOversizedTransport: model.HttpTransport needs { std.sys.Fs } {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "11"),
+            model.header("Accept-Ranges", "bytes"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.download_err("unused")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        if resume_offset == 6 {
+            let fd = std.sys.Fs.open(dest_path, .Append) catch {
+                e => fail model.io_err(e.path)
+            }
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, std.bytes.of_str("world").view_of()) catch {
+                e => fail model.io_err(e.path)
+            }
+            return 5
+        }
+        assert resume_offset == 0
+        std.sys.Fs.write(dest_path, std.bytes.of_str("hello world")) catch {
+            e => fail model.io_err(e.path)
+        }
+        11
+    }
+}
+
+test "download_http resumes 206 on resumable single stream and recovers oversized .part without 416" {
+    let fmt = model.Format { format_id: "resumable", url: "https://cdn.example.com/r.bin", protocol: .Https }
+    let opts = model.DownloadOptions { continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockResumable206AndOversizedTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        // Partial .part resumes at offset 6 with 206.
+        std.sys.Fs.write("/tmp/r1.bin.part", std.bytes.of_str("hello "))?
+        let w1 = download_http(fmt, "/tmp/r1.bin", opts)?
+        assert w1 == 11
+        assert std.sys.Fs.read_text("/tmp/r1.bin")? == "hello world"
+
+        // Oversized stale .part (20 > 11) is discarded and restarted from offset 0 (no 416).
+        std.sys.Fs.write("/tmp/r2.bin.part", std.bytes.of_str("01234567890123456789"))?
+        let w2 = download_http(fmt, "/tmp/r2.bin", opts)?
+        assert w2 == 11
+        assert std.sys.Fs.read_text("/tmp/r2.bin")? == "hello world"
+    }
+}
+
+layer MockChunkStateTransport(status_code: u16, body: Vec<u8>): model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        model.HttpResponse {
+            status: status_code,
+            final_url: req.url.clone(),
+            headers: [],
+            body: body.clone(),
+        }
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "download_range_chunk handles Complete, Partial 206 append, Partial 200 full rewrite, and rejects truncated 200" {
+    let opts = model.DownloadOptions { continue_dl: true, retries: 0 }
+    // Complete chunk skips network entirely (would fail with 0-byte body if fetched).
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, MockChunkStateTransport(500, []) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/c0.part", std.bytes.of_str("0123456789"))?
+        let n = download_range_chunk("https://cdn.example.com/f", [], opts, "/tmp/c0.part", 0, 9)?
+        assert n == 10
+    }
+    // Partial chunk appends tail on 206.
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, MockChunkStateTransport(206, std.bytes.of_str("456789")) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/c1.part", std.bytes.of_str("0123"))?
+        let n = download_range_chunk("https://cdn.example.com/f", [], opts, "/tmp/c1.part", 0, 9)?
+        assert n == 10
+        assert std.sys.Fs.read_text("/tmp/c1.part")? == "0123456789"
+    }
+    // Partial chunk overwrites cleanly on full 200 OK.
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, MockChunkStateTransport(200, std.bytes.of_str("0123456789")) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/c2.part", std.bytes.of_str("0123"))?
+        let n = download_range_chunk("https://cdn.example.com/f", [], opts, "/tmp/c2.part", 0, 9)?
+        assert n == 10
+        assert std.sys.Fs.read_text("/tmp/c2.part")? == "0123456789"
+    }
+    // Partial chunk rejects truncated 200 OK (6 bytes instead of full 10 bytes).
+    provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, MockChunkStateTransport(200, std.bytes.of_str("456789")) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/c3.part", std.bytes.of_str("0123"))?
+        assert (try download_range_chunk("https://cdn.example.com/f", [], opts, "/tmp/c3.part", 0, 9)).is_err()
     }
 }

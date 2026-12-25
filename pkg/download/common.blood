@@ -72,10 +72,35 @@ priv fn retry_sleep(attempt: u64) needs { std.tasks.Tasks } fails { model.AppErr
     }
 }
 
-priv fn send_with_retries(req: model.HttpRequest, retries: u64) -> model.HttpResponse needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
-    let max_attempts = retries + 1
-    let last_err = model.network_err("request failed")
-    for attempt in 0u64..max_attempts {
+/// Retry budget for HTTP, HLS, and DASH transfer attempts.
+/// Maps the CLI `std.u64.MAX` sentinel (`--retries infinite`) to `.Infinite`
+/// so attempt accounting never overflows checked `u64` arithmetic.
+@derive(Copy, Eq, Show)
+pub enum RetryPolicy {
+    Finite(u64)
+    Infinite
+}
+
+/// Convert a raw `DownloadOptions.retries` count into an explicit `RetryPolicy`.
+pub fn RetryPolicy.from_raw(retries: u64) -> RetryPolicy {
+    if retries == std.u64.MAX {
+        .Infinite
+    } else {
+        .Finite(retries)
+    }
+}
+
+/// Return true when another retry is allowed after `failed_attempt` (0-indexed).
+pub fn RetryPolicy.can_retry(policy: RetryPolicy, failed_attempt: u64) -> bool {
+    match policy {
+        .Finite(max_retries) => failed_attempt < max_retries
+        .Infinite => true
+    }
+}
+
+priv fn send_with_retries_policy(req: model.HttpRequest, policy: RetryPolicy) -> model.HttpResponse needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
+    let attempt: u64 = 0
+    loop {
         if attempt > 0 {
             retry_sleep(attempt)?
         }
@@ -101,20 +126,24 @@ priv fn send_with_retries(req: model.HttpRequest, retries: u64) -> model.HttpRes
                     return resp
                 }
                 let err = model.http_status_err(resp.status, "GET ${req.url}")
-                if !is_retryable_status(resp.status) || attempt + 1 >= max_attempts {
+                if !is_retryable_status(resp.status) || !policy.can_retry(attempt) {
                     fail err
                 }
-                last_err = err
             }
             .Err(err) => {
-                if !is_retryable_err(err) || attempt + 1 >= max_attempts {
+                if !is_retryable_err(err) || !policy.can_retry(attempt) {
                     fail err
                 }
-                last_err = err
             }
         }
+        if attempt < std.u64.MAX {
+            attempt += 1
+        }
     }
-    fail last_err
+}
+
+priv fn send_with_retries(req: model.HttpRequest, retries: u64) -> model.HttpResponse needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
+    send_with_retries_policy(req, RetryPolicy.from_raw(retries))?
 }
 
 priv fn calc_speed_bps(bytes: u64, start_ns: u64, now_ns: u64) -> f64 {

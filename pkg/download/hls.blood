@@ -24,6 +24,60 @@ pub struct HlsKey {
     pub iv_hex: str = ""
 }
 
+/// Validated HLS segment encryption state parsed eagerly from `#EXT-X-KEY`.
+@derive(Eq)
+pub enum HlsEncryption {
+    Clear
+    Aes128 { uri: str, iv: Option<[u8; 16]> }
+    Unsupported(str)
+}
+
+pub impl std.Show for HlsEncryption {
+    fn show(x: HlsEncryption, mut s: str) {
+        match x {
+            .Clear => s.push("Clear")
+            .Aes128 { uri, iv } => {
+                s.push("Aes128 { uri: ")
+                s.push(uri)
+                match iv {
+                    .Some(_) => s.push(", iv: Some(<16 bytes>) }")
+                    .None => s.push(", iv: None }")
+                }
+            }
+            .Unsupported(method) => {
+                s.push("Unsupported(")
+                s.push(method)
+                s.push(")")
+            }
+        }
+    }
+}
+
+/// Deferred byte-range state parsed from `#EXT-X-BYTERANGE` before the segment URI is known.
+@derive(Copy, Eq, Show)
+pub enum PendingByteRange {
+    None
+    Explicit(ByteRange)
+    RelativeLength(u64)
+}
+
+/// Explicit per-segment state while scanning HLS media playlist lines.
+@derive(Copy, Eq, Show)
+priv enum PendingSegment {
+    Idle
+    ExpectingUri {
+        duration: f64
+        byterange: PendingByteRange
+    }
+}
+
+/// Lifecycle phase of an HLS media playlist (`#EXT-X-ENDLIST` closes the playlist).
+@derive(Copy, Eq, Show)
+pub enum PlaylistPhase {
+    Open
+    Ended
+}
+
 /// Parsed `#EXT-X-MAP` initialization segment descriptor.
 @derive(Eq, Show)
 pub struct HlsMap {
@@ -38,7 +92,7 @@ pub struct HlsSegment {
     pub duration: f64 = 0.0
     pub sequence: u64 = 0
     pub byterange: Option<ByteRange> = .None
-    pub key: Option<HlsKey> = .None
+    pub encryption: HlsEncryption = .Clear
     pub map: Option<HlsMap> = .None
 }
 
@@ -47,6 +101,7 @@ pub struct HlsSegment {
 pub struct HlsMediaPlaylist {
     pub target_duration: f64 = 0.0
     pub media_sequence: u64 = 0
+    pub phase: PlaylistPhase = .Open
     pub is_endlist: bool = false
     pub segments: Vec<HlsSegment> = []
 }
@@ -308,13 +363,8 @@ pub fn iv_from_sequence(seq: u64) -> [u8; 16] {
     iv
 }
 
-/// Resolve the 16-byte CBC IV for an HLS segment key: explicit hex IV when present,
-/// otherwise the big-endian media sequence number.
-pub fn resolve_hls_iv(key: HlsKey, seq: u64) -> [u8; 16] fails { model.AppError } {
-    if key.iv_hex.is_empty() {
-        return iv_from_sequence(seq)
-    }
-    let raw = parse_hex_bytes(key.iv_hex) ?? fail model.parse_err("invalid HLS IV hex: ${key.iv_hex}")
+priv fn parse_hls_iv_hex(iv_hex: str) -> [u8; 16] fails { model.AppError } {
+    let raw = parse_hex_bytes(iv_hex) ?? fail model.parse_err("invalid HLS IV hex: $iv_hex")
     if raw.len() > 16 {
         fail model.parse_err("HLS IV exceeds 16 bytes")
     }
@@ -324,6 +374,15 @@ pub fn resolve_hls_iv(key: HlsKey, seq: u64) -> [u8; 16] fails { model.AppError 
         iv[offset + i] = raw[i]
     }
     iv
+}
+
+/// Resolve the 16-byte CBC IV for an HLS segment key: explicit hex IV when present,
+/// otherwise the big-endian media sequence number.
+pub fn resolve_hls_iv(key: HlsKey, seq: u64) -> [u8; 16] fails { model.AppError } {
+    if key.iv_hex.is_empty() {
+        return iv_from_sequence(seq)
+    }
+    parse_hls_iv_hex(key.iv_hex)?
 }
 
 /// Decrypt AES-128-CBC ciphertext and strip PKCS#7 padding.
@@ -450,7 +509,7 @@ priv fn attr_lookup(attrs: Vec<(str, str)>, name: str) -> Option<str> {
     .None
 }
 
-priv fn parse_byterange(raw: str, prev_end: u64) -> Option<ByteRange> {
+priv fn parse_pending_byterange(raw: str) -> Option<PendingByteRange> {
     let s = raw.trim()
     if s.is_empty() {
         return .None
@@ -461,12 +520,41 @@ priv fn parse_byterange(raw: str, prev_end: u64) -> Option<ByteRange> {
             let off_str: view str = s[(at + 1)..s.len()]
             let length = (try std.num.parse_u64(len_str.trim())).ok() ?? return .None
             let offset = (try std.num.parse_u64(off_str.trim())).ok() ?? return .None
-            .Some(ByteRange { length, offset })
+            if length == 0 {
+                return .None
+            }
+            .Some(.Explicit(ByteRange { length, offset }))
         }
         .None => {
             let length = (try std.num.parse_u64(s)).ok() ?? return .None
-            .Some(ByteRange { length, offset: prev_end })
+            if length == 0 {
+                return .None
+            }
+            .Some(.RelativeLength(length))
         }
+    }
+}
+
+priv fn resolve_pending_byterange(pending: PendingByteRange, resolved_uri: str, last_range: Option<(str, u64)>) -> (Option<ByteRange>, Option<(str, u64)>) {
+    match pending {
+        .None => (.None, .None)
+        .Explicit(br) => (.Some(br), .Some((resolved_uri.clone(), br.offset + br.length)))
+        .RelativeLength(length) => {
+            let offset = match last_range {
+                .Some((prev_uri, prev_end)) => if prev_uri == resolved_uri { prev_end } else { 0u64 }
+                .None => 0u64
+            }
+            let br = ByteRange { length, offset }
+            (.Some(br), .Some((resolved_uri.clone(), offset + length)))
+        }
+    }
+}
+
+priv fn clone_hls_encryption(enc: HlsEncryption) -> HlsEncryption {
+    match enc {
+        .Clear => .Clear
+        .Aes128 { uri, iv } => .Aes128 { uri: uri.clone(), iv }
+        .Unsupported(method) => .Unsupported(method.clone())
     }
 }
 
@@ -648,25 +736,27 @@ pub fn parse_hls_formats(manifest_url: str, content: str, base_headers: Vec<mode
     out
 }
 
-/// Parse an HLS media playlist into target duration, sequence, endlist flag, and segments.
-pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlaylist {
+/// Parse an HLS media playlist into target duration, sequence, playlist phase, and segments.
+/// Enforces RFC 8216 §4.3.2.2 URI-scoped relative byte-ranges, rejects stray
+/// `#EXT-X-BYTERANGE` without `#EXTINF`, stops accepting segments after `#EXT-X-ENDLIST`,
+/// and validates AES-128 key URIs and IVs eagerly at parse time.
+pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlaylist fails { model.AppError } {
     let target_duration: f64 = 0.0
     let media_sequence: u64 = 0
-    let is_endlist = false
+    let phase: PlaylistPhase = .Open
     let segments: Vec<HlsSegment> = []
 
-    let current_key: Option<HlsKey> = .None
+    let current_enc: HlsEncryption = .Clear
     let current_map: Option<HlsMap> = .None
-    let pending_dur: f64 = 0.0
-    let has_extinf = false
-    let pending_br: Option<ByteRange> = .None
-    let prev_seg_url = ""
-    let prev_seg_end: u64 = 0
-    let prev_map_uri = ""
-    let prev_map_end: u64 = 0
+    let pending: PendingSegment = .Idle
+    let last_seg_range: Option<(str, u64)> = .None
+    let last_map_range: Option<(str, u64)> = .None
     let seq_offset: u64 = 0
 
     for raw_line in content.lines() {
+        if phase is .Ended {
+            break
+        }
         let line = raw_line.trim()
         if line.is_empty() {
             continue
@@ -680,30 +770,32 @@ pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlay
             continue
         }
         if line == "#EXT-X-ENDLIST" {
-            is_endlist = true
-            continue
+            phase = .Ended
+            pending = .Idle
+            break
         }
         if line.starts_with("#EXT-X-KEY:") {
             let attrs = parse_attr_list(line[11..line.len()].clone())
-            let method_str = model.ascii_lower(attr_lookup(attrs, "METHOD") ?? "none")
-            if method_str == "none" {
-                current_key = .None
+            let method_raw = (attr_lookup(attrs, "METHOD") ?? "").trim()
+            if method_raw.is_empty() {
+                fail model.parse_err("HLS #EXT-X-KEY missing METHOD")
+            }
+            let method_low = model.ascii_lower(method_raw)
+            if method_low == "none" {
+                current_enc = .Clear
+            } else if method_low == "aes-128" {
+                let raw_uri = (attr_lookup(attrs, "URI") ?? "").trim()
+                if raw_uri.is_empty() {
+                    fail model.parse_err("HLS AES-128 key missing URI")
+                }
+                let resolved_uri = model.url_resolve(manifest_url, raw_uri)
+                let iv_opt: Option<[u8; 16]> = match attr_lookup(attrs, "IV") {
+                    .Some(iv_raw) => .Some(parse_hls_iv_hex(iv_raw)?)
+                    .None => .None
+                }
+                current_enc = .Aes128 { uri: resolved_uri, iv: iv_opt }
             } else {
-                let method: HlsKeyMethod = if method_str == "aes-128" {
-                    .Aes128
-                } else if method_str == "sample-aes" || method_str == "sample-aes-ctr" {
-                    .SampleAes
-                } else {
-                    .Unknown
-                }
-                let raw_uri = attr_lookup(attrs, "URI") ?? ""
-                let resolved_uri = if raw_uri.is_empty() {
-                    ""
-                } else {
-                    model.url_resolve(manifest_url, raw_uri)
-                }
-                let iv_hex = attr_lookup(attrs, "IV") ?? ""
-                current_key = .Some(HlsKey { method, uri: resolved_uri, iv_hex })
+                current_enc = .Unsupported(method_raw)
             }
             continue
         }
@@ -711,25 +803,25 @@ pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlay
             let attrs = parse_attr_list(line[11..line.len()].clone())
             if attr_lookup(attrs, "URI") is .Some(raw_uri) {
                 let resolved = model.url_resolve(manifest_url, raw_uri)
-                let base_off = if resolved == prev_map_uri { prev_map_end } else { 0u64 }
-                let map_br: Option<ByteRange> = match attr_lookup(attrs, "BYTERANGE") {
-                    .Some(br_s) => parse_byterange(br_s, base_off)
+                let pending_map_br: PendingByteRange = match attr_lookup(attrs, "BYTERANGE") {
+                    .Some(br_s) => parse_pending_byterange(br_s) ?? fail model.parse_err("invalid HLS #EXT-X-MAP BYTERANGE: $br_s")
                     .None => .None
                 }
-                if map_br is .Some(br) {
-                    prev_map_uri = resolved.clone()
-                    prev_map_end = br.offset + br.length
-                } else {
-                    prev_map_uri = resolved.clone()
-                    prev_map_end = 0
-                }
+                let (map_br, next_map_range) = resolve_pending_byterange(pending_map_br, resolved, last_map_range)
+                last_map_range = next_map_range
                 current_map = .Some(HlsMap { uri: resolved, byterange: map_br })
             }
             continue
         }
         if line.starts_with("#EXT-X-BYTERANGE:") {
             let raw_br = line[17..line.len()].clone()
-            pending_br = parse_byterange(raw_br, prev_seg_end)
+            match pending {
+                .Idle => fail model.parse_err("stray #EXT-X-BYTERANGE without preceding #EXTINF")
+                .ExpectingUri { duration, .. } => {
+                    let parsed_br = parse_pending_byterange(raw_br) ?? fail model.parse_err("invalid #EXT-X-BYTERANGE: $raw_br")
+                    pending = .ExpectingUri { duration, byterange: parsed_br }
+                }
+            }
             continue
         }
         if line.starts_with("#EXTINF:") {
@@ -738,50 +830,44 @@ pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlay
                 .Some(c) => rest[0..c]
                 .None => rest
             }
-            pending_dur = (try std.num.parse_f64(dur_str.trim())).ok() ?? 0.0
-            has_extinf = true
+            let dur = (try std.num.parse_f64(dur_str.trim())).ok() ?? 0.0
+            pending = .ExpectingUri { duration: dur, byterange: .None }
             continue
         }
         if line.starts_with("#") {
             continue
         }
-        if has_extinf {
-            let resolved = model.url_resolve(manifest_url, line)
-            let resolved_br: Option<ByteRange> = match pending_br {
-                .Some(br) => {
-                    prev_seg_url = resolved.clone()
-                    prev_seg_end = br.offset + br.length
-                    .Some(br)
+        match pending {
+            .Idle => {}
+            .ExpectingUri { duration, byterange } => {
+                let resolved = model.url_resolve(manifest_url, line)
+                let (resolved_br, next_seg_range) = resolve_pending_byterange(byterange, resolved, last_seg_range)
+                last_seg_range = next_seg_range
+                let map_copy: Option<HlsMap> = match current_map {
+                    .Some(m) => .Some(HlsMap { uri: m.uri.clone(), byterange: m.byterange })
+                    .None => .None
                 }
-                .None => {
-                    let _ = prev_seg_url
-                    .None
-                }
+                segments.push(HlsSegment {
+                    url: resolved,
+                    duration,
+                    sequence: media_sequence + seq_offset,
+                    byterange: resolved_br,
+                    encryption: clone_hls_encryption(current_enc),
+                    map: map_copy,
+                })
+                seq_offset += 1
+                pending = .Idle
             }
-            let key_copy: Option<HlsKey> = match current_key {
-                .Some(k) => .Some(HlsKey { method: k.method, uri: k.uri.clone(), iv_hex: k.iv_hex.clone() })
-                .None => .None
-            }
-            let map_copy: Option<HlsMap> = match current_map {
-                .Some(m) => .Some(HlsMap { uri: m.uri.clone(), byterange: m.byterange })
-                .None => .None
-            }
-            segments.push(HlsSegment {
-                url: resolved,
-                duration: pending_dur,
-                sequence: media_sequence + seq_offset,
-                byterange: resolved_br,
-                key: key_copy,
-                map: map_copy,
-            })
-            seq_offset += 1
-            pending_dur = 0.0
-            has_extinf = false
-            pending_br = .None
         }
     }
 
-    HlsMediaPlaylist { target_duration, media_sequence, is_endlist, segments }
+    HlsMediaPlaylist {
+        target_duration,
+        media_sequence,
+        phase,
+        is_endlist: phase is .Ended,
+        segments,
+    }
 }
 
 priv fn find_bytes_cache(keys: Vec<str>, target: str) -> Option<u64> {
@@ -860,7 +946,7 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         text = media_resp.text()?
     }
 
-    let playlist = parse_hls_media_playlist(active_url, text)
+    let playlist = parse_hls_media_playlist(active_url, text)?
     let n_segs = playlist.segments.len()
     if n_segs == 0 {
         fail model.format_not_found_err("HLS playlist contains no segments")
@@ -874,24 +960,20 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
 
     for i in 0u64..n_segs {
         let seg = playlist.segments[i]
-        if seg.key is .Some(k) {
-            match k.method {
-                .None => {}
-                .Aes128 => {
-                    if k.uri.is_empty() {
-                        fail model.parse_err("HLS AES-128 key missing URI")
+        match seg.encryption {
+            .Clear => {}
+            .Aes128 { uri, .. } => {
+                if find_bytes_cache(key_uris, uri) is .None {
+                    let raw_key = fetch_hls_bytes(uri, .None, headers, opts)?
+                    if raw_key.len() != std.crypto.AES128_KEY_LEN {
+                        fail model.download_err("HLS AES-128 key must be 16 bytes, got ${raw_key.len()}")
                     }
-                    if find_bytes_cache(key_uris, k.uri) is .None {
-                        let raw_key = fetch_hls_bytes(k.uri, .None, headers, opts)?
-                        if raw_key.len() != std.crypto.AES128_KEY_LEN {
-                            fail model.download_err("HLS AES-128 key must be 16 bytes, got ${raw_key.len()}")
-                        }
-                        key_uris.push(k.uri.clone())
-                        key_blobs.push(raw_key)
-                    }
+                    key_uris.push(uri.clone())
+                    key_blobs.push(raw_key)
                 }
-                .SampleAes => fail model.download_err("HLS SAMPLE-AES encryption is not supported")
-                .Unknown => fail model.download_err("unsupported HLS encryption method")
+            }
+            .Unsupported(method_name) => {
+                fail model.download_err("unsupported HLS encryption method: $method_name")
             }
         }
         if seg.map is .Some(m) {
@@ -923,30 +1005,28 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
                 remove_quiet(frag_path)
                 0u64
             }
-            if cached_sz > 0 {
+            let sz = if cached_sz > 0 {
                 cached_sz
             } else {
                 let raw = fetch_hls_bytes(seg.url, seg.byterange, headers, opts)?
-                let final_data = match seg.key {
-                    .Some(k) => match k.method {
-                        .Aes128 => {
-                            let k_idx = find_bytes_cache(key_uris, k.uri) ?? fail model.download_err("missing cached HLS key")
-                            let iv = resolve_hls_iv(k, seg.sequence)?
-                            aes128_cbc_decrypt(key_blobs[k_idx].view_of(), iv, raw.view_of())?
-                        }
-                        _ => raw
+                let final_data = match seg.encryption {
+                    .Clear => raw
+                    .Aes128 { uri, iv } => {
+                        let k_idx = find_bytes_cache(key_uris, uri) ?? fail model.download_err("missing cached HLS key")
+                        let resolved_iv = iv ?? iv_from_sequence(seg.sequence)
+                        aes128_cbc_decrypt(key_blobs[k_idx].view_of(), resolved_iv, raw.view_of())?
                     }
-                    .None => raw
+                    .Unsupported(method_name) => {
+                        fail model.download_err("unsupported HLS encryption method: $method_name")
+                    }
                 }
-                let sz = final_data.len()
+                let out_sz = final_data.len()
                 write_file_bytes(frag_path, final_data)?
-                sz
+                out_sz
             }
-        }
-        if r is .Ok(sz) {
             let cur_bytes = done_bytes.fetch_add(sz, .Relaxed) + sz
             let cur_frags = done_frags.fetch_add(1u64, .Relaxed) + 1
-            let _ = try throttle_rate(cur_bytes, start_ns, opts.limit_rate)
+            throttle_rate(cur_bytes, start_ns, opts.limit_rate)?
             let now_ns = std.sys.Clock.now()
             let speed = calc_speed_bps(cur_bytes, start_ns, now_ns)
             model.ProgressSink.update(model.ProgressStats {
@@ -959,6 +1039,7 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
                 status: .Downloading,
                 label: dest_path.clone(),
             })
+            sz
         }
         r
     })
