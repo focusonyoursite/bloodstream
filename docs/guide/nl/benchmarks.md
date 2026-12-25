@@ -24,7 +24,7 @@
 | 50 MiB lokale Range-download (8 conn) | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32-segment HLS, 16 MiB (`-N 8`) | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | Binary-grootte | **9.6 MiB** | Enkele native binary | - |
-| Codebase | **18,373 Blood LOC (53 bestanden)** | Puur Blood workspace | - |
+| Codebase | **20,248 Blood LOC (53 bestanden)** | Puur Blood workspace | - |
 
 ## Definitie van baselines
 

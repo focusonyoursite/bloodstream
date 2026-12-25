@@ -42,7 +42,7 @@
 - **144x snellere opstart:** `1.5 ms` native binary tegenover `216.0 ms` voor `Python CLI baseline`.
 - **9.8x snellere Range-downloads:** `497.4 MiB/s` over 8 parallelle verbindingen tegenover `50.6 MiB/s` voor `Single-stream HTTP`.
 - **5.9x snellere parallelle HLS:** `70.2 MiB/s` over 32 segmenten (`-N 8`) tegenover `12.0 MiB/s` voor `Sequential HLS`.
-- **Compacte pure Blood workspace:** `18,373` Blood LOC over `53` `.blood`-bestanden, gecompileerd tot een binary van `9.6 MiB` (`122/122` tests geslaagd).
+- **Compacte pure Blood workspace:** `20,248` Blood LOC over `53` `.blood`-bestanden, gecompileerd tot een binary van `9.6 MiB` (`137/137` tests geslaagd).
 - **100% open protocollen + lokale plugin-hook:** directe HTTP Byte-Range met resume, HLS M3U8 met ingebouwde FIPS-197 AES-128-CBC-decryptie, DASH MPD via `pkg/xml`, Generic HTML5/OpenGraph/JSON-LD-detectie en een optionele lokale uitvoerbare hook (`--plugin PATH`, JSON op stdout; weigert externe URL's en DRM).
 - **Strikte DRM-weigering:** formaten met `is_drm` worden altijd geweigerd, ook bij een expliciet format-ID.
 - **Geharde lokale daemon (`bloodstream serve`):** loopback-CORS (`403 origin_forbidden`), vlakke `output_template`-beperking (`400 invalid_template`), standaard SSRF-blokkade op private IP's (`400 private_host_blocked`, opt-in `--allow-private-ips`) en `POST /api/benchmark` voor echte loopback-metingen.
@@ -66,7 +66,7 @@ Lokaal gemeten op Linux x86-64 (WSL2), Blood `v0.0.22` + Clang `21.1.8`. Reprodu
 | 50 MiB lokale Range-download (8 conn) | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32-segment HLS, 16 MiB (`-N 8`) | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | Native binary-grootte | **9.6 MiB** | Enkele executable | - |
-| Codebase | **18,373 Blood LOC (53 bestanden)** | Puur Blood workspace | - |
+| Codebase | **20,248 Blood LOC (53 bestanden)** | Puur Blood workspace | - |
 
 Volledige methodiek en kanttekeningen: [docs/guide/nl/benchmarks.md](docs/guide/nl/benchmarks.md).
 

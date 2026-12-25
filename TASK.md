@@ -11,12 +11,12 @@ Replace all 54 verified implicit state machines in Bloodstream with explicit Blo
 
 ## Current Baseline (2026-12-25)
 - **Toolchain:** Blood `v0.0.22` (`~/.blood/bin/blood`)
-- **Codebase:** `53` `.blood` files, `19,760` Blood LOC
-- **Binary:** `./bloodstream` (`9.6 MiB`, `10,082,360` bytes, gitignored)
-- **Tests:** `130/130` passed, `0` lint errors / `0` lint warnings
-- **Branch:** `master` (5 local commits ahead of `origin/master`, clean)
+- **Codebase:** `53` `.blood` files, `20,248` Blood LOC
+- **Binary:** `./bloodstream` (`9.6 MiB`, `10,090,616` bytes, gitignored)
+- **Tests:** `137/137` passed, `0` lint errors / `0` lint warnings
+- **Branch:** `master` (10 local commits ahead of `origin/master`, clean)
 
-## Completed (`47 / 54`)
+## Completed (`54 / 54`)
 
 ### Wave 1: Blood Core & IO (`15` items, 4 commits)
 - [x] `639c95f1a` (`pkg/net/`): `BIO-5` (`CurlTransferMode`, `Accept-Encoding: identity`), `BIO-6` (`HeaderBlockParser` / `ParsedCurlHeaders`), `BIO-7` (`TransportPlan`, blocks `.Blood` + proxy)
@@ -35,16 +35,13 @@ Replace all 54 verified implicit state machines in Bloodstream with explicit Blo
 - [x] `2813363e0` (`pkg/download/`, `pkg/extract_core/`): `BIO-10` (`HlsPlaylistParse` / `HlsPlaylistKind` / `classify_hls_playlist`), `BIO-11` (`FragmentState` atomic `.tmp` + rename, `Map` caches, `InitTracker`), `BIO-12` (`HeadProbeResult` / `ContentProbe`), `BIO-15` (`JsonDelimiter` / `JsonScanState`)
 - [x] `824207c59` (`pkg/cli/`, `pkg/postproc/`, `apps/bloodstream/`): `BC-9` (`ConfigLexState`, strict EOF quote/escape errors), `BC-4` (`PipelineArtifact` / `SingleDownloadTarget` + `defer`/`errdefer` cleanup + `postproc.planned_output_ext`)
 
-## Remaining Backlog (`7 / 54` — Blood Low)
+### Wave 4: Blood Low (`7` items, 4 commits)
+- [x] `a5d038c8a` (`pkg/model/error.blood`, callers): `BC-14` (tagged `enum AppError`, `status: u16` scoped to `.HttpStatus`, `.detail()`, `.http_status()`)
+- [x] `824d76027` (`pkg/model/types.blood`, `pkg/cli/`, `pkg/download/`, `pkg/postproc/`, `pkg/server/`, `apps/bloodstream/`): `BC-12` (`OverwritePolicy`, `PlaylistPolicy`, `LogVerbosity`, `ProgressUi`, `SubtitleTrackSource`, `SubtitlePolicy`; wired `OverwritePolicy.Force` to `effective_continue()` and `--yes-playlist` re-enable), `BC-13` (`TemplateTarget { Filename | Print }`, `IntPad`, `TemplateConv`)
+- [x] `0a509fac8` (`pkg/model/util.blood`, `pkg/extract_core/`, `pkg/download/dash.blood`): `BIO-18` (`MediaElement { Video | Audio | Source | Track }`), `BIO-20` (`EntityToken`), `BIO-21` (shared `IsoDurPhase` parser in `model.parse_iso8601_duration`)
+- [x] `56b1ba074` (`pkg/postproc/ffmpeg.blood`, `pkg/postproc/lib.blood`): `BIO-19` (`ContainerFormat` enum for muxing, recoding, faststart, and sidecar support)
 
-### Wave 4: Blood Low (`7` items)
-- [ ] `BC-12` (`pkg/model/types.blood`, `pkg/cli/args.blood`): `OverwritePolicy`, `PlaylistPolicy`, `LogVerbosity`, `ProgressUi`, `SubtitlePolicy` (remove or wire dead `force_overwrites` / `yes_playlist`).
-- [ ] `BC-13` (`pkg/cli/template.blood`): `TemplateTarget { Filename | Print }`, `IntPad`, `TemplateConv`.
-- [ ] `BC-14` (`pkg/model/error.blood`): tagged `enum AppError` (scope `status: u16` to `.HttpStatus`).
-- [ ] `BIO-18` (`pkg/extract_core/html_scan.blood`, `pkg/extract_core/generic.blood`): `MediaElement { Video | Audio | Source | Track }`.
-- [ ] `BIO-19` (`pkg/postproc/ffmpeg.blood`): `ContainerFormat` enum.
-- [ ] `BIO-20` (`pkg/extract_core/html_scan.blood`): `EntityToken` enum.
-- [ ] `BIO-21` (`pkg/extract_core/generic.blood`, `pkg/download/dash.blood`): shared `IsoDurPhase` parser.
+## Remaining Backlog (`0 / 54` — All explicit state machine refactors complete)
 
 ## Separate Performance Follow-Up
 - [ ] Investigate why `bench/run.py` 8-conn Range against Python `ThreadingHTTPServer` takes ~219 ms (4 MiB) / ~1042 ms (8 MiB) while native Blood loopback `POST /api/benchmark` hits 272-381 MiB/s.

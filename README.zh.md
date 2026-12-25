@@ -42,7 +42,7 @@
 - **启动快 144x：** 原生二进制冷启动 `1.5 ms`，对比 `Python CLI baseline` 的 `216.0 ms`。
 - **Range 下载快 9.8x：** 8 路并行连接达到 `497.4 MiB/s`，对比 `Single-stream HTTP` 的 `50.6 MiB/s`。
 - **HLS 并行快 5.9x：** 32 分片（`-N 8`）达到 `70.2 MiB/s`，对比 `Sequential HLS` 的 `12.0 MiB/s`。
-- **精简纯 Blood 工作区：** `18,373` 行 Blood 代码，共 `53` 个 `.blood` 文件，编译产物 `9.6 MiB`（`122/122` 单元测试通过）。
+- **精简纯 Blood 工作区：** `20,248` 行 Blood 代码，共 `53` 个 `.blood` 文件，编译产物 `9.6 MiB`（`137/137` 单元测试通过）。
 - **100% 开放协议 + 本地插件钩子：** 支持断点续传的并行 byte-range HTTP、内置 FIPS-197 AES-128-CBC 解密的 HLS M3U8、基于 `pkg/xml` 的 DASH MPD、Generic HTML5/OpenGraph/JSON-LD 发现，以及可选本地可执行文件钩子（`--plugin PATH`，stdout 输出 JSON，拒绝远程 URL 与 DRM）。
 - **严格拒绝 DRM：** 任何标记为 `is_drm` 的格式一律拒绝，即使通过精确格式 ID 指定也不例外。
 - **加固的本地服务（`bloodstream serve`）：** 仅允许回环与扩展 CORS（非授权来源返回 `403 origin_forbidden`）、扁平 `output_template` 约束（`400 invalid_template`）、默认内网 IP SSRF 防护（`400 private_host_blocked`，可通过 `--allow-private-ips` 开启）及 `POST /api/benchmark` 本地回环基准测试。
@@ -66,7 +66,7 @@
 | 50 MiB 本地 Range 下载（8 连接） | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32 分片 HLS，16 MiB（`-N 8`） | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | 原生二进制体积 | **9.6 MiB** | 单一可执行文件 | - |
-| 代码规模 | **18,373 Blood LOC (53 files)** | 纯 Blood 工作区 | - |
+| 代码规模 | **20,248 Blood LOC (53 files)** | 纯 Blood 工作区 | - |
 
 完整方法与说明见 [docs/guide/zh/benchmarks.md](docs/guide/zh/benchmarks.md)。
 
