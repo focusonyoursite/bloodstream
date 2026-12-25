@@ -1,0 +1,449 @@
+namespace model
+
+/// Lowercase ASCII bytes only (safe and fast for hosts, header names, extensions).
+pub fn ascii_lower(s: str) -> str from {} {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            b.push_byte(c + 32)
+        } else {
+            b.push_byte(c)
+        }
+    }
+    b.to_str() ?? s.clone()
+}
+
+/// Extract URL scheme (lowercased, without `://`), or empty string if absent.
+pub fn extract_scheme(url: str) -> str {
+    let idx = url.find("://") ?? return ""
+    if idx == 0 { return "" }
+    ascii_lower(url[0..idx].clone())
+}
+
+/// Extract host (without scheme, path, userinfo, or port) from a URL.
+pub fn extract_host(url: str) -> str {
+    let start = match (try url.find("://")).ok() {
+        .Some(idx) => idx + 3
+        .None => 0
+    }
+    let rest = url[start..url.len()]
+    let end = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c == '/' || c == '?' || c == '#' {
+            end = i
+            break
+        }
+    }
+    let authority = rest[0..end]
+    // Strip optional userinfo@
+    let host_port = match (try authority.find("@")).ok() {
+        .Some(at) => authority[(at + 1)..authority.len()]
+        .None => authority
+    }
+    if host_port.starts_with("[") {
+        // IPv6 literal [::1]:8080
+        match (try host_port.find("]")).ok() {
+            .Some(close) => return ascii_lower(host_port[1..close].clone())
+            .None => return ascii_lower(host_port.clone())
+        }
+    }
+    let h_end = host_port.len()
+    for i in 0..host_port.len() {
+        if host_port.byte(i) == ':' {
+            h_end = i
+            break
+        }
+    }
+    ascii_lower(host_port[0..h_end].clone())
+}
+
+/// Normalize host for O(1) router lookup: lowercase and strip leading `www.`.
+pub fn normalize_host(host: str) -> str from {} {
+    let h = ascii_lower(host.trim())
+    let h2 = if h.ends_with(".") && h.len() > 1 {
+        h[0..(h.len() - 1)].clone()
+    } else {
+        h.clone()
+    }
+    if h2.starts_with("www.") && h2.len() > 4 {
+        h2[4..h2.len()].clone()
+    } else {
+        h2.clone()
+    }
+}
+
+/// Case-insensitive header lookup. Returns first matching value.
+pub fn header_get(headers: Vec<Header>, name: str) -> Option<str> {
+    let want = ascii_lower(name)
+    for h in headers {
+        if ascii_lower(h.name) == want {
+            return .Some(h.value.clone())
+        }
+    }
+    .None
+}
+
+/// Case-insensitive lookup returning all values for a header name.
+pub fn header_get_all(headers: Vec<Header>, name: str) -> Vec<str> {
+    let want = ascii_lower(name)
+    let out: Vec<str> = []
+    for h in headers {
+        if ascii_lower(h.name) == want {
+            out.push(h.value.clone())
+        }
+    }
+    out
+}
+
+/// Case-insensitive header insert/replace.
+pub fn header_set(mut headers: Vec<Header>, name: str, value: str) {
+    let want = ascii_lower(name)
+    for i in 0..headers.len() {
+        if ascii_lower(headers[i].name) == want {
+            headers[i] = Header { name: name.clone(), value: value.clone() }
+            return
+        }
+    }
+    headers.push(Header { name: name.clone(), value: value.clone() })
+}
+
+/// Sanitize a filename component for Linux & Windows safety.
+pub fn sanitize_filename(name: str) -> str {
+    let trimmed = name.trim()
+    if trimmed.is_empty() { return "download" }
+    let b = std.bytes.Bytes.with_capacity(trimmed.len())
+    for i in 0..trimmed.len() {
+        let c = trimmed.byte(i)
+        let bad = c < 32 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|'
+        if bad {
+            b.push_byte('_')
+        } else {
+            b.push_byte(c)
+        }
+    }
+    let out = (b.to_str() ?? "download").trim()
+    let end = out.len()
+    while end > 0 && (out.byte(end - 1) == '.' || out.byte(end - 1) == ' ') {
+        end -= 1
+    }
+    if end == 0 {
+        "download"
+    } else if end < out.len() {
+        out[0..end].clone()
+    } else {
+        out.clone()
+    }
+}
+
+/// Human-readable byte size (e.g. `12.4MiB`).
+pub fn format_bytes(n: u64) -> str {
+    if n < 1024 {
+        return "${n}B"
+    }
+    let kb = n.to_f64() / 1024.0
+    if kb < 1024.0 {
+        return "${format_one_decimal(kb)}KiB"
+    }
+    let mb = kb / 1024.0
+    if mb < 1024.0 {
+        return "${format_one_decimal(mb)}MiB"
+    }
+    let gb = mb / 1024.0
+    "${format_one_decimal(gb)}GiB"
+}
+
+priv fn format_one_decimal(v: f64) -> str {
+    let scaled = (v * 10.0 + 0.5).to_u64()
+    let whole = scaled / 10
+    let frac = scaled % 10
+    "${whole}.${frac}"
+}
+
+/// Format duration in seconds as `MM:SS` or `HH:MM:SS`.
+pub fn format_duration(secs: f64) -> str {
+    if secs <= 0.0 { return "00:00" }
+    let total = secs.to_u64()
+    let h = total / 3600
+    let m = (total % 3600) / 60
+    let s = total % 60
+    let mm = if m < 10 { "0$m" } else { "$m" }
+    let ss = if s < 10 { "0$s" } else { "$s" }
+    if h > 0 {
+        let hh = if h < 10 { "0$h" } else { "$h" }
+        "$hh:$mm:$ss"
+    } else {
+        "$mm:$ss"
+    }
+}
+
+/// Resolve a possibly relative URL against a base URL.
+pub fn url_resolve(base: str, rel: str) -> str {
+    let r = rel.trim()
+    if r.is_empty() { return base.clone() }
+    if r.contains("://") { return r }
+    if r.starts_with("//") {
+        let scheme = extract_scheme(base)
+        let s = if scheme.is_empty() { "https" } else { scheme }
+        return "$s:$r"
+    }
+    let scheme_end = match (try base.find("://")).ok() {
+        .Some(i) => i + 3
+        .None => return r
+    }
+    let rest = base[scheme_end..base.len()]
+    let path_start = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c == '/' || c == '?' || c == '#' {
+            path_start = i
+            break
+        }
+    }
+    let origin = base[0..(scheme_end + path_start)].clone()
+    if r.starts_with("/") {
+        return "$origin$r"
+    }
+    if r.starts_with("?") {
+        let b_no_q = match (try base.find("?")).ok() {
+            .Some(q) => base[0..q].clone()
+            .None => match (try base.find("#")).ok() {
+                .Some(h) => base[0..h].clone()
+                .None => base.clone()
+            }
+        }
+        return "$b_no_q$r"
+    }
+    let base_path = rest[path_start..rest.len()]
+    // Strip query/fragment from base_path
+    let clean_len = base_path.len()
+    for i in 0..base_path.len() {
+        let c = base_path.byte(i)
+        if c == '?' || c == '#' {
+            clean_len = i
+            break
+        }
+    }
+    let clean_path = base_path[0..clean_len]
+    let last_slash = 0u64
+    let has_slash = false
+    for i in 0..clean_path.len() {
+        if clean_path.byte(i) == '/' {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    let dir = if has_slash {
+        clean_path[0..(last_slash + 1)]
+    } else {
+        "/"
+    }
+    let joined = normalize_url_path("$dir$r")
+    "$origin$joined"
+}
+
+priv fn normalize_url_path(path: str) -> str {
+    let query = ""
+    let p = path.clone()
+    match (try path.find("?")).ok() {
+        .Some(q) => {
+            query = path[q..path.len()].clone()
+            p = path[0..q].clone()
+        }
+        .None => {}
+    }
+    let parts = p.split("/")
+    let stack: Vec<str> = []
+    for part in parts {
+        if part.is_empty() || part == "." {
+            continue
+        }
+        if part == ".." {
+            if stack.len() > 0 {
+                let _ = try stack.pop()
+            }
+        } else {
+            stack.push(part.clone())
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_byte('/')
+    for i in 0..stack.len() {
+        if i > 0 { out.push_byte('/') }
+        out.push_str(stack[i])
+    }
+    if !query.is_empty() {
+        out.push_str(query)
+    }
+    out.to_str() ?? path.clone()
+}
+
+/// Extract lowercase file extension (without dot) from a URL path.
+pub fn ext_from_url(url: str) -> str from {} {
+    let start = match (try url.find("://")).ok() {
+        .Some(i) => i + 3
+        .None => 0
+    }
+    let rest = url[start..url.len()]
+    let end = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c == '?' || c == '#' {
+            end = i
+            break
+        }
+    }
+    let clean = rest[0..end]
+    let slash_idx = 0u64
+    let has_slash = false
+    for i in 0..clean.len() {
+        if clean.byte(i) == '/' {
+            slash_idx = i
+            has_slash = true
+        }
+    }
+    let leaf = if has_slash { clean[(slash_idx + 1)..clean.len()] } else { clean }
+    let dot_idx = 0u64
+    let has_dot = false
+    for i in 0..leaf.len() {
+        if leaf.byte(i) == '.' {
+            dot_idx = i
+            has_dot = true
+        }
+    }
+    if !has_dot || dot_idx + 1 >= leaf.len() { return "" }
+    let ext = ascii_lower(leaf[(dot_idx + 1)..leaf.len()].clone())
+    if ext.len() > 8 { "" } else { ext }
+}
+
+/// Infer protocol from URL extension or scheme.
+pub fn protocol_from_url(url: str) -> Protocol {
+    let ext = ext_from_url(url)
+    if ext == "m3u8" || ext == "m3u" { return .Hls }
+    if ext == "mpd" { return .Dash }
+    let scheme = extract_scheme(url)
+    if scheme == "https" { return .Https }
+    if scheme == "http" { return .Http }
+    .Unknown
+}
+
+/// Map common media MIME types to file extensions.
+pub fn mime_to_ext(mime: str) -> str {
+    let base = match (try mime.find(";")).ok() {
+        .Some(i) => mime[0..i].clone()
+        .None => mime.clone()
+    }
+    let m = ascii_lower(base.trim())
+    if m == "video/mp4" { return "mp4" }
+    if m == "video/webm" { return "webm" }
+    if m == "video/x-matroska" { return "mkv" }
+    if m == "video/quicktime" { return "mov" }
+    if m == "video/x-flv" { return "flv" }
+    if m == "video/mp2t" { return "ts" }
+    if m == "audio/mpeg" || m == "audio/mp3" { return "mp3" }
+    if m == "audio/mp4" || m == "audio/x-m4a" || m == "audio/m4a" { return "m4a" }
+    if m == "audio/webm" { return "webm" }
+    if m == "audio/ogg" || m == "application/ogg" { return "ogg" }
+    if m == "audio/opus" { return "opus" }
+    if m == "audio/flac" || m == "audio/x-flac" { return "flac" }
+    if m == "audio/wav" || m == "audio/x-wav" { return "wav" }
+    if m == "application/vnd.apple.mpegurl" || m == "application/x-mpegurl" || m == "audio/mpegurl" { return "m3u8" }
+    if m == "application/dash+xml" { return "mpd" }
+    if m == "text/vtt" { return "vtt" }
+    if m == "application/x-subrip" { return "srt" }
+    ""
+}
+
+/// Whether an extension indicates a directly downloadable media/manifest file.
+pub fn is_direct_media_ext(ext: str) -> bool {
+    let e = ascii_lower(ext)
+    e == "mp4" || e == "webm" || e == "mkv" || e == "mov" || e == "avi" || e == "flv"
+        || e == "ts" || e == "m4v" || e == "mp3" || e == "m4a" || e == "aac" || e == "opus"
+        || e == "ogg" || e == "flac" || e == "wav" || e == "m3u8" || e == "mpd"
+}
+
+/// Parse human size strings like `50M`, `10MiB`, `500K`, `2G`, `1024` into bytes.
+pub fn parse_size_bytes(raw: str) -> Option<u64> {
+    let s = ascii_lower(raw.trim())
+    if s.is_empty() { return .None }
+    let split = 0u64
+    while split < s.len() {
+        let c = s.byte(split)
+        if (c >= '0' && c <= '9') || c == '.' {
+            split += 1
+        } else {
+            break
+        }
+    }
+    if split == 0 { return .None }
+    let num = std.num.parse_f64(s[0..split]) ?? return .None
+    if num < 0.0 { return .None }
+    let unit = s[split..s.len()].trim()
+    let mult: f64 = if unit.is_empty() || unit == "b" {
+        1.0
+    } else if unit == "k" || unit == "kb" || unit == "kib" {
+        if unit == "kb" { 1000.0 } else { 1024.0 }
+    } else if unit == "m" || unit == "mb" || unit == "mib" {
+        if unit == "mb" { 1000000.0 } else { 1048576.0 }
+    } else if unit == "g" || unit == "gb" || unit == "gib" {
+        if unit == "gb" { 1000000000.0 } else { 1073741824.0 }
+    } else {
+        return .None
+    }
+    .Some((num * mult).to_u64())
+}
+
+/// Percent-encode a string for URL query parameters.
+pub fn url_encode(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.' || c == '~'
+        if safe {
+            b.push_byte(c)
+        } else {
+            b.push_byte('%')
+            b.push_byte(hex.byte((c >> 4).to_u64()))
+            b.push_byte(hex.byte((c & 15).to_u64()))
+        }
+    }
+    b.to_str() ?? s.clone()
+}
+
+priv fn hex_val(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+/// Percent-decode a URL component (treats `+` as space when `plus_is_space` is true).
+pub fn url_decode(s: str, plus_is_space: bool) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '+' && plus_is_space {
+            b.push_byte(' ')
+            i += 1
+        } else if c == '%' && i + 2 < s.len() {
+            match (hex_val(s.byte(i + 1)), hex_val(s.byte(i + 2))) {
+                (.Some(hi), .Some(lo)) => {
+                    b.push_byte((hi << 4) | lo)
+                    i += 3
+                }
+                _ => {
+                    b.push_byte(c)
+                    i += 1
+                }
+            }
+        } else {
+            b.push_byte(c)
+            i += 1
+        }
+    }
+    b.to_str() ?? s.clone()
+}

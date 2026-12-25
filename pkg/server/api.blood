@@ -1,0 +1,689 @@
+namespace server
+
+priv const ROUTE_HEALTH: u32 = 0
+priv const ROUTE_INSPECT: u32 = 1
+priv const ROUTE_DOWNLOAD: u32 = 2
+priv const ROUTE_JOBS_LIST: u32 = 3
+priv const ROUTE_JOB_GET: u32 = 4
+priv const ROUTE_JOB_DELETE: u32 = 5
+priv const ROUTE_BENCHMARK: u32 = 6
+priv const ROUTE_BENCH_PAYLOAD_GET: u32 = 7
+priv const ROUTE_BENCH_PAYLOAD_HEAD: u32 = 8
+priv const ROUTE_OPT_HEALTH: u32 = 9
+priv const ROUTE_OPT_INSPECT: u32 = 10
+priv const ROUTE_OPT_DOWNLOAD: u32 = 11
+priv const ROUTE_OPT_JOBS: u32 = 12
+priv const ROUTE_OPT_JOB_ITEM: u32 = 13
+priv const ROUTE_OPT_BENCHMARK: u32 = 14
+priv const ROUTE_STATIC_ROOT: u32 = 15
+priv const ROUTE_STATIC_APP: u32 = 16
+priv const ROUTE_STATIC_APP_SLASH: u32 = 17
+priv const ROUTE_STATIC_APP_WILD: u32 = 18
+priv const ROUTE_STATIC_DOCS: u32 = 19
+priv const ROUTE_STATIC_DOCS_SLASH: u32 = 20
+priv const ROUTE_STATIC_DOCS_WILD: u32 = 21
+priv const ROUTE_STATIC_HOME: u32 = 22
+priv const ROUTE_STATIC_HOME_SLASH: u32 = 23
+priv const ROUTE_STATIC_INDEX_HTML: u32 = 24
+priv const ROUTE_STATIC_HOME_CSS: u32 = 25
+priv const ROUTE_STATIC_HOME_JS: u32 = 26
+priv const ROUTE_STATIC_I18N_HOME_JS: u32 = 27
+priv const ROUTE_STATIC_WEBGL_SCENES_JS: u32 = 28
+priv const ROUTE_STATIC_ASSETS_WILD: u32 = 29
+
+priv const BENCH_MAX_TOTAL_BYTES: u64 = 67_108_864
+priv const BENCH_MAX_RESPONSE_BYTES: u64 = 16_777_216
+priv const BENCH_TILE_BYTES: u64 = 4096
+
+priv const BENCH_ROUTE_GET: u32 = 100
+priv const BENCH_ROUTE_HEAD: u32 = 101
+
+/// Validate that `raw_url` uses an explicit `http://` or `https://` scheme and contains no whitespace or control bytes.
+pub fn validate_media_url(raw_url: str) -> str fails { model.AppError } {
+    let trimmed = raw_url.trim()
+    if trimmed.is_empty() {
+        fail model.invalid_url_err("url is required")
+    }
+    if trimmed.len() > 8192 {
+        fail model.invalid_url_err("url exceeds maximum length")
+    }
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b <= 0x20u8 || b == 0x7fu8 {
+            fail model.invalid_url_err("url contains control characters or whitespace")
+        }
+    }
+    let low = model.ascii_lower(trimmed)
+    if !low.starts_with("http://") && !low.starts_with("https://") {
+        fail model.invalid_url_err("only http:// and https:// URLs are allowed")
+    }
+    trimmed.clone()
+}
+
+priv fn is_valid_port_digits(s: str) -> bool {
+    if s.is_empty() || s.len() > 5 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return false }
+    }
+    let n = (try std.num.parse_u64(s)).ok() ?? return false
+    n >= 1 && n <= 65535
+}
+
+priv fn is_valid_extension_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 128 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '-' || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Allow CORS strictly for loopback web origins and browser extension origins.
+pub fn is_allowed_cors_origin(raw_origin: str) -> bool {
+    let origin = model.ascii_lower(raw_origin.trim())
+    if origin.is_empty() { return false }
+    if origin == "http://127.0.0.1" || origin == "http://localhost" {
+        return true
+    }
+    if origin.starts_with("http://127.0.0.1:") {
+        return is_valid_port_digits(origin[17..origin.len()].clone())
+    }
+    if origin.starts_with("http://localhost:") {
+        return is_valid_port_digits(origin[17..origin.len()].clone())
+    }
+    if origin.starts_with("chrome-extension://") {
+        return is_valid_extension_id(origin[19..origin.len()].clone())
+    }
+    if origin.starts_with("moz-extension://") {
+        return is_valid_extension_id(origin[16..origin.len()].clone())
+    }
+    false
+}
+
+priv fn request_origin(req: http.Request) -> str {
+    match req.header("origin") {
+        .Some(v) => v.trim().clone()
+        .None => ""
+    }
+}
+
+priv fn with_cors(move resp: http.Response, origin: str) -> http.Response {
+    if origin.is_empty() || !is_allowed_cors_origin(origin) {
+        return resp
+    }
+    resp
+        .with_header("Access-Control-Allow-Origin", origin)
+        .with_header("Vary", "Origin")
+        .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        .with_header("Access-Control-Allow-Headers", "Content-Type")
+}
+
+priv fn json_with_cors<T: std.Json>(status: u16, value: T, origin: str) -> http.Response {
+    with_cors(http.Response.json(status, value), origin)
+}
+
+priv fn api_error(status: u16, code: str, msg: str, origin: str) -> http.Response {
+    json_with_cors(status, ApiErrorBody { error: msg.clone(), code: code.clone() }, origin)
+}
+
+priv fn cors_preflight_response(origin: str) -> http.Response {
+    if !origin.is_empty() && !is_allowed_cors_origin(origin) {
+        return http.Response.json(403, ApiErrorBody {
+            error: "origin not permitted for local API",
+            code: "origin_forbidden",
+        })
+    }
+    let resp = http.Response.no_content()
+        .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        .with_header("Access-Control-Allow-Headers", "Content-Type")
+        .with_header("Access-Control-Max-Age", "86400")
+    if !origin.is_empty() {
+        resp = resp
+            .with_header("Access-Control-Allow-Origin", origin)
+            .with_header("Vary", "Origin")
+    }
+    resp
+}
+
+priv fn fallback_index_response() -> http.Response {
+    let html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>bloodstream</title></head><body><h1>bloodstream local server running</h1><p>Open-protocol API available on loopback at <code>/api/health</code>, <code>/api/inspect</code>, <code>/api/download</code>, <code>/api/jobs</code>, and <code>/api/benchmark</code>.</p></body></html>\n"
+    http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
+}
+
+priv fn ensure_fallback_format(info: model.MediaInfo) -> model.MediaInfo {
+    if info.formats.len() > 0 || info.url.is_empty() {
+        return info.clone()
+    }
+    let out = info.clone()
+    let proto = model.protocol_from_url(out.url)
+    let ext = if out.ext.is_empty() {
+        let e = model.ext_from_url(out.url)
+        if e.is_empty() { "mp4" } else { e }
+    } else {
+        out.ext.clone()
+    }
+    let f = model.Format {
+        format_id: "0",
+        url: out.url.clone(),
+        ext,
+        protocol: proto,
+        has_video: true,
+        has_audio: true,
+        http_headers: out.http_headers.clone(),
+    }
+    out.formats.push(move f)
+    out
+}
+
+priv fn clone_env_map(src: std.sys.EnvMap) -> std.sys.EnvMap {
+    let entries = src.entries_bytes()
+    (try std.sys.EnvMap.from_entries_in(src.case_mode(), move entries)).ok() ?? std.sys.EnvMap.empty()
+}
+
+priv fn inspect_media_url(
+    url: str,
+    net_cfg: net.NetConfig,
+    env_map: std.sys.EnvMap,
+) -> model.MediaInfo
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
+    fails { model.AppError } {
+    let opts = model.DownloadOptions.default()
+    opts.allow_private_ips = net_cfg.allow_private_ips
+    let env_copy = clone_env_map(env_map)
+    provide { std.sys.Env.Fixed(move env_copy), net.HybridLayer(net_cfg) } {
+        let raw = extract_core.extract_generic(url, opts)?
+        ensure_fallback_format(raw)
+    }
+}
+
+priv fn build_pattern_bytes(start: u64, length: u64) -> Vec<u8> {
+    let tile = std.bytes.Bytes.with_capacity(BENCH_TILE_BYTES)
+    for i in 0u64..BENCH_TILE_BYTES {
+        tile.push_byte(((i * 37u64 + 13u64) % 251u64).to_u8())
+    }
+    let out = std.bytes.Bytes.with_capacity(length)
+    let tile_view = tile.view_of()
+    let remaining = length
+    let off = start % BENCH_TILE_BYTES
+    while remaining > 0u64 {
+        let avail = BENCH_TILE_BYTES - off
+        let take = std.num.min<u64>(remaining, avail)
+        out.push_bytes(tile_view[off..(off + take)])
+        remaining -= take
+        off = 0u64
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn parse_byte_range(raw: str, total: u64) -> Option<(u64, u64)> {
+    let s = model.ascii_lower(raw.trim())
+    if !s.starts_with("bytes=") || total == 0u64 {
+        return .None
+    }
+    let spec = s[6..s.len()].trim()
+    let dash = (try spec.find("-")).ok() ?? return .None
+    let left = spec[0..dash].trim()
+    let right = spec[(dash + 1)..spec.len()].trim()
+    if left.is_empty() {
+        return .None
+    }
+    let start = (try std.num.parse_u64(left)).ok() ?? return .None
+    if start >= total {
+        return .None
+    }
+    let end = if right.is_empty() {
+        total - 1u64
+    } else {
+        let parsed_end = (try std.num.parse_u64(right)).ok() ?? return .None
+        if parsed_end < start { return .None }
+        std.num.min<u64>(parsed_end, total - 1u64)
+    }
+    .Some((start, end))
+}
+
+priv fn handle_bench_payload(req: http.Request, is_head: bool, origin: str) -> http.Response {
+    let size_raw = req.param(0) ?? ""
+    let total = (try std.num.parse_u64(size_raw.trim())).ok() ?? 0u64
+    if total == 0u64 || total > BENCH_MAX_TOTAL_BYTES {
+        return api_error(400, "invalid_size", "payload size must be between 1 and 67108864 bytes", origin)
+    }
+    let range_hdr = req.header("range") ?? ""
+    if !range_hdr.is_empty() {
+        match parse_byte_range(range_hdr, total) {
+            .Some((start, end)) => {
+                let len = end - start + 1u64
+                if len > BENCH_MAX_RESPONSE_BYTES {
+                    return api_error(400, "range_too_large", "range chunk exceeds 16 MiB cap", origin)
+                }
+                let base = if is_head {
+                    http.Response.bytes(206, [])
+                } else {
+                    http.Response.bytes(206, build_pattern_bytes(start, len))
+                }
+                return with_cors(
+                    base
+                        .with_header("Content-Type", "application/octet-stream")
+                        .with_header("Accept-Ranges", "bytes")
+                        .with_header("Content-Length", "$len")
+                        .with_header("Content-Range", "bytes $start-$end/$total")
+                        .with_header("Cache-Control", "no-store"),
+                    origin,
+                )
+            }
+            .None => return api_error(416, "range_not_satisfiable", "invalid byte range", origin)
+        }
+    }
+    if !is_head && total > BENCH_MAX_RESPONSE_BYTES {
+        return api_error(400, "payload_too_large", "use Range requests for payloads above 16 MiB", origin)
+    }
+    let base = if is_head {
+        http.Response.bytes(200, [])
+    } else {
+        http.Response.bytes(200, build_pattern_bytes(0u64, total))
+    }
+    with_cors(
+        base
+            .with_header("Content-Type", "application/octet-stream")
+            .with_header("Accept-Ranges", "bytes")
+            .with_header("Content-Length", "$total")
+            .with_header("Cache-Control", "no-store"),
+        origin,
+    )
+}
+
+priv layer BenchPayloadApp: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Get, "/api/bench-payload/{size}", BENCH_ROUTE_GET)?
+        b.add(http.Method.Head, "/api/bench-payload/{size}", BENCH_ROUTE_HEAD)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(res) {
+            return res
+        }
+        let rid = req.route_id()
+        if rid == BENCH_ROUTE_GET {
+            return handle_bench_payload(req, false, "")
+        }
+        if rid == BENCH_ROUTE_HEAD {
+            return handle_bench_payload(req, true, "")
+        }
+        http.Response.text(404, "not found")
+    }
+}
+
+priv fn bind_ephemeral_loopback(base_port: u16) -> Option<(std.os.Fd, u16)> needs { std.sys.Net } {
+    for offset in 1u16..33u16 {
+        let candidate = if base_port <= 65500u16 {
+            base_port + offset
+        } else {
+            18000u16 + offset
+        }
+        match try http.listen_on(http.LOOPBACK, candidate) {
+            .Ok(fd) => return .Some((move fd, candidate))
+            .Err(_) => {}
+        }
+    }
+    .None
+}
+
+priv fn serve_bench_listener(listener: std.os.Fd, stop_flag: std.sync.Atomic<u8>) -> Option<str>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let opts = http.ServeOptions {
+        addr: http.LOOPBACK,
+        tick_ms: .Some(10),
+        drain_ms: 500,
+    }
+    provide { BenchPayloadApp } {
+        try {
+            http.serve_on(
+                listener,
+                opts,
+                |_ms: u64| -> http.TickAction {
+                    if stop_flag.load(.Acquire) != 0u8 {
+                        http.TickAction.Stop
+                    } else {
+                        http.TickAction.Continue
+                    }
+                },
+            )?
+            .None
+        } catch {
+            std.sys.IoError { kind, path: _ } => .Some("benchmark listener I/O error: ${kind.message()}")
+            http.RouteConflict.Duplicate { path, .. } => .Some("duplicate benchmark route: $path")
+            http.RouteConflict.AmbiguousParam { first_path, .. } => .Some("ambiguous benchmark route: $first_path")
+            http.RouteConflict.AmbiguousAffix { first_path, .. } => .Some("ambiguous benchmark affix: $first_path")
+            http.RouteConflict.DuplicateRouteId { id } => .Some("duplicate benchmark route id: $id")
+            http.RouteConflict.InvalidPattern { path, .. } => .Some("invalid benchmark route: $path")
+            http.RouteConflict.BacktrackLimitExceeded { .. } => .Some("benchmark route backtrack limit exceeded")
+        }
+    }
+}
+
+priv fn mib_per_sec(bytes: u64, ms: f64) -> f64 {
+    if ms <= 0.001 || bytes == 0u64 { return 0.0 }
+    (bytes.to_f64() / 1_048_576.0) / (ms / 1000.0)
+}
+
+priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http.Response
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    let body = if req.body_bytes().len == 0 {
+        BenchmarkRequest {}
+    } else {
+        match try std.json.decode_bytes<BenchmarkRequest>(req.body_bytes()) {
+            .Ok(v) => v
+            .Err(e) => return api_error(400, "invalid_json", e.format(), origin)
+        }
+    }
+    let size_mib = std.num.max<u64>(1u64, std.num.min<u64>(body.size_mib, 16u64))
+    let connections = std.num.max<u64>(2u64, std.num.min<u64>(body.connections, 16u64))
+    let size_bytes = size_mib * 1_048_576u64
+
+    let bound = bind_ephemeral_loopback(base_port)
+    let .Some((bench_fd, bench_port)) = bound else {
+        return api_error(503, "bench_bind_failed", "unable to bind local benchmark loopback port", origin)
+    }
+
+    let stop_flag = std.sync.Atomic.new(0u8)
+    let pid = std.sys.Process.pid()
+    let stamp = std.sys.Clock.now()
+    let base_tmp = "/tmp/bloodstream-bench-$pid-$stamp"
+    let single_path = "$base_tmp-single.bin"
+    let par_path = "$base_tmp-parallel.bin"
+    defer {
+        let _ = try std.sys.Fs.remove(single_path)
+        let _ = try std.sys.Fs.remove("$single_path.part")
+        let _ = try std.sys.Fs.remove(par_path)
+        let _ = try std.sys.Fs.remove("$par_path.part")
+        let _ = try std.sys.Net.close(move bench_fd)
+    }
+
+    let loop_cfg = net.NetConfig.default()
+        .with_backend(.Blood)
+        .with_allow_private_ips(true)
+    let url = "http://127.0.0.1:$bench_port/api/bench-payload/$size_bytes"
+    let fmt = model.Format {
+        format_id: "bench",
+        url: url.clone(),
+        ext: "bin",
+        protocol: .Http,
+        filesize: size_bytes,
+    }
+    let base_opts = model.DownloadOptions {
+        http_connections: 1,
+        http_backend: .Blood,
+        allow_private_ips: true,
+        continue_dl: false,
+        quiet: true,
+        no_progress: true,
+        no_color: true,
+    }
+    let par_opts = model.DownloadOptions {
+        http_connections: connections,
+        http_backend: .Blood,
+        allow_private_ips: true,
+        continue_dl: false,
+        quiet: true,
+        no_progress: true,
+        no_color: true,
+    }
+
+    let run_result: Result<BenchmarkResponse, model.AppError> = scope {
+        let srv = fork {
+            serve_bench_listener(bench_fd, stop_flag)
+        }
+        let outcome: Result<BenchmarkResponse, model.AppError> = provide {
+            net.HybridLayer(loop_cfg),
+            model.ProgressSink.Null,
+        } {
+            try {
+                let t0 = std.sys.Clock.now()
+                let b_bytes = download.download_http(fmt, single_path, base_opts)?
+                let t1 = std.sys.Clock.now()
+                let p_bytes = download.download_http(fmt, par_path, par_opts)?
+                let t2 = std.sys.Clock.now()
+
+                let base_ms = (t1 - t0).to_f64() / 1_000_000.0
+                let par_ms = (t2 - t1).to_f64() / 1_000_000.0
+                let base_rate = mib_per_sec(b_bytes, base_ms)
+                let par_rate = mib_per_sec(p_bytes, par_ms)
+                let speedup = if par_ms > 0.001 { base_ms / par_ms } else { 1.0 }
+                BenchmarkResponse {
+                    mode: "range",
+                    size_bytes,
+                    connections,
+                    parallel_ms: par_ms,
+                    parallel_mib_s: par_rate,
+                    baseline_ms: base_ms,
+                    baseline_mib_s: base_rate,
+                    speedup,
+                    verified_bytes: p_bytes,
+                }
+            }
+        }
+        stop_flag.store(1u8, .Release)
+        let srv_err = std.tasks.Task.join_ok(move srv)
+        match srv_err {
+            .Some(msg) => .Err(model.io_err(msg))
+            .None => outcome
+        }
+    }
+
+    match run_result {
+        .Ok(res) => json_with_cors(200, res, origin)
+        .Err(e) => api_error(500, "benchmark_failed", e.message(), origin)
+    }
+}
+
+priv fn register_server_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(http.Method.Get, "/api/health", ROUTE_HEALTH)?
+    b.add(http.Method.Post, "/api/inspect", ROUTE_INSPECT)?
+    b.add(http.Method.Post, "/api/download", ROUTE_DOWNLOAD)?
+    b.add(http.Method.Get, "/api/jobs", ROUTE_JOBS_LIST)?
+    b.add(http.Method.Get, "/api/jobs/{id}", ROUTE_JOB_GET)?
+    b.add(http.Method.Delete, "/api/jobs/{id}", ROUTE_JOB_DELETE)?
+    b.add(http.Method.Post, "/api/benchmark", ROUTE_BENCHMARK)?
+    b.add(http.Method.Get, "/api/bench-payload/{size}", ROUTE_BENCH_PAYLOAD_GET)?
+    b.add(http.Method.Head, "/api/bench-payload/{size}", ROUTE_BENCH_PAYLOAD_HEAD)?
+
+    b.add(http.Method.Options, "/api/health", ROUTE_OPT_HEALTH)?
+    b.add(http.Method.Options, "/api/inspect", ROUTE_OPT_INSPECT)?
+    b.add(http.Method.Options, "/api/download", ROUTE_OPT_DOWNLOAD)?
+    b.add(http.Method.Options, "/api/jobs", ROUTE_OPT_JOBS)?
+    b.add(http.Method.Options, "/api/jobs/{id}", ROUTE_OPT_JOB_ITEM)?
+    b.add(http.Method.Options, "/api/benchmark", ROUTE_OPT_BENCHMARK)?
+
+    b.add(http.Method.Get, "/", ROUTE_STATIC_ROOT)?
+    b.add(http.Method.Get, "/app", ROUTE_STATIC_APP)?
+    b.add(http.Method.Get, "/app/", ROUTE_STATIC_APP_SLASH)?
+    b.add(http.Method.Get, "/app/*path", ROUTE_STATIC_APP_WILD)?
+    b.add(http.Method.Get, "/docs", ROUTE_STATIC_DOCS)?
+    b.add(http.Method.Get, "/docs/", ROUTE_STATIC_DOCS_SLASH)?
+    b.add(http.Method.Get, "/docs/*path", ROUTE_STATIC_DOCS_WILD)?
+    b.add(http.Method.Get, "/home", ROUTE_STATIC_HOME)?
+    b.add(http.Method.Get, "/home/", ROUTE_STATIC_HOME_SLASH)?
+    b.add(http.Method.Get, "/index.html", ROUTE_STATIC_INDEX_HTML)?
+    b.add(http.Method.Get, "/home.css", ROUTE_STATIC_HOME_CSS)?
+    b.add(http.Method.Get, "/home.js", ROUTE_STATIC_HOME_JS)?
+    b.add(http.Method.Get, "/i18n-home.js", ROUTE_STATIC_I18N_HOME_JS)?
+    b.add(http.Method.Get, "/webgl-scenes.js", ROUTE_STATIC_WEBGL_SCENES_JS)?
+    b.add(http.Method.Get, "/assets/*path", ROUTE_STATIC_ASSETS_WILD)?
+}
+
+priv fn handle_static_request(web_dir: str, req_path: str) -> http.Response needs { std.sys.Fs } {
+    match try load_static_file(web_dir, req_path) {
+        .Ok((bytes, mime)) => {
+            http.Response.bytes(200, move bytes).with_content_type(mime)
+        }
+        .Err(err) => {
+            if req_path == "/" && err.kind is .NotFound {
+                return fallback_index_response()
+            }
+            api_error(err.status(), "static_error", err.msg, "")
+        }
+    }
+}
+
+priv fn handle_inspect(req: http.Request, net_cfg: net.NetConfig, env_map: std.sys.EnvMap, origin: str) -> http.Response
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    let body = match try std.json.decode_bytes<InspectRequest>(req.body_bytes()) {
+        .Ok(v) => v
+        .Err(e) => return api_error(400, "invalid_json", e.format(), origin)
+    }
+    let clean_url = match try validate_media_url(body.url) {
+        .Ok(u) => u
+        .Err(e) => return api_error(400, "invalid_url", e.message(), origin)
+    }
+    if !net_cfg.allow_private_ips && net.is_private_or_loopback_host(model.extract_host(clean_url)) {
+        return api_error(400, "private_host_blocked", "private and loopback targets are blocked", origin)
+    }
+    match try inspect_media_url(clean_url, net_cfg, env_map) {
+        .Ok(info) => json_with_cors(200, info, origin)
+        .Err(e) => {
+            let status: u16 = if e.kind is .InvalidUrl { 400 } else { 502 }
+            api_error(status, "inspect_failed", e.message(), origin)
+        }
+    }
+}
+
+priv fn handle_download(req: http.Request, registry: std.sync.Shared<std.sync.Mutex<JobRegistry>>, net_cfg: net.NetConfig, out_dir: str, origin: str) -> http.Response needs { std.sys.Clock } {
+    let body = match try std.json.decode_bytes<DownloadRequest>(req.body_bytes()) {
+        .Ok(v) => v
+        .Err(e) => return api_error(400, "invalid_json", e.format(), origin)
+    }
+    let clean_url = match try validate_media_url(body.url) {
+        .Ok(u) => u
+        .Err(e) => return api_error(400, "invalid_url", e.message(), origin)
+    }
+    if !net_cfg.allow_private_ips && net.is_private_or_loopback_host(model.extract_host(clean_url)) {
+        return api_error(400, "private_host_blocked", "private and loopback targets are blocked", origin)
+    }
+    let clean_template = match try validate_output_template(body.output_template) {
+        .Ok(t) => t
+        .Err(e) => return api_error(400, "invalid_template", e.message(), origin)
+    }
+    let normalized = DownloadRequest {
+        url: clean_url.clone(),
+        format: body.format.clone(),
+        extract_audio: body.extract_audio,
+        audio_format: body.audio_format.clone(),
+        connections: body.connections,
+        concurrent_fragments: body.concurrent_fragments,
+        http_backend: body.http_backend.clone(),
+        output_template: clean_template,
+    }
+    let argv = build_download_argv(normalized, out_dir)
+    if net_cfg.allow_private_ips {
+        let with_flag: Vec<str> = ["--allow-private-ips"]
+        for a in argv {
+            with_flag.push(a.clone())
+        }
+        argv = with_flag
+    }
+    let started_at = std.time.wall_ns() / 1_000_000_000
+    let store = JobStore.from_shared(registry.share())
+    defer store.release()
+    let rec = store.enqueue_job(clean_url, normalized.format, started_at, move argv)
+    json_with_cors(202, DownloadAccepted { job_id: rec.id, status: rec.status }, origin)
+}
+
+priv fn is_static_route(rid: u32) -> bool {
+    rid >= ROUTE_STATIC_ROOT && rid <= ROUTE_STATIC_ASSETS_WILD
+}
+
+/// `http.App` layer serving the bloodstream local REST API and safe static web assets.
+pub layer ServerApp(
+    port: u16,
+    web_dir: str,
+    out_dir: str,
+    net_cfg: net.NetConfig,
+    env_map: std.sys.EnvMap,
+    registry: std.sync.Shared<std.sync.Mutex<JobRegistry>>,
+): http.App
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        register_server_routes(mut b)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let origin = request_origin(req)
+        if req.method() is http.Method.Options {
+            return cors_preflight_response(origin)
+        }
+        let req_path = (try std.bytes.to_str(req.path())).ok() ?? ""
+        if req_path.starts_with("/api/") {
+            let is_mutating = (req.method() is http.Method.Post) || (req.method() is http.Method.Delete)
+            if is_mutating && !origin.is_empty() && !is_allowed_cors_origin(origin) {
+                return api_error(403, "origin_forbidden", "origin not permitted for local API", "")
+            }
+        }
+        if req.method() is http.Method.Get && !req_path.starts_with("/api/") {
+            if has_traversal_pattern(req_path) {
+                return api_error(400, "invalid_path", "path traversal sequence rejected", origin)
+            }
+        }
+        if http.unmatched_response(req) is .Some(res) {
+            if req_path.starts_with("/api/") {
+                let code = if res.status == 405 { "method_not_allowed" } else { "not_found" }
+                let msg = if res.status == 405 { "method not allowed" } else { "endpoint not found" }
+                return with_cors(api_error(res.status, code, msg, origin), origin)
+            }
+            return res
+        }
+        let rid = req.route_id()
+        if rid == ROUTE_HEALTH {
+            return json_with_cors(200, HealthResponse {
+                status: "ok",
+                version: model.VERSION,
+                engine: "blood",
+                port,
+            }, origin)
+        }
+        if rid == ROUTE_INSPECT {
+            return handle_inspect(req, net_cfg, env_map, origin)
+        }
+        if rid == ROUTE_DOWNLOAD {
+            return handle_download(req, registry, net_cfg, out_dir, origin)
+        }
+        if rid == ROUTE_BENCHMARK {
+            return handle_benchmark(req, port, origin)
+        }
+        if rid == ROUTE_BENCH_PAYLOAD_GET {
+            return handle_bench_payload(req, false, origin)
+        }
+        if rid == ROUTE_BENCH_PAYLOAD_HEAD {
+            return handle_bench_payload(req, true, origin)
+        }
+        if rid == ROUTE_JOBS_LIST {
+            let store = JobStore.from_shared(registry.share())
+            defer store.release()
+            let jobs = store.list_jobs()
+            return json_with_cors(200, JobsListResponse { jobs }, origin)
+        }
+        if rid == ROUTE_JOB_GET {
+            let id = req.param(0) ?? ""
+            let store = JobStore.from_shared(registry.share())
+            defer store.release()
+            match store.get_job(id) {
+                .Some(job) => return json_with_cors(200, job, origin)
+                .None => return api_error(404, "not_found", "job not found", origin)
+            }
+        }
+        if rid == ROUTE_JOB_DELETE {
+            let id = req.param(0) ?? ""
+            let store = JobStore.from_shared(registry.share())
+            defer store.release()
+            if store.delete_job(id) {
+                return json_with_cors(200, DeleteResponse { deleted: true }, origin)
+            }
+            return api_error(404, "not_found", "job not found", origin)
+        }
+        if is_static_route(rid) {
+            return handle_static_request(web_dir, req_path)
+        }
+        api_error(404, "not_found", "endpoint not found", origin)
+    }
+}

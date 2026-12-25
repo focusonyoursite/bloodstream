@@ -1,0 +1,46 @@
+namespace extract_core
+
+/// Target handler selected by the open-protocol URL router.
+@derive(Eq, Show)
+pub enum RouteTarget {
+    DirectMedia
+    HlsManifest
+    DashManifest
+    Plugin(str)
+    GenericHtml
+}
+
+/// Insert or overwrite a normalized host mapping for local plugin dispatch.
+pub fn register_host(mut map: Map<str, str>, host: str, key: str) {
+    let norm = model.normalize_host(host)
+    if norm.is_empty() { return }
+    map.insert(norm, key.clone())
+}
+
+/// Route a URL across open web media protocols and optional local plugin host mappings.
+pub fn route_url_with_plugins(plugin_hosts: Map<str, str>, url: str) -> RouteTarget {
+    let trimmed = url.trim()
+    if trimmed.is_empty() { return .GenericHtml }
+
+    let ext = model.ext_from_url(trimmed)
+    if ext == "m3u8" { return .HlsManifest }
+    if ext == "mpd" { return .DashManifest }
+    if !ext.is_empty() && model.is_direct_media_ext(ext) {
+        return .DirectMedia
+    }
+
+    let host = model.normalize_host(model.extract_host(trimmed))
+    if !host.is_empty() {
+        match plugin_hosts.get_view(host) {
+            .Some(cmd) => return .Plugin(cmd.to_owned())
+            .None => {}
+        }
+    }
+
+    .GenericHtml
+}
+
+/// Route a URL using open web media protocol detection only.
+pub fn route_url(url: str) -> RouteTarget {
+    route_url_with_plugins(Map.new(), url)
+}

@@ -1,0 +1,366 @@
+namespace model
+
+pub const VERSION: str = "0.1.0"
+pub const DEFAULT_USER_AGENT: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+@derive(Copy, Eq, Show)
+pub enum HttpMethod {
+    Get
+    Post
+    Head
+    Put
+    Options
+}
+
+pub fn HttpMethod.as_str(m: HttpMethod) -> str {
+    match m {
+        .Get => "GET"
+        .Post => "POST"
+        .Head => "HEAD"
+        .Put => "PUT"
+        .Options => "OPTIONS"
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum HttpBackend {
+    Auto
+    Blood
+    Curl
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Protocol {
+    Http
+    Https
+    Hls
+    Dash
+    Direct
+    Unknown
+}
+
+pub fn Protocol.as_str(p: Protocol) -> str {
+    match p {
+        .Http => "http"
+        .Https => "https"
+        .Hls => "m3u8_native"
+        .Dash => "dash"
+        .Direct => "direct"
+        .Unknown => "unknown"
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Header {
+    pub name: str
+    pub value: str
+}
+
+pub fn header(name: str, value: str) -> Header {
+    Header { name: name.clone(), value: value.clone() }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Cookie {
+    pub domain: str
+    pub include_subdomains: bool = false
+    pub path: str = "/"
+    pub secure: bool = false
+    pub expires: i64 = 0
+    pub name: str
+    pub value: str
+}
+
+pub struct HttpRequest {
+    pub url: str
+    pub method: HttpMethod = .Get
+    pub headers: Vec<Header> = []
+    pub body: Vec<u8> = []
+    pub timeout_ms: u64 = 30000
+    pub max_redirects: u64 = 10
+    pub range_start: Option<u64> = .None
+    pub range_end: Option<u64> = .None
+    pub backend: HttpBackend = .Auto
+    pub proxy: str = ""
+    pub allow_http: bool = true
+    pub allow_private_ips: bool = true
+    pub max_response_bytes: u64 = 67108864
+}
+
+pub fn HttpRequest.get(url: str) -> HttpRequest {
+    HttpRequest { url: url.clone(), method: .Get }
+}
+
+pub fn HttpRequest.head(url: str) -> HttpRequest {
+    HttpRequest { url: url.clone(), method: .Head }
+}
+
+pub fn HttpRequest.post_json(url: str, json_body: str) -> HttpRequest {
+    let hdrs: Vec<Header> = [header("Content-Type", "application/json")]
+    HttpRequest {
+        url: url.clone(),
+        method: .Post,
+        headers: hdrs,
+        body: std.bytes.of_str(json_body),
+    }
+}
+
+pub fn HttpRequest.with_headers(move req: HttpRequest, move headers: Vec<Header>) -> HttpRequest {
+    let out = req
+    out.headers = headers
+    out
+}
+
+pub fn HttpRequest.with_header(move req: HttpRequest, name: str, value: str) -> HttpRequest {
+    let out = req
+    header_set(mut out.headers, name, value)
+    out
+}
+
+pub fn HttpRequest.with_range(move req: HttpRequest, start: u64, end_inclusive: Option<u64>) -> HttpRequest {
+    let out = req
+    out.range_start = .Some(start)
+    out.range_end = end_inclusive
+    out
+}
+
+pub fn HttpRequest.with_backend(move req: HttpRequest, backend: HttpBackend) -> HttpRequest {
+    let out = req
+    out.backend = backend
+    out
+}
+
+pub fn HttpRequest.with_proxy(move req: HttpRequest, proxy: str) -> HttpRequest {
+    let out = req
+    out.proxy = proxy.clone()
+    out
+}
+
+pub struct HttpResponse {
+    pub status: u16
+    pub final_url: str
+    pub headers: Vec<Header> = []
+    pub body: Vec<u8> = []
+    pub used_backend: str = "blood"
+}
+
+pub fn HttpResponse.is_ok(r: HttpResponse) -> bool {
+    r.status >= 200 && r.status < 300
+}
+
+pub fn HttpResponse.text(r: HttpResponse) -> str fails { AppError } {
+    std.text.from_utf8_slice(r.body.view_of()) catch {
+        std.Malformed { .. } => fail parse_err("response body is not valid UTF-8")
+    }
+}
+
+pub fn HttpResponse.header(r: HttpResponse, name: str) -> Option<str> {
+    header_get(r.headers, name)
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Format {
+    pub format_id: str
+    pub url: str
+    pub manifest_url: str = ""
+    pub ext: str = "mp4"
+    pub protocol: Protocol = .Https
+    pub vcodec: str = "none"
+    pub acodec: str = "none"
+    pub width: u64 = 0
+    pub height: u64 = 0
+    pub fps: f64 = 0.0
+    pub tbr: f64 = 0.0
+    pub vbr: f64 = 0.0
+    pub abr: f64 = 0.0
+    pub asr: u64 = 0
+    pub filesize: u64 = 0
+    pub filesize_approx: u64 = 0
+    pub format_note: str = ""
+    pub language: str = ""
+    pub quality: i64 = 0
+    pub preference: i64 = 0
+    pub http_headers: Vec<Header> = []
+    pub has_video: bool = false
+    pub has_audio: bool = false
+    pub is_drm: bool = false
+}
+
+pub fn Format.effective_size(f: Format) -> u64 {
+    if f.filesize > 0 { f.filesize } else { f.filesize_approx }
+}
+
+pub fn Format.resolution_label(f: Format) -> str {
+    if f.has_video && f.width > 0 && f.height > 0 {
+        "${f.width}x${f.height}"
+    } else if f.has_video && f.height > 0 {
+        "${f.height}p"
+    } else if f.has_audio && !f.has_video {
+        "audio only"
+    } else {
+        "unknown"
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SubtitleTrack {
+    pub lang: str
+    pub url: str
+    pub ext: str = "vtt"
+    pub name: str = ""
+    pub is_auto: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Thumbnail {
+    pub url: str
+    pub width: u64 = 0
+    pub height: u64 = 0
+    pub id: str = ""
+    pub preference: i64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Chapter {
+    pub title: str
+    pub start_time: f64
+    pub end_time: f64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PlaylistEntry {
+    pub id: str
+    pub url: str
+    pub title: str = ""
+    pub duration: f64 = 0.0
+    pub uploader: str = ""
+    pub index: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MediaInfo {
+    pub id: str
+    pub title: str
+    pub description: str = ""
+    pub uploader: str = ""
+    pub uploader_id: str = ""
+    pub channel: str = ""
+    pub channel_id: str = ""
+    pub webpage_url: str = ""
+    pub extractor: str = "generic"
+    pub extractor_key: str = "Generic"
+    pub duration: f64 = 0.0
+    pub upload_date: str = ""
+    pub view_count: u64 = 0
+    pub like_count: u64 = 0
+    pub is_live: bool = false
+    pub ext: str = "mp4"
+    pub url: str = ""
+    pub formats: Vec<Format> = []
+    pub subtitles: Vec<SubtitleTrack> = []
+    pub thumbnails: Vec<Thumbnail> = []
+    pub chapters: Vec<Chapter> = []
+    pub entries: Vec<PlaylistEntry> = []
+    pub is_playlist: bool = false
+    pub http_headers: Vec<Header> = []
+}
+
+pub fn MediaInfo.empty(id: str, title: str, webpage_url: str) -> MediaInfo {
+    MediaInfo { id: id.clone(), title: title.clone(), webpage_url: webpage_url.clone() }
+}
+
+pub struct DownloadOptions {
+    pub urls: Vec<str> = []
+    pub format_spec: str = ""
+    pub format_sort: Vec<str> = []
+    pub output_template: str = "%(title)s [%(id)s].%(ext)s"
+    pub paths_home: str = ""
+    pub paths_temp: str = ""
+    pub extract_audio: bool = false
+    pub audio_format: str = "best"
+    pub audio_quality: str = "5"
+    pub merge_output_format: str = ""
+    pub remux_video: str = ""
+    pub recode_video: str = ""
+    pub dump_json: bool = false
+    pub dump_single_json: bool = false
+    pub list_formats: bool = false
+    pub get_url: bool = false
+    pub get_title: bool = false
+    pub get_id: bool = false
+    pub get_filename: bool = false
+    pub simulate: bool = false
+    pub skip_download: bool = false
+    pub print_templates: Vec<str> = []
+    pub concurrent_fragments: u64 = 8
+    pub http_connections: u64 = 4
+    pub http_chunk_size: u64 = 0
+    pub limit_rate: u64 = 0
+    pub continue_dl: bool = true
+    pub retries: u64 = 5
+    pub cookies_file: str = ""
+    pub cookies_from_browser: str = ""
+    pub proxy: str = ""
+    pub user_agent: str = ""
+    pub referer: str = ""
+    pub extra_headers: Vec<Header> = []
+    pub http_backend: HttpBackend = .Auto
+    pub plugin_path: str = ""
+    pub allow_private_ips: bool = false
+    pub serve_mode: bool = false
+    pub serve_port: u16 = 7474
+    pub serve_host: str = "127.0.0.1"
+    pub serve_web_dir: str = "site"
+    pub serve_out_dir: str = "."
+    pub no_playlist: bool = false
+    pub yes_playlist: bool = false
+    pub playlist_items: str = ""
+    pub write_subs: bool = false
+    pub write_auto_subs: bool = false
+    pub sub_langs: Vec<str> = []
+    pub sub_format: str = "vtt"
+    pub embed_subs: bool = false
+    pub embed_thumbnail: bool = false
+    pub embed_metadata: bool = false
+    pub embed_chapters: bool = false
+    pub write_thumbnail: bool = false
+    pub write_info_json: bool = false
+    pub quiet: bool = false
+    pub verbose: bool = false
+    pub no_progress: bool = false
+    pub force_overwrites: bool = false
+    pub no_overwrites: bool = false
+    pub show_help: bool = false
+    pub show_version: bool = false
+    pub no_color: bool = false
+}
+
+pub fn DownloadOptions.default() -> DownloadOptions {
+    DownloadOptions {}
+}
+
+pub struct SelectedDownload {
+    pub primary: Format
+    pub audio: Option<Format> = .None
+    pub output_path: str = ""
+    pub ext: str = "mp4"
+    pub needs_merge: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum DownloadStatus {
+    Downloading
+    Finished
+    PostProcessing
+}
+
+pub struct ProgressStats {
+    pub downloaded_bytes: u64 = 0
+    pub total_bytes: u64 = 0
+    pub speed_bps: f64 = 0.0
+    pub eta_secs: f64 = 0.0
+    pub frag_index: u64 = 0
+    pub frag_count: u64 = 0
+    pub status: DownloadStatus = .Downloading
+    pub label: str = ""
+}

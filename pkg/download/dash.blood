@@ -1,0 +1,851 @@
+namespace download
+
+/// Single media segment resolved from a DASH MPD manifest.
+@derive(Eq, Show)
+pub struct DashSegment {
+    pub url: str
+    pub byterange: Option<(u64, u64)> = .None
+}
+
+/// Complete DASH Representation metadata plus resolved initialization and media segments.
+@derive(Eq, Show)
+pub struct DashTrack {
+    pub format: model.Format
+    pub init_url: str = ""
+    pub init_range: Option<(u64, u64)> = .None
+    pub segments: Vec<DashSegment> = []
+}
+
+@derive(Copy)
+priv struct TimelineEntry {
+    t: Option<u64> = .None
+    d: u64 = 0
+    r: i64 = 0
+}
+
+priv struct TemplateSpec {
+    media: str = ""
+    initialization: str = ""
+    timescale: u64 = 1
+    duration: u64 = 0
+    start_number: u64 = 1
+    timeline: Vec<TimelineEntry> = []
+}
+
+priv struct SegListSpec {
+    init_url: str = ""
+    init_range: Option<(u64, u64)> = .None
+    segments: Vec<DashSegment> = []
+}
+
+priv struct DashScope {
+    base_url: str
+    mime_type: str = ""
+    codecs: str = ""
+    lang: str = ""
+    width: u64 = 0
+    height: u64 = 0
+    fps: f64 = 0.0
+    bandwidth: u64 = 0
+    asr: u64 = 0
+    id: str = ""
+    is_drm: bool = false
+    init_url: str = ""
+    init_range: Option<(u64, u64)> = .None
+    template: Option<TemplateSpec> = .None
+    seg_list: Option<SegListSpec> = .None
+}
+
+priv fn clone_timeline(src: Vec<TimelineEntry>) -> Vec<TimelineEntry> {
+    let out: Vec<TimelineEntry> = Vec.with_capacity(src.len())
+    for e in src {
+        out.push(TimelineEntry { t: e.t, d: e.d, r: e.r })
+    }
+    out
+}
+
+priv fn clone_template(src: Option<TemplateSpec>) -> Option<TemplateSpec> {
+    match src {
+        .Some(t) => .Some(TemplateSpec {
+            media: t.media.clone(),
+            initialization: t.initialization.clone(),
+            timescale: t.timescale,
+            duration: t.duration,
+            start_number: t.start_number,
+            timeline: clone_timeline(t.timeline),
+        })
+        .None => .None
+    }
+}
+
+priv fn clone_dash_segments(src: Vec<DashSegment>) -> Vec<DashSegment> {
+    let out: Vec<DashSegment> = Vec.with_capacity(src.len())
+    for s in src {
+        out.push(DashSegment { url: s.url.clone(), byterange: s.byterange })
+    }
+    out
+}
+
+priv fn clone_seg_list(src: Option<SegListSpec>) -> Option<SegListSpec> {
+    match src {
+        .Some(sl) => .Some(SegListSpec {
+            init_url: sl.init_url.clone(),
+            init_range: sl.init_range,
+            segments: clone_dash_segments(sl.segments),
+        })
+        .None => .None
+    }
+}
+
+priv fn clone_scope(s: DashScope) -> DashScope {
+    DashScope {
+        base_url: s.base_url.clone(),
+        mime_type: s.mime_type.clone(),
+        codecs: s.codecs.clone(),
+        lang: s.lang.clone(),
+        width: s.width,
+        height: s.height,
+        fps: s.fps,
+        bandwidth: s.bandwidth,
+        asr: s.asr,
+        id: s.id.clone(),
+        is_drm: s.is_drm,
+        init_url: s.init_url.clone(),
+        init_range: s.init_range,
+        template: clone_template(s.template),
+        seg_list: clone_seg_list(s.seg_list),
+    }
+}
+
+priv fn parse_dash_range(raw: str) -> Option<(u64, u64)> {
+    let s = raw.trim()
+    let dash = (try s.find("-")).ok() ?? return .None
+    let a_s: view str = s[0..dash]
+    let b_s: view str = s[(dash + 1)..s.len()]
+    let a = (try std.num.parse_u64(a_s.trim())).ok() ?? return .None
+    let b = (try std.num.parse_u64(b_s.trim())).ok() ?? return .None
+    if b < a {
+        return .None
+    }
+    .Some((a, b))
+}
+
+priv fn parse_frame_rate(raw: str) -> f64 {
+    let s = raw.trim()
+    if s.is_empty() {
+        return 0.0
+    }
+    match (try s.find("/")).ok() {
+        .Some(slash) => {
+            let num_s: view str = s[0..slash]
+            let den_s: view str = s[(slash + 1)..s.len()]
+            let num = (try std.num.parse_f64(num_s.trim())).ok() ?? return 0.0
+            let den = (try std.num.parse_f64(den_s.trim())).ok() ?? return 0.0
+            if den <= 0.0 { 0.0 } else { num / den }
+        }
+        .None => (try std.num.parse_f64(s)).ok() ?? 0.0
+    }
+}
+
+priv fn parse_iso_duration(raw: str) -> f64 {
+    let s = raw.trim()
+    if !s.starts_with("P") {
+        return 0.0
+    }
+    let total: f64 = 0.0
+    let in_time = false
+    let num_start: u64 = 1
+    let i: u64 = 1
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 'T' {
+            in_time = true
+            num_start = i + 1
+            i += 1
+            continue
+        }
+        if (c >= '0' && c <= '9') || c == '.' {
+            i += 1
+            continue
+        }
+        if i > num_start {
+            let v = (try std.num.parse_f64(s[num_start..i])).ok() ?? 0.0
+            if in_time {
+                if c == 'H' {
+                    total += v * 3600.0
+                } else if c == 'M' {
+                    total += v * 60.0
+                } else if c == 'S' {
+                    total += v
+                }
+            } else {
+                if c == 'D' {
+                    total += v * 86400.0
+                }
+            }
+        }
+        num_start = i + 1
+        i += 1
+    }
+    total
+}
+
+priv fn format_zero_padded(val: u64, width: u64) -> str {
+    let s = std.text.show(val)
+    if width <= s.len() {
+        return s
+    }
+    let pad = width - s.len()
+    let b = std.bytes.Bytes.with_capacity(width)
+    for _ in 0u64..pad {
+        b.push_byte('0')
+    }
+    b.push_str(s)
+    b.to_str() ?? s
+}
+
+priv fn parse_template_width(fmt_part: str) -> u64 {
+    if fmt_part.is_empty() {
+        return 0
+    }
+    let i: u64 = 0
+    if fmt_part.byte(i) == '%' {
+        i += 1
+    }
+    if i < fmt_part.len() && fmt_part.byte(i) == '0' {
+        i += 1
+    }
+    let d_start = i
+    while i < fmt_part.len() && fmt_part.byte(i) >= '0' && fmt_part.byte(i) <= '9' {
+        i += 1
+    }
+    if i == d_start {
+        return 0
+    }
+    (try std.num.parse_u64(fmt_part[d_start..i])).ok() ?? 0u64
+}
+
+/// Expand DASH SegmentTemplate placeholders: `$$`, `$RepresentationID$`,
+/// `$Bandwidth[%0Nd]$`, `$Number[%0Nd]$`, and `$Time[%0Nd]$`.
+pub fn expand_dash_template(tmpl: str, rep_id: str, bandwidth: u64, number: u64, time: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(tmpl.len() + 32)
+    let i: u64 = 0
+    let n = tmpl.len()
+    while i < n {
+        if tmpl.byte(i) != '$' {
+            out.push_byte(tmpl.byte(i))
+            i += 1
+            continue
+        }
+        if i + 1 < n && tmpl.byte(i + 1) == '$' {
+            out.push_byte('$')
+            i += 2
+            continue
+        }
+        let close = match (try tmpl.find_from("$", i + 1)).ok() {
+            .Some(pos) => pos
+            .None => {
+                out.push_byte('$')
+                i += 1
+                continue
+            }
+        }
+        let token: view str = tmpl[(i + 1)..close]
+        if token == "RepresentationID" {
+            out.push_str(rep_id)
+        } else if token.starts_with("Number") {
+            let width = parse_template_width(token[6..token.len()].clone())
+            out.push_str(format_zero_padded(number, width))
+        } else if token.starts_with("Time") {
+            let width = parse_template_width(token[4..token.len()].clone())
+            out.push_str(format_zero_padded(time, width))
+        } else if token.starts_with("Bandwidth") {
+            let width = parse_template_width(token[9..token.len()].clone())
+            out.push_str(format_zero_padded(bandwidth, width))
+        } else {
+            out.push_byte('$')
+            out.push_str(token)
+            out.push_byte('$')
+        }
+        i = close + 1
+    }
+    out.to_str() ?? tmpl.clone()
+}
+
+priv fn bytes_to_str(raw: [u8]) -> str {
+    std.text.from_utf8_slice(raw) ?? ""
+}
+
+priv fn attr_name_str(a: xml.Attribute, buf: [u8]) -> str {
+    model.ascii_lower(bytes_to_str(a.local(buf)))
+}
+
+priv fn apply_common_attrs(mut scope: DashScope, t: xml.Token, buf: [u8]) {
+    let attrs = t.attrs(buf)
+    while attrs.next(buf) is .Some(a) {
+        let name = attr_name_str(a, buf)
+        let val = a.value(buf)
+        if name == "id" {
+            scope.id = val
+        } else if name == "mimetype" {
+            scope.mime_type = val
+        } else if name == "codecs" {
+            scope.codecs = val
+        } else if name == "lang" {
+            scope.lang = val
+        } else if name == "width" {
+            scope.width = (try std.num.parse_u64(val)).ok() ?? scope.width
+        } else if name == "height" {
+            scope.height = (try std.num.parse_u64(val)).ok() ?? scope.height
+        } else if name == "framerate" {
+            scope.fps = parse_frame_rate(val)
+        } else if name == "bandwidth" {
+            scope.bandwidth = (try std.num.parse_u64(val)).ok() ?? scope.bandwidth
+        } else if name == "audiosamplingrate" {
+            scope.asr = (try std.num.parse_u64(val)).ok() ?? scope.asr
+        }
+    }
+}
+
+priv fn apply_template_attrs(mut tmpl: TemplateSpec, t: xml.Token, buf: [u8]) {
+    let attrs = t.attrs(buf)
+    while attrs.next(buf) is .Some(a) {
+        let name = attr_name_str(a, buf)
+        let val = a.value(buf)
+        if name == "media" {
+            tmpl.media = val
+        } else if name == "initialization" {
+            tmpl.initialization = val
+        } else if name == "timescale" {
+            let ts = (try std.num.parse_u64(val)).ok() ?? 1u64
+            tmpl.timescale = if ts > 0 { ts } else { 1u64 }
+        } else if name == "duration" {
+            tmpl.duration = (try std.num.parse_u64(val)).ok() ?? tmpl.duration
+        } else if name == "startnumber" {
+            tmpl.start_number = (try std.num.parse_u64(val)).ok() ?? tmpl.start_number
+        }
+    }
+}
+
+priv fn parse_s_entry(t: xml.Token, buf: [u8]) -> TimelineEntry {
+    let entry = TimelineEntry {}
+    let attrs = t.attrs(buf)
+    while attrs.next(buf) is .Some(a) {
+        let name = attr_name_str(a, buf)
+        let val = a.value(buf)
+        if name == "t" {
+            entry.t = (try std.num.parse_u64(val)).ok()
+        } else if name == "d" {
+            entry.d = (try std.num.parse_u64(val)).ok() ?? 0u64
+        } else if name == "r" {
+            entry.r = (try std.num.parse_i64(val)).ok() ?? 0i64
+        }
+    }
+    entry
+}
+
+priv fn build_track(rep: DashScope, manifest_url: str, mpd_duration: f64, base_headers: Vec<model.Header>, rep_idx: u64) -> DashTrack {
+    let mime_low = model.ascii_lower(rep.mime_type)
+    let has_video = mime_low.starts_with("video/") || rep.width > 0 || rep.height > 0
+    let has_audio = mime_low.starts_with("audio/") || rep.asr > 0
+    let ext = {
+        let from_mime = model.mime_to_ext(rep.mime_type)
+        if !from_mime.is_empty() {
+            from_mime
+        } else if has_audio && !has_video {
+            "m4a"
+        } else {
+            "mp4"
+        }
+    }
+    let fid = if !rep.id.is_empty() {
+        rep.id.clone()
+    } else {
+        "dash-$rep_idx"
+    }
+    let init_url = rep.init_url.clone()
+    let init_range = rep.init_range
+    let segments: Vec<DashSegment> = []
+
+    if rep.template is .Some(tmpl) {
+        if !tmpl.initialization.is_empty() {
+            let expanded_init = expand_dash_template(tmpl.initialization, fid, rep.bandwidth, tmpl.start_number, 0)
+            init_url = model.url_resolve(rep.base_url, expanded_init)
+        }
+        if !tmpl.media.is_empty() {
+            if tmpl.timeline.len() > 0 {
+                let cur_time: u64 = 0
+                let cur_num = tmpl.start_number
+                let max_segs: u64 = 100000
+                for entry in tmpl.timeline {
+                    if entry.t is .Some(t_val) {
+                        cur_time = t_val
+                    }
+                    let repeats: u64 = if entry.r < 0 { 0u64 } else { entry.r.to_u64() }
+                    let count = repeats + 1
+                    for _ in 0u64..count {
+                        if segments.len() >= max_segs {
+                            break
+                        }
+                        let expanded = expand_dash_template(tmpl.media, fid, rep.bandwidth, cur_num, cur_time)
+                        segments.push(DashSegment { url: model.url_resolve(rep.base_url, expanded) })
+                        cur_time += entry.d
+                        cur_num += 1
+                    }
+                }
+            } else if tmpl.duration > 0 && tmpl.timescale > 0 && mpd_duration > 0.0 {
+                let seg_secs = tmpl.duration.to_f64() / tmpl.timescale.to_f64()
+                let raw_count = (mpd_duration / seg_secs).to_u64()
+                let count = if raw_count.to_f64() * seg_secs < mpd_duration { raw_count + 1 } else { raw_count }
+                let capped = if count > 100000 { 100000u64 } else { count }
+                for k in 0u64..capped {
+                    let num = tmpl.start_number + k
+                    let time = k * tmpl.duration
+                    let expanded = expand_dash_template(tmpl.media, fid, rep.bandwidth, num, time)
+                    segments.push(DashSegment { url: model.url_resolve(rep.base_url, expanded) })
+                }
+            }
+        }
+    } else if rep.seg_list is .Some(sl) {
+        if !sl.init_url.is_empty() {
+            init_url = sl.init_url.clone()
+            init_range = sl.init_range
+        }
+        segments = clone_dash_segments(sl.segments)
+    }
+
+    let tbr = rep.bandwidth.to_f64() / 1000.0
+    let vcodec = if has_video {
+        if rep.codecs.is_empty() { "unknown" } else { rep.codecs.clone() }
+    } else {
+        "none"
+    }
+    let acodec = if has_audio {
+        if rep.codecs.is_empty() { "unknown" } else { rep.codecs.clone() }
+    } else {
+        "none"
+    }
+
+    let fmt = model.Format {
+        format_id: fid,
+        url: if segments.len() > 0 { manifest_url.clone() } else { rep.base_url.clone() },
+        manifest_url: manifest_url.clone(),
+        ext,
+        protocol: .Dash,
+        vcodec,
+        acodec,
+        width: rep.width,
+        height: rep.height,
+        fps: rep.fps,
+        tbr,
+        vbr: if has_video && !has_audio { tbr } else { 0.0 },
+        abr: if has_audio && !has_video { tbr } else { 0.0 },
+        asr: rep.asr,
+        language: rep.lang.clone(),
+        http_headers: clone_headers(base_headers),
+        has_video,
+        has_audio,
+        is_drm: rep.is_drm,
+    }
+    DashTrack { format: fmt, init_url, init_range, segments }
+}
+
+priv fn xml_err_to_app(err: xml.Error) -> model.AppError {
+    let _ = err
+    model.parse_err("malformed DASH MPD XML")
+}
+
+/// Parse a DASH MPD document into resolved tracks (`Format` + init + segments).
+pub fn parse_dash_tracks(manifest_url: str, content: str, base_headers: Vec<model.Header>) -> Vec<DashTrack> fails { model.AppError } {
+    let scanner = xml.Scanner.new()
+    let raw = std.bytes.of_str(content)
+    scanner.push(raw.view_of())
+    scanner.finish()
+
+    let tracks: Vec<DashTrack> = []
+    let mpd_duration: f64 = 0.0
+
+    let mpd_scope = DashScope { base_url: manifest_url.clone() }
+    let period_scope = clone_scope(mpd_scope)
+    let adapt_scope = clone_scope(mpd_scope)
+    let rep_scope = clone_scope(mpd_scope)
+
+    // 0 = root, 1 = MPD, 2 = Period, 3 = AdaptationSet, 4 = Representation
+    let depth_level: u64 = 0
+    let in_base_url = false
+    let base_url_buf = std.bytes.Bytes.new()
+    let in_seg_template = false
+    let active_template: Option<TemplateSpec> = .None
+    let in_seg_list = false
+    let active_seg_list: Option<SegListSpec> = .None
+    let in_seg_base = false
+    let rep_idx: u64 = 0
+
+    loop {
+        let step = scanner.next() catch {
+            e => fail xml_err_to_app(e)
+        }
+        let buf = scanner.buffer()
+        match step {
+            .NeedMore | .Eof => break
+            .Token { token } => {
+                if token.kind is .Text || token.kind is .Cdata {
+                    if in_base_url {
+                        base_url_buf.push_bytes(token.content(buf))
+                    }
+                    continue
+                }
+                if token.kind is .StartTag || token.kind is .EmptyTag {
+                    let is_empty = token.kind is .EmptyTag
+                    if token.named(buf, "MPD") {
+                        depth_level = 1
+                        let attrs = token.attrs(buf)
+                        while attrs.next(buf) is .Some(a) {
+                            if attr_name_str(a, buf) == "mediapresentationduration" {
+                                mpd_duration = parse_iso_duration(a.value(buf))
+                            }
+                        }
+                    } else if token.named(buf, "Period") {
+                        depth_level = 2
+                        period_scope = clone_scope(mpd_scope)
+                        if is_empty { depth_level = 1 }
+                    } else if token.named(buf, "AdaptationSet") {
+                        depth_level = 3
+                        adapt_scope = clone_scope(period_scope)
+                        apply_common_attrs(mut adapt_scope, token, buf)
+                        if is_empty { depth_level = 2 }
+                    } else if token.named(buf, "Representation") {
+                        depth_level = 4
+                        rep_scope = clone_scope(adapt_scope)
+                        apply_common_attrs(mut rep_scope, token, buf)
+                        if is_empty {
+                            tracks.push(build_track(rep_scope, manifest_url, mpd_duration, base_headers, rep_idx))
+                            rep_idx += 1
+                            depth_level = 3
+                        }
+                    } else if token.named(buf, "ContentProtection") {
+                        if depth_level == 4 {
+                            rep_scope.is_drm = true
+                        } else if depth_level == 3 {
+                            adapt_scope.is_drm = true
+                        } else if depth_level == 2 {
+                            period_scope.is_drm = true
+                        }
+                    } else if token.named(buf, "BaseURL") {
+                        if !is_empty {
+                            in_base_url = true
+                            base_url_buf.clear()
+                        }
+                    } else if token.named(buf, "SegmentTemplate") {
+                        let base_t = if depth_level == 4 {
+                            clone_template(rep_scope.template) ?? TemplateSpec {}
+                        } else if depth_level == 3 {
+                            clone_template(adapt_scope.template) ?? TemplateSpec {}
+                        } else if depth_level == 2 {
+                            clone_template(period_scope.template) ?? TemplateSpec {}
+                        } else {
+                            TemplateSpec {}
+                        }
+                        apply_template_attrs(mut base_t, token, buf)
+                        if is_empty {
+                            if depth_level == 4 {
+                                rep_scope.template = .Some(base_t)
+                            } else if depth_level == 3 {
+                                adapt_scope.template = .Some(base_t)
+                            } else if depth_level == 2 {
+                                period_scope.template = .Some(base_t)
+                            }
+                        } else {
+                            in_seg_template = true
+                            active_template = .Some(base_t)
+                        }
+                    } else if token.named(buf, "S") && in_seg_template {
+                        if active_template is .Some(_) {
+                            let t_copy = clone_template(active_template) ?? TemplateSpec {}
+                            t_copy.timeline.push(parse_s_entry(token, buf))
+                            active_template = .Some(t_copy)
+                        }
+                    } else if token.named(buf, "SegmentList") {
+                        let sl = SegListSpec {}
+                        if !is_empty {
+                            in_seg_list = true
+                            active_seg_list = .Some(sl)
+                        }
+                    } else if token.named(buf, "SegmentURL") && in_seg_list {
+                        if active_seg_list is .Some(_) {
+                            let sl_copy = clone_seg_list(active_seg_list) ?? SegListSpec {}
+                            let media_attr = ""
+                            let media_range: Option<(u64, u64)> = .None
+                            let attrs = token.attrs(buf)
+                            while attrs.next(buf) is .Some(a) {
+                                let name = attr_name_str(a, buf)
+                                let val = a.value(buf)
+                                if name == "media" {
+                                    media_attr = val
+                                } else if name == "mediarange" {
+                                    media_range = parse_dash_range(val)
+                                }
+                            }
+                            let cur_base = if depth_level == 4 {
+                                rep_scope.base_url.clone()
+                            } else if depth_level == 3 {
+                                adapt_scope.base_url.clone()
+                            } else {
+                                period_scope.base_url.clone()
+                            }
+                            let seg_url = if media_attr.is_empty() {
+                                cur_base
+                            } else {
+                                model.url_resolve(cur_base, media_attr)
+                            }
+                            sl_copy.segments.push(DashSegment { url: seg_url, byterange: media_range })
+                            active_seg_list = .Some(sl_copy)
+                        }
+                    } else if token.named(buf, "SegmentBase") {
+                        if !is_empty {
+                            in_seg_base = true
+                        }
+                    } else if token.named(buf, "Initialization") {
+                        let src_url = ""
+                        let range_opt: Option<(u64, u64)> = .None
+                        let attrs = token.attrs(buf)
+                        while attrs.next(buf) is .Some(a) {
+                            let name = attr_name_str(a, buf)
+                            let val = a.value(buf)
+                            if name == "sourceurl" {
+                                src_url = val
+                            } else if name == "range" {
+                                range_opt = parse_dash_range(val)
+                            }
+                        }
+                        let cur_base = if depth_level == 4 {
+                            rep_scope.base_url.clone()
+                        } else if depth_level == 3 {
+                            adapt_scope.base_url.clone()
+                        } else {
+                            period_scope.base_url.clone()
+                        }
+                        let resolved_init = if src_url.is_empty() {
+                            cur_base
+                        } else {
+                            model.url_resolve(cur_base, src_url)
+                        }
+                        if in_seg_list {
+                            if active_seg_list is .Some(_) {
+                                let sl_copy = clone_seg_list(active_seg_list) ?? SegListSpec {}
+                                sl_copy.init_url = resolved_init
+                                sl_copy.init_range = range_opt
+                                active_seg_list = .Some(sl_copy)
+                            }
+                        } else if in_seg_base {
+                            if depth_level == 4 {
+                                rep_scope.init_url = resolved_init
+                                rep_scope.init_range = range_opt
+                            } else if depth_level == 3 {
+                                adapt_scope.init_url = resolved_init
+                                adapt_scope.init_range = range_opt
+                            }
+                        }
+                    }
+                } else if token.kind is .EndTag {
+                    if token.named(buf, "BaseURL") && in_base_url {
+                        in_base_url = false
+                        let text = (base_url_buf.to_str() ?? "").trim()
+                        if !text.is_empty() {
+                            if depth_level == 4 {
+                                rep_scope.base_url = model.url_resolve(rep_scope.base_url, text)
+                            } else if depth_level == 3 {
+                                adapt_scope.base_url = model.url_resolve(adapt_scope.base_url, text)
+                            } else if depth_level == 2 {
+                                period_scope.base_url = model.url_resolve(period_scope.base_url, text)
+                            } else if depth_level == 1 {
+                                mpd_scope.base_url = model.url_resolve(mpd_scope.base_url, text)
+                            }
+                        }
+                    } else if token.named(buf, "SegmentTemplate") && in_seg_template {
+                        in_seg_template = false
+                        if depth_level == 4 {
+                            rep_scope.template = active_template
+                        } else if depth_level == 3 {
+                            adapt_scope.template = active_template
+                        } else if depth_level == 2 {
+                            period_scope.template = active_template
+                        }
+                        active_template = .None
+                    } else if token.named(buf, "SegmentList") && in_seg_list {
+                        in_seg_list = false
+                        if depth_level == 4 {
+                            rep_scope.seg_list = active_seg_list
+                        } else if depth_level == 3 {
+                            adapt_scope.seg_list = active_seg_list
+                        } else if depth_level == 2 {
+                            period_scope.seg_list = active_seg_list
+                        }
+                        active_seg_list = .None
+                    } else if token.named(buf, "SegmentBase") {
+                        in_seg_base = false
+                    } else if token.named(buf, "Representation") {
+                        tracks.push(build_track(rep_scope, manifest_url, mpd_duration, base_headers, rep_idx))
+                        rep_idx += 1
+                        depth_level = 3
+                    } else if token.named(buf, "AdaptationSet") {
+                        depth_level = 2
+                    } else if token.named(buf, "Period") {
+                        depth_level = 1
+                    } else if token.named(buf, "MPD") {
+                        depth_level = 0
+                    }
+                }
+            }
+        }
+    }
+    tracks
+}
+
+/// Parse a DASH MPD document into selectable `model.Format` entries.
+pub fn parse_dash_formats(manifest_url: str, content: str, base_headers: Vec<model.Header>) -> Vec<model.Format> {
+    let tracks = match try parse_dash_tracks(manifest_url, content, base_headers) {
+        .Ok(ts) => ts
+        .Err(_) => return []
+    }
+    let out: Vec<model.Format> = Vec.with_capacity(tracks.len())
+    for t in tracks {
+        out.push(t.format.clone())
+    }
+    out
+}
+
+priv fn fetch_dash_bytes(url: str, byterange: Option<(u64, u64)>, headers: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<u8> needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
+    let req_headers = clone_headers(headers)
+    let r_start: Option<u64> = .None
+    let r_end: Option<u64> = .None
+    if byterange is .Some(pair) {
+        let (s, e) = pair
+        model.header_set(mut req_headers, "Range", "bytes=$s-$e")
+        r_start = .Some(s)
+        r_end = .Some(e)
+    }
+    let req = model.HttpRequest {
+        url: url.clone(),
+        method: .Get,
+        headers: req_headers,
+        range_start: r_start,
+        range_end: r_end,
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+    let resp = send_with_retries(req, opts.retries)?
+    resp.body
+}
+
+priv fn pick_dash_track_index(tracks: Vec<DashTrack>, fmt: model.Format) -> Option<u64> {
+    for i in 0u64..tracks.len() {
+        if !fmt.format_id.is_empty() && tracks[i].format.format_id == fmt.format_id {
+            return .Some(i)
+        }
+    }
+    for i in 0u64..tracks.len() {
+        if tracks[i].format.url == fmt.url {
+            return .Some(i)
+        }
+    }
+    for i in 0u64..tracks.len() {
+        if !tracks[i].format.is_drm {
+            return .Some(i)
+        }
+    }
+    if tracks.len() > 0 { .Some(0u64) } else { .None }
+}
+
+/// Download a DASH MPD stream: fetches manifest, resolves matching representation,
+/// downloads optional init segment and media segments in parallel with resume and
+/// retries, and concatenates cleanly into `dest_path`.
+pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOptions) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    let start_ns = std.sys.Clock.now()
+    let headers = merge_headers(fmt.http_headers, opts)
+    let mpd_url = if !fmt.manifest_url.is_empty() { fmt.manifest_url.clone() } else { fmt.url.clone() }
+    let resp = send_with_retries(make_request(mpd_url, headers, opts), opts.retries)?
+    let text = resp.text()?
+    let tracks = parse_dash_tracks(mpd_url, text, headers)?
+    let idx = pick_dash_track_index(tracks, fmt) ?? fail model.format_not_found_err("DASH MPD contains no representations")
+    let track = tracks[idx]
+    if track.format.is_drm {
+        fail model.download_err("DRM-protected DASH representation is not supported")
+    }
+    if track.segments.len() == 0 {
+        return download_http(track.format, dest_path, opts)?
+    }
+
+    let concat_parts: Vec<str> = Vec.with_capacity(track.segments.len() + 1)
+    let cleanup_paths: Vec<str> = Vec.with_capacity(track.segments.len() + 1)
+
+    if !track.init_url.is_empty() {
+        let init_path = "${dest_path}.part-Init"
+        if !opts.continue_dl || (file_size_if_exists(init_path) ?? 0u64) == 0 {
+            let init_bytes = fetch_dash_bytes(track.init_url, track.init_range, headers, opts)?
+            write_file_bytes(init_path, init_bytes)?
+        }
+        concat_parts.push(init_path.clone())
+        cleanup_paths.push(init_path)
+    }
+
+    let n_segs = track.segments.len()
+    let conc = clamp_concurrency(opts.concurrent_fragments, 8)
+    let done_frags = std.sync.Atomic.new(0u64)
+    let done_bytes = std.sync.Atomic.new(0u64)
+
+    let results: Vec<Result<u64, model.AppError>> = std.tasks.for_n_bounded(n_segs, conc, { i =>
+        let seg = track.segments[i]
+        let frag_path = "${dest_path}.part-Frag$i"
+        let r: Result<u64, model.AppError> = try {
+            let cached_sz: u64 = if opts.continue_dl {
+                file_size_if_exists(frag_path) ?? 0u64
+            } else {
+                remove_quiet(frag_path)
+                0u64
+            }
+            if cached_sz > 0 {
+                cached_sz
+            } else {
+                let body = fetch_dash_bytes(seg.url, seg.byterange, headers, opts)?
+                let sz = body.len()
+                write_file_bytes(frag_path, body)?
+                sz
+            }
+        }
+        if r is .Ok(sz) {
+            let cur_bytes = done_bytes.fetch_add(sz, .Relaxed) + sz
+            let cur_frags = done_frags.fetch_add(1u64, .Relaxed) + 1
+            let _ = try throttle_rate(cur_bytes, start_ns, opts.limit_rate)
+            let now_ns = std.sys.Clock.now()
+            let speed = calc_speed_bps(cur_bytes, start_ns, now_ns)
+            model.ProgressSink.update(model.ProgressStats {
+                downloaded_bytes: cur_bytes,
+                total_bytes: 0,
+                speed_bps: speed,
+                eta_secs: 0.0,
+                frag_index: cur_frags,
+                frag_count: n_segs,
+                status: .Downloading,
+                label: dest_path.clone(),
+            })
+        }
+        r
+    })
+
+    for i in 0u64..n_segs {
+        if results[i] is .Err(err) {
+            fail err.clone()
+        }
+        let frag_path = "${dest_path}.part-Frag$i"
+        concat_parts.push(frag_path.clone())
+        cleanup_paths.push(frag_path)
+    }
+
+    let written = concat_files(concat_parts, dest_path)?
+    for p in cleanup_paths {
+        remove_quiet(p)
+    }
+    model.ProgressSink.finish(dest_path, written)
+    written
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "postproc"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../model" } }
+    ]
+}

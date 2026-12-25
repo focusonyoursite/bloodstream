@@ -1,0 +1,23 @@
+# Blood workspace & build artifacts
+.blood/
+/bloodstream
+*.o
+*.a
+*.so
+*.ll
+*.bc
+target/
+.cache/
+
+# Media downloads & partial files
+*.part
+*.part-Frag*
+*.temp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.env
+.env.*

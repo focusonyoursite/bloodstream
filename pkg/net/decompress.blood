@@ -1,0 +1,121 @@
+namespace net
+
+/// Remove all headers matching `name` ASCII case-insensitively.
+priv fn remove_header(mut headers: Vec<model.Header>, name: str) {
+    let want = model.ascii_lower(name)
+    let kept: Vec<model.Header> = []
+    for h in headers {
+        if model.ascii_lower(h.name) != want {
+            kept.push(h.clone())
+        }
+    }
+    headers = kept
+}
+
+/// Decompress a single HTTP `Content-Encoding` token (`gzip`, `x-gzip`, `deflate`, `br`, `zstd`, `identity`).
+priv fn decode_single_encoding(token: str, raw: [u8], max_out: u64) -> Vec<u8> fails { model.AppError } {
+    let enc = model.ascii_lower(token.trim())
+    if enc.is_empty() || enc == "identity" {
+        let out: Vec<u8> = []
+        out.push_bytes(raw)
+        return out
+    }
+    if enc == "gzip" || enc == "x-gzip" {
+        return std.compress.gzip.decompress(raw, max_out) catch {
+            e => fail model.parse_err("gzip decompress failed: ${std.text.show(e)}")
+        }
+    }
+    if enc == "deflate" {
+        let opts = std.compress.deflate.Options { max_out, max_blocks: std.compress.deflate.DEFAULT_MAX_BLOCKS }
+        match (try std.compress.deflate.inflate_zlib(raw, opts)) {
+            .Ok(out) => return out,
+            .Err(_) => {
+                // Many HTTP servers emit raw DEFLATE without a zlib wrapper (RFC 9110 §8.4.1.2).
+                return std.compress.deflate.inflate_raw(raw, max_out) catch {
+                    e => fail model.parse_err("deflate decompress failed: ${std.text.show(e)}")
+                }
+            },
+        }
+    }
+    if enc == "br" {
+        return brotli.decompress(raw, max_out) catch {
+            e => fail model.parse_err("brotli decompress failed: ${std.text.show(e)}")
+        }
+    }
+    if enc == "zstd" {
+        return std.compress.zstd.decompress(raw, max_out) catch {
+            e => fail model.parse_err("zstd decompress failed: ${std.text.show(e)}")
+        }
+    }
+    fail model.parse_err("unsupported content-encoding: $enc")
+}
+
+/// Decode HTTP `Content-Encoding` (supports comma-separated chains, applied in reverse order per RFC 9110 §8.4).
+pub fn decode_content_encoding(encoding: str, raw: [u8], max_out: u64) -> Vec<u8> fails { model.AppError } {
+    let trimmed = encoding.trim()
+    if trimmed.is_empty() {
+        let out: Vec<u8> = []
+        out.push_bytes(raw)
+        return out
+    }
+    let parts = trimmed.split(",")
+    let tokens: Vec<str> = []
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() {
+            tokens.push(t)
+        }
+    }
+    if tokens.is_empty() {
+        let out: Vec<u8> = []
+        out.push_bytes(raw)
+        return out
+    }
+    let limit = if max_out == 0 { DEFAULT_MAX_DECOMPRESSED_BYTES } else { max_out }
+    let cur: Vec<u8> = []
+    cur.push_bytes(raw)
+    // Apply encodings in reverse order (last applied by server must be decoded first).
+    let idx = tokens.len()
+    while idx > 0 {
+        idx -= 1
+        let decoded = decode_single_encoding(tokens[idx], cur.view_of(), limit)?
+        cur = move decoded
+    }
+    cur
+}
+
+/// Decompress `body` according to the `Content-Encoding` header in `headers`.
+/// Returns `(bytes, was_decoded)`.
+pub fn decompress_response_bytes(headers: Vec<model.Header>, body: [u8], max_out: u64) -> (Vec<u8>, bool) fails { model.AppError } {
+    match model.header_get(headers, "content-encoding") {
+        .None => {
+            let out: Vec<u8> = []
+            out.push_bytes(body)
+            (out, false)
+        },
+        .Some(enc) => {
+            let low = model.ascii_lower(enc.trim())
+            if low.is_empty() || low == "identity" {
+                let out: Vec<u8> = []
+                out.push_bytes(body)
+                (out, false)
+            } else {
+                (decode_content_encoding(enc, body, max_out)?, true)
+            }
+        },
+    }
+}
+
+/// Decode `resp.body` in place when `Content-Encoding` is present, stripping `Content-Encoding`
+/// and updating `Content-Length` if set.
+pub fn normalize_response_encoding(mut resp: model.HttpResponse, max_out: u64) fails { model.AppError } {
+    let (decoded, changed) = decompress_response_bytes(resp.headers, resp.body.view_of(), max_out)?
+    if changed {
+        let new_len = decoded.len()
+        resp.body = move decoded
+        remove_header(mut resp.headers, "content-encoding")
+        if model.header_get(resp.headers, "content-length") is .Some(_) {
+            model.header_set(mut resp.headers, "Content-Length", "$new_len")
+        }
+    }
+}

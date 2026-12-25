@@ -1,0 +1,14 @@
+Package {
+    name: "bloodstream"
+    entry: "bloodstream.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../../pkg/model" } }
+        Dep { name: "net", source: .Path { path: "../../pkg/net" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "download", source: .Path { path: "../../pkg/download" }, caps: [.Clock, .Fs, .Scheduler, .Stdio] }
+        Dep { name: "extract_core", source: .Path { path: "../../pkg/extract_core" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "postproc", source: .Path { path: "../../pkg/postproc" }, caps: [.Env, .Fs, .Process, .Stdio] }
+        Dep { name: "cli", source: .Path { path: "../../pkg/cli" }, caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "server", source: .Path { path: "../../pkg/server" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}

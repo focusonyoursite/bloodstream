@@ -1,0 +1,204 @@
+namespace extract_core
+
+// ---------------------------------------------------------------------------
+// Mock HttpTransport layer for offline open-protocol extraction tests
+// ---------------------------------------------------------------------------
+
+priv layer MockGenericHttp: model.HttpTransport {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url == "https://site.example/page" {
+            let html = "<html><head><title>Page Vid</title><meta property=\"og:video\" content=\"/media/clip.mp4\"></head><body></body></html>"
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                headers: [model.header("Content-Type", "text/html; charset=utf-8")],
+                body: std.bytes.of_str(html),
+            }
+        }
+        if req.url == "https://site.example/audio-blob" {
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                headers: [model.header("Content-Type", "audio/mpeg"), model.header("Content-Length", "98765")],
+                body: [],
+            }
+        }
+        if req.url == "https://site.example/missing" {
+            return model.HttpResponse { status: 404, final_url: req.url.clone() }
+        }
+        fail model.network_err("unexpected GET: ${req.url}")
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url == "https://site.example/stream-endpoint" {
+            return model.HttpResponse {
+                status: 200,
+                final_url: "https://cdn.example/resolved-id",
+                headers: [model.header("Content-Type", "video/mp4"), model.header("Content-Length", "12345")],
+            }
+        }
+        if req.url == "https://site.example/page" {
+            return model.HttpResponse { status: 405, final_url: req.url.clone() }
+        }
+        if req.url == "https://site.example/audio-blob" {
+            return model.HttpResponse { status: 405, final_url: req.url.clone() }
+        }
+        if req.url == "https://site.example/missing" {
+            return model.HttpResponse { status: 404, final_url: req.url.clone() }
+        }
+        fail model.network_err("HEAD disabled")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Open-protocol router tests
+// ---------------------------------------------------------------------------
+
+test "router maps open media protocols and local plugin hosts" {
+    assert route_url("https://cdn.example.com/movie.mp4?tok=1") == .DirectMedia
+    assert route_url("https://cdn.example.com/audio.mp3") == .DirectMedia
+    assert route_url("https://cdn.example.com/live/master.m3u8") == .HlsManifest
+    assert route_url("https://cdn.example.com/dash/manifest.mpd") == .DashManifest
+    assert route_url("https://portal.example.org/watch/123") == .GenericHtml
+    assert route_url("") == .GenericHtml
+
+    let plugins: Map<str, str> = Map.new()
+    register_host(mut plugins, "WWW.Media.Example.", "./plugins/custom-handler")
+    assert route_url_with_plugins(plugins, "https://media.example/watch/1") == .Plugin("./plugins/custom-handler")
+    assert route_url_with_plugins(plugins, "https://media.example/direct.m3u8") == .HlsManifest
+    assert route_url_with_plugins(plugins, "https://other.example/page") == .GenericHtml
+}
+
+// ---------------------------------------------------------------------------
+// Local plugin validation tests
+// ---------------------------------------------------------------------------
+
+test "validate_local_plugin_path rejects remote URLs and accepts local paths" {
+    assert (validate_local_plugin_path("./plugins/custom-extractor")?) == "./plugins/custom-extractor"
+    assert (validate_local_plugin_path("/usr/local/bin/my-plugin")?) == "/usr/local/bin/my-plugin"
+    assert (try validate_local_plugin_path("")).is_err()
+    assert (try validate_local_plugin_path("https://example.org/plugin.sh")).is_err()
+    assert (try validate_local_plugin_path("http://127.0.0.1:9000/plugin")).is_err()
+    assert (try validate_local_plugin_path("file:///tmp/plugin")).is_err()
+    assert (try validate_local_plugin_path("git://host.example/repo.git")).is_err()
+    assert (try validate_local_plugin_path("data:text/plain,echo")).is_err()
+    assert (try validate_local_plugin_path("bad\npath")).is_err()
+}
+
+// ---------------------------------------------------------------------------
+// HTML scanner tests
+// ---------------------------------------------------------------------------
+
+test "html_scan decodes entities cleanly" {
+    let raw = "Rock &amp; Roll &lt;Live&gt; &quot;2026&quot; &#39;ok&#39; &#x2019; &#8217;&nbsp;end &unknown; &bad"
+    assert decode_html_entities(raw) == "Rock & Roll <Live> \"2026\" 'ok' \u{2019} \u{2019} end &unknown; &bad"
+}
+
+test "html_scan extracts title, meta, media, iframe, json-ld, and scripts" {
+    let html = "<html><head><TITLE>Hello &amp; World</title><meta property=\"og:title\" content=\"OG &quot;Title&quot;\"><meta name='description' content='Line desc'><meta name=author content=Ada></head><body><video poster='/p.jpg' data-src='/fallback.mp4' src='/main.mp4' type='video/mp4'><source src='/alt.webm' type='video/webm'><track kind='subtitles' srclang='en' label='English' src='/en.vtt'></video><iframe src='https://player.example.org/embed/abc'></iframe><script type=\"application/ld+json\">{\"@type\":\"VideoObject\",\"name\":\"LD\"}</script><script>const hls='https://cdn.example/a.m3u8';</script><script src='/ext.js'></script></body></html>"
+
+    assert extract_title(html) == .Some("Hello & World")
+    assert find_meta_content(html, "OG:TITLE") == .Some("OG \"Title\"")
+    assert find_meta_content(html, "description") == .Some("Line desc")
+    assert find_meta_content(html, "author") == .Some("Ada")
+
+    let media = extract_media_tags(html)
+    assert media.len() == 3
+    assert media[0].tag == "video"
+    assert media[0].src == "/main.mp4"
+    assert media[0].poster == "/p.jpg"
+    assert media[1].tag == "source"
+    assert media[1].src == "/alt.webm"
+    assert media[2].tag == "track"
+    assert media[2].srclang == "en"
+
+    let iframes = extract_iframe_srcs(html)
+    assert iframes.len() == 1
+    assert iframes[0] == "https://player.example.org/embed/abc"
+
+    let lds = extract_json_ld_blocks(html)
+    assert lds.len() == 1
+    assert lds[0] == "{\"@type\":\"VideoObject\",\"name\":\"LD\"}"
+
+    let scripts = extract_inline_scripts(html)
+    assert scripts.len() == 2
+    assert scripts[1].contains("a.m3u8")
+}
+
+test "html_scan extract_balanced_json respects escaped quotes and braces" {
+    let text = "prefix var playerState = {\"a\":\"hello } \\\"world\\\" { ]\",\"nested\":{\"arr\":[1,2,{\"b\":true}]}}; const tail = 1;"
+    let got = extract_balanced_json(text, "var playerState = ")
+    assert got == .Some("{\"a\":\"hello } \\\"world\\\" { ]\",\"nested\":{\"arr\":[1,2,{\"b\":true}]}}")
+    assert extract_balanced_json(text, "missingMarker = ") == .None
+    assert extract_balanced_json("var x = {unclosed", "var x = ") == .None
+}
+
+// ---------------------------------------------------------------------------
+// Generic HTML & mocked HTTP tests
+// ---------------------------------------------------------------------------
+
+test "parse_generic_html extracts JSON-LD, OpenGraph, Twitter, HTML5, scripts, and subtitles" {
+    let html = "<html><head><title>Fallback</title><meta property=\"og:title\" content=\"My Video\"><meta property=\"og:description\" content=\"Great clip\"><meta property=\"og:image\" content=\"/thumb.jpg\"><meta property=\"og:video:secure_url\" content=\"https://cdn.example/og.mp4\"><meta property=\"og:video:width\" content=\"1280\"><meta property=\"og:video:height\" content=\"720\"><meta name=\"twitter:player:stream\" content=\"https://cdn.example/tw.mp4\"><script type=\"application/ld+json\">{\"@graph\":[{\"@type\":\"VideoObject\",\"name\":\"LD Name\",\"duration\":\"PT1H2M3S\",\"uploadDate\":\"2026-04-10T00:00:00Z\",\"contentUrl\":\"https://cdn.example/ld.mp4\"}]}</script></head><body><video src=\"/local.mp4\" type=\"video/mp4\"><track kind=\"captions\" srclang=\"en\" label=\"EN\" src=\"/caps.vtt\"></video><script>var cfg = { hls: \"https:\\/\\/cdn.example\\/live\\/index.m3u8?a=1\\u0026b=2\" };</script></body></html>"
+
+    let info = parse_generic_html("https://example.org/watch/item", html)?
+    assert info.title == "My Video"
+    assert info.description == "Great clip"
+    assert info.duration == 3723.0
+    assert info.upload_date == "20260410"
+    assert info.thumbnails.len() == 1
+    assert info.thumbnails[0].url == "https://example.org/thumb.jpg"
+    assert info.subtitles.len() == 1
+    assert info.subtitles[0].url == "https://example.org/caps.vtt"
+    assert info.formats.len() == 5
+
+    let has_hls = false
+    let has_local = false
+    for f in info.formats {
+        if f.protocol == .Hls && f.url == "https://cdn.example/live/index.m3u8?a=1&b=2" {
+            has_hls = true
+        }
+        if f.url == "https://example.org/local.mp4" {
+            has_local = true
+        }
+    }
+    assert has_hls
+    assert has_local
+
+    let embed_html = "<html><head><title>Embed Page</title></head><body><iframe src=\"https://player.example.org/123456\"></iframe></body></html>"
+    let emb = parse_generic_html("https://blog.example/post", embed_html)?
+    assert emb.formats.len() == 1
+    assert emb.formats[0].url == "https://player.example.org/123456"
+
+    assert (try parse_generic_html("https://empty.example/", "<html><body>Nothing here</body></html>")).is_err()
+}
+
+test "extract_generic mocked direct extension, HEAD MIME, HTML fallback, and 404" {
+    provide { MockGenericHttp } {
+        let opts = model.DownloadOptions.default()
+        let direct = extract_generic("https://static.example/video.mp4", opts)?
+        assert direct.ext == "mp4"
+        assert direct.formats.len() == 1
+
+        let by_head = extract_generic("https://site.example/stream-endpoint", opts)?
+        assert by_head.ext == "mp4"
+        assert by_head.url == "https://cdn.example/resolved-id"
+        assert by_head.formats[0].filesize == 12345
+
+        let by_html = extract_generic("https://site.example/page", opts)?
+        assert by_html.title == "Page Vid"
+        assert by_html.formats[0].url == "https://site.example/media/clip.mp4"
+
+        let by_get_mime = extract_generic("https://site.example/audio-blob", opts)?
+        assert by_get_mime.ext == "mp3"
+        assert by_get_mime.formats[0].filesize == 98765
+        assert !by_get_mime.formats[0].has_video
+
+        assert (try extract_generic("https://site.example/missing", opts)).is_err()
+        assert (try extract_generic("ftp://site.example/a.mp4", opts)).is_err()
+    }
+}

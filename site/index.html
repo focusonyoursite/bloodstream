@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080b">
+  <title>Bloodstream: Open-protocol media engine in Blood</title>
+  <meta name="description"
+    content="Open-protocol parallel media engine showcasing the Blood programming language. Client-side splitscreen lab, zero server uploads, zero external CDNs.">
+  <meta property="og:title" content="Bloodstream">
+  <meta property="og:description"
+    content="Open-protocol parallel media engine showcasing the Blood programming language.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="./assets/icons/og-card.png">
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg">
+  <script src="./assets/theme-lang.js"></script>
+  <link rel="stylesheet" href="./assets/tokens.css">
+  <link rel="stylesheet" href="./home.css">
+</head>
+
+<body>
+  <div id="bs-svg-defs"></div>
+  <div class="bs-ink-grain" aria-hidden="true"></div>
+
+  <header class="bs-header">
+    <div class="bs-header-inner">
+      <a class="bs-brand" href="#top" data-i18n-aria="brand.homeAria" aria-label="Bloodstream home">
+        <img src="./assets/brand/mark.svg" alt="" width="22" height="22">
+        <span class="bs-brand-text">BLOODSTREAM</span>
+      </a>
+
+      <nav class="bs-nav" data-i18n-aria="nav.aria" aria-label="Primary navigation">
+        <a href="#lab" data-i18n="nav.lab">Lab</a>
+        <a href="#bench" data-i18n="nav.benchmarks">Benchmarks</a>
+        <a href="#pipeline" data-i18n="nav.pipeline">Pipeline</a>
+        <a href="./docs/" data-i18n="nav.docs">Docs</a>
+        <a href="./app/" data-i18n="nav.app">Web App</a>
+      </nav>
+
+      <div class="bs-controls">
+        <div class="bs-segmented" role="group" data-i18n-aria="lang.aria" aria-label="Language">
+          <button type="button" data-bs-lang="en" aria-pressed="true" class="is-active">EN</button>
+          <button type="button" data-bs-lang="nl" aria-pressed="false">NL</button>
+          <button type="button" data-bs-lang="zh" aria-pressed="false">中文</button>
+        </div>
+        <button type="button" class="bs-icon-btn" data-bs-theme-toggle data-i18n-aria="theme.aria"
+          aria-label="Toggle color theme" aria-pressed="false">
+          <svg class="bs-ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path
+              d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41">
+            </path>
+          </svg>
+          <svg class="bs-ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Full-bleed WebGL2 Hero (y = 0, no KPI footer strip) -->
+    <section class="bs-hero">
+      <canvas id="hero-canvas" class="bs-hero-canvas" aria-hidden="true"></canvas>
+      <div class="bs-hero-vignette" aria-hidden="true"></div>
+
+      <div class="bs-hero-center">
+        <h1 class="bs-hero-title">BLOODSTREAM</h1>
+        <hr class="bs-hero-rule" aria-hidden="true">
+        <p class="bs-hero-lead" data-i18n="hero.lead">Open-protocol parallel media engine showcasing the Blood programming language.</p>
+
+        <div class="bs-cli-bar">
+          <code class="bs-cli-cmd" id="hero-cli-text"><span class="bs-cli-prompt" aria-hidden="true">$</span>bloodstream -N 8 https://stream.example.org/hls/master.m3u8</code>
+          <button type="button" class="bs-copy-btn"
+            data-copy-text="bloodstream -N 8 https://stream.example.org/hls/master.m3u8"
+            data-i18n="hero.copy" data-i18n-aria="hero.copyAria" aria-label="Copy CLI command">Copy</button>
+        </div>
+
+        <div class="bs-hero-actions">
+          <a class="bs-btn" href="#lab" data-i18n="hero.cta">Launch Splitscreen Lab</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="bs-wrap">
+      <!-- Interactive Splitscreen Media Lab (100% Client-Side + Optional Local Daemon Loopback) -->
+      <section id="lab" class="bs-band">
+        <div class="bs-rail">
+          <h2 data-i18n="lab.title">Splitscreen Lab</h2>
+          <p data-i18n="lab.desc">Drop a local file or pick a workload to race single-stream baseline against Bloodstream parallel lanes. Files stay on your device and are never uploaded.</p>
+        </div>
+
+        <div class="bs-stage">
+          <div class="bs-lab-controls">
+            <div class="bs-segmented" role="group" data-i18n-aria="lab.preset.aria" aria-label="Benchmark workload">
+              <button type="button" data-lab-preset="range16" aria-pressed="false" data-i18n="lab.preset.range16">16 MiB Range</button>
+              <button type="button" data-lab-preset="range50" aria-pressed="true" class="is-active" data-i18n="lab.preset.range50">50 MiB Range</button>
+              <button type="button" data-lab-preset="hls32" aria-pressed="false" data-i18n="lab.preset.hls32">32-seg HLS</button>
+              <button type="button" data-lab-preset="dash4k" aria-pressed="false" data-i18n="lab.preset.dash4k">DASH 4K</button>
+            </div>
+
+            <div class="bs-lab-right">
+              <label class="bs-lane-ctrl" for="lab-lanes">
+                <span data-i18n="lab.lanes">Lanes</span>
+                <input id="lab-lanes" class="bs-range bs-range-sm" type="range" min="2" max="16" value="8">
+                <strong id="lab-lanes-val">8</strong>
+              </label>
+              <button type="button" id="lab-run" class="bs-btn" data-i18n="lab.run">Run race</button>
+            </div>
+          </div>
+
+          <div class="bs-split-viewport">
+            <canvas id="split-gl-canvas" class="bs-split-gl" aria-hidden="true"></canvas>
+            <canvas id="split-hud-canvas" class="bs-split-hud" data-i18n-aria="lab.canvas.aria"
+              aria-label="Splitscreen 3D race comparing single-stream baseline and Bloodstream parallel lanes"></canvas>
+          </div>
+
+          <div class="bs-lab-foot">
+            <label class="bs-dropzone" id="lab-dropzone" for="lab-file-input">
+              <input type="file" id="lab-file-input" class="bs-sr-only"
+                accept=".mp4,.webm,.mkv,.m4a,.mp3,.mov,.m3u8,.mpd,.bin,video/*,audio/*">
+              <span class="bs-drop-title" id="lab-drop-title" data-i18n="lab.drop.title">Drop any local media or manifest file (.mp4, .webm, .m3u8, .mpd)</span>
+              <span class="bs-drop-sub" id="lab-drop-sub" data-i18n="lab.drop.sub">Analyzed locally via File API + WebCrypto SHA-256. Never leaves your browser.</span>
+            </label>
+
+            <div class="bs-lab-mode">
+              <label class="bs-toggle-row" id="lab-daemon-wrap">
+                <input type="checkbox" id="lab-live-toggle" disabled>
+                <span id="lab-daemon-status" data-i18n="lab.daemon.offline">Browser model (start local bloodstream serve for live loopback run)</span>
+              </label>
+              <div id="lab-analysis" class="bs-lab-analysis" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Measured Benchmarks & Transfer Estimator -->
+      <section id="bench" class="bs-band">
+        <div class="bs-rail">
+          <h2 data-i18n="bench.title">Measured Speed</h2>
+          <p data-i18n="bench.desc">Median of 10 local loopback runs comparing native Blood execution against neutral HTTP and CLI baselines.</p>
+        </div>
+
+        <div class="bs-stage">
+          <div class="bs-bench-list" id="bench-list">
+            <div class="bs-bench-group">
+              <div class="bs-bench-head">
+                <span class="bs-bench-label" data-i18n="bench.row.startup">CLI startup (--version)</span>
+                <span class="bs-bench-axis" data-i18n="bench.axis.ms">Elapsed time (lower is faster)</span>
+              </div>
+              <div class="bs-bench-grid">
+                <div class="bs-bar-stack">
+                  <div class="bs-bar-row is-fast">
+                    <span class="bs-bar-name">bloodstream</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:1.5%"></span></span>
+                    <span class="bs-bar-val">1.5 ms</span>
+                  </div>
+                  <div class="bs-bar-row">
+                    <span class="bs-bar-name" data-i18n="bench.row.startup.base">Python CLI baseline</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:100%"></span></span>
+                    <span class="bs-bar-val">216.0 ms</span>
+                  </div>
+                </div>
+                <div class="bs-bench-ratio"><mark class="bs-stamp">144x</mark></div>
+              </div>
+            </div>
+
+            <div class="bs-bench-group">
+              <div class="bs-bench-head">
+                <span class="bs-bench-label" data-i18n="bench.row.range">50 MiB Range (8-conn)</span>
+                <span class="bs-bench-axis" data-i18n="bench.axis.rate">Throughput (higher is faster)</span>
+              </div>
+              <div class="bs-bench-grid">
+                <div class="bs-bar-stack">
+                  <div class="bs-bar-row is-fast">
+                    <span class="bs-bar-name">bloodstream</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:100%"></span></span>
+                    <span class="bs-bar-val">101 ms (497.4 MiB/s)</span>
+                  </div>
+                  <div class="bs-bar-row">
+                    <span class="bs-bar-name" data-i18n="bench.row.range.base">Single-stream HTTP</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:10.2%"></span></span>
+                    <span class="bs-bar-val">989 ms (50.6 MiB/s)</span>
+                  </div>
+                </div>
+                <div class="bs-bench-ratio"><mark class="bs-stamp">9.8x</mark></div>
+              </div>
+            </div>
+
+            <div class="bs-bench-group">
+              <div class="bs-bench-head">
+                <span class="bs-bench-label" data-i18n="bench.row.hls">32-seg HLS 16 MiB (-N 8)</span>
+                <span class="bs-bench-axis" data-i18n="bench.axis.rate">Throughput (higher is faster)</span>
+              </div>
+              <div class="bs-bench-grid">
+                <div class="bs-bar-stack">
+                  <div class="bs-bar-row is-fast">
+                    <span class="bs-bar-name">bloodstream</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:100%"></span></span>
+                    <span class="bs-bar-val">228 ms (70.2 MiB/s)</span>
+                  </div>
+                  <div class="bs-bar-row">
+                    <span class="bs-bar-name" data-i18n="bench.row.hls.base">Sequential HLS</span>
+                    <span class="bs-bar-track"><span class="bs-bar-fill" style="--w:17.1%"></span></span>
+                    <span class="bs-bar-val">1334 ms (12.0 MiB/s)</span>
+                  </div>
+                </div>
+                <div class="bs-bench-ratio"><mark class="bs-stamp">5.9x</mark></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bs-estimator">
+            <div class="bs-est-head">
+              <h3 class="bs-est-title" data-i18n="est.title">Transfer estimator</h3>
+              <span class="bs-est-size" id="est-size-val">50 MiB</span>
+            </div>
+
+            <div class="bs-slider-row">
+              <span>10 MiB</span>
+              <input id="est-slider" class="bs-range" type="range" min="0" max="1000" value="302"
+                data-i18n-aria="est.sliderAria" aria-label="Projected file size">
+              <span>2 GiB</span>
+            </div>
+
+            <div class="bs-est-rows">
+              <div class="bs-est-row is-fast">
+                <span class="bs-est-mode" data-i18n="est.range.fast">Bloodstream (Range 8-conn)</span>
+                <span class="bs-est-rate">497.4 MiB/s</span>
+                <span class="bs-est-track"><span class="bs-est-fill" id="est-fill-range-fast"></span></span>
+                <span class="bs-est-time" id="est-time-range-fast">101 ms</span>
+              </div>
+              <div class="bs-est-row">
+                <span class="bs-est-mode" data-i18n="est.range.base">Single-stream HTTP</span>
+                <span class="bs-est-rate">50.6 MiB/s</span>
+                <span class="bs-est-track"><span class="bs-est-fill" id="est-fill-range-base"></span></span>
+                <span class="bs-est-time" id="est-time-range-base">988 ms</span>
+              </div>
+              <div class="bs-est-row is-fast">
+                <span class="bs-est-mode" data-i18n="est.hls.fast">Bloodstream (HLS -N 8)</span>
+                <span class="bs-est-rate">70.2 MiB/s</span>
+                <span class="bs-est-track"><span class="bs-est-fill" id="est-fill-hls-fast"></span></span>
+                <span class="bs-est-time" id="est-time-hls-fast">712 ms</span>
+              </div>
+              <div class="bs-est-row">
+                <span class="bs-est-mode" data-i18n="est.hls.base">Sequential HLS</span>
+                <span class="bs-est-rate">12.0 MiB/s</span>
+                <span class="bs-est-track"><span class="bs-est-fill" id="est-fill-hls-base"></span></span>
+                <span class="bs-est-time" id="est-time-hls-base">4.17 s</span>
+              </div>
+            </div>
+
+            <p class="bs-est-note" data-i18n="est.note">Projected linearly from measured local loopback throughput. Network latency varies by host.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Open-Protocol Pipeline & Blood Source -->
+      <section id="pipeline" class="bs-band">
+        <div class="bs-rail">
+          <h2 data-i18n="pipe.title">Open-Protocol Pipeline</h2>
+          <p data-i18n="pipe.desc">Standard web media protocols only, plus a neutral local executable plugin hook with zero remote code loading.</p>
+        </div>
+
+        <div class="bs-stage">
+          <div class="bs-route-tabs" role="tablist" data-i18n-aria="pipe.tabs.aria" aria-label="Protocol routes">
+            <button type="button" role="tab" class="bs-route-tab" data-route="range" aria-selected="true" data-i18n="pipe.tab.range">HTTP Range</button>
+            <button type="button" role="tab" class="bs-route-tab" data-route="hls" aria-selected="false" data-i18n="pipe.tab.hls">HLS AES-128</button>
+            <button type="button" role="tab" class="bs-route-tab" data-route="dash" aria-selected="false" data-i18n="pipe.tab.dash">DASH MPD</button>
+            <button type="button" role="tab" class="bs-route-tab" data-route="html" aria-selected="false" data-i18n="pipe.tab.html">HTML5 / JSON-LD</button>
+            <button type="button" role="tab" class="bs-route-tab" data-route="plugin" aria-selected="false" data-i18n="pipe.tab.plugin">Local Plugin</button>
+            <button type="button" role="tab" class="bs-route-tab" data-route="tls" aria-selected="false" data-i18n="pipe.tab.tls">TLS 1.2 fallback</button>
+          </div>
+
+          <div class="bs-pipe-canvas-wrap">
+            <canvas id="pipeline-canvas" class="bs-pipe-canvas" data-i18n-aria="pipe.canvas.aria"
+              aria-label="Interactive five-stage Bloodstream open-protocol pipeline"></canvas>
+          </div>
+
+          <div class="bs-route-url" id="route-url">https://cdn.example.org/media/demo-1080p.mp4</div>
+          <p class="bs-route-reason" id="route-reason" data-i18n="pipe.reason.range">Direct media extensions dispatch straight to bounded parallel HTTP Range workers over pooled HTTP/2.</p>
+
+          <div class="bs-code-stage">
+            <div class="bs-code-cap" data-i18n="pipe.code.caption">pkg/extract_core/router.blood + pkg/extract_core/plugin.blood</div>
+            <pre class="bs-code-pre"><code id="route-code"><span class="bs-code-line" data-line="hls"><span class="tk-k">if</span> ext == <span class="tk-s">"m3u8"</span> { <span class="tk-k">return</span> <mark class="bs-stamp">.HlsManifest</mark> }</span><span class="bs-code-line" data-line="dash"><span class="tk-k">if</span> ext == <span class="tk-s">"mpd"</span> { <span class="tk-k">return</span> <mark class="bs-stamp">.DashManifest</mark> }</span><span class="bs-code-line" data-line="range"><span class="tk-k">if</span> model.<span class="tk-f">is_direct_media_ext</span>(ext) { <span class="tk-k">return</span> <mark class="bs-stamp">.DirectMedia</mark> }</span><span class="bs-code-line" data-line="plugin"><span class="tk-k">if</span> low.<span class="tk-f">contains</span>(<span class="tk-s">"://"</span>) { fail config_err(<span class="tk-s">"remote plugin URLs forbidden"</span>) }</span><span class="bs-code-line" data-line="html"><span class="tk-k">return</span> <mark class="bs-stamp">.GenericHtml</mark></span><span class="bs-code-line" data-line="tls"><span class="tk-k">if</span> <span class="tk-f">should_fallback_to_curl</span>(cfg, req, err) { <span class="tk-k">return</span> <mark class="bs-stamp">curl_send_in</mark>(cfg, req, tmp) }</span></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Every Surface -->
+      <section id="surfaces" class="bs-band">
+        <div class="bs-rail">
+          <h2 data-i18n="surf.title">Every Surface</h2>
+          <p data-i18n="surf.desc">Static website with zero server downloads. Run the native binary locally for CLI scripts, Web App control, or MV3 extension dispatch.</p>
+        </div>
+
+        <div class="bs-stage">
+          <div class="bs-surface-frame">
+            <div class="bs-surface-bar">
+              <div class="bs-surface-tabs" role="tablist" data-i18n-aria="surf.tabs.aria" aria-label="Interface surfaces">
+                <button type="button" role="tab" class="bs-surface-tab" data-surface="cli" aria-selected="true" data-i18n="surf.tab.cli">CLI</button>
+                <button type="button" role="tab" class="bs-surface-tab" data-surface="gui" aria-selected="false" data-i18n="surf.tab.gui">GUI / PWA</button>
+                <button type="button" role="tab" class="bs-surface-tab" data-surface="ext" aria-selected="false" data-i18n="surf.tab.ext">MV3 Extension</button>
+                <button type="button" role="tab" class="bs-surface-tab" data-surface="api" aria-selected="false" data-i18n="surf.tab.api">Local API</button>
+              </div>
+              <span class="bs-surface-path" id="surface-path">bloodstream</span>
+            </div>
+
+            <div class="bs-surface-body">
+              <div class="bs-surface-pane" data-pane="cli">
+                <p class="bs-surface-note" data-i18n="surf.cli.note">Open-protocol CLI for shell scripts, local manifests, and user-supplied local plugins.</p>
+                <pre class="bs-term-pre"><code><span class="tk-c"># Version check (1.5 ms cold start)</span>
+bloodstream --version
+
+<span class="tk-c"># Parallel HLS manifest download (-N 8)</span>
+bloodstream -N 8 -f <span class="tk-s">"bv*[height&lt;=1080]+ba/b"</span> https://stream.example.org/hls/master.m3u8
+
+<span class="tk-c"># Optional local executable plugin (JSON stdout, never remote URLs)</span>
+bloodstream --plugin ./my-local-handler https://media.example.org/item
+
+<span class="tk-c"># Launch loopback API + static web interface</span>
+bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
+              </div>
+
+              <div class="bs-surface-pane" data-pane="gui" hidden>
+                <p class="bs-surface-note" data-i18n="surf.gui.note">Static PWA that only probes http://127.0.0.1:7474 and falls back to offline Demo Mode + CLI export.</p>
+                <div class="bs-gui-mock">
+                  <div class="bs-gui-input">https://stream.example.org/hls/master.m3u8</div>
+                  <div class="bs-table-wrap">
+                    <table class="bs-table">
+                      <thead>
+                        <tr>
+                          <th data-i18n="surf.gui.col.id">ID</th>
+                          <th data-i18n="surf.gui.col.res">Stream</th>
+                          <th data-i18n="surf.gui.col.codec">Codec</th>
+                          <th data-i18n="surf.gui.col.mode">Fetch</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>1080</td>
+                          <td data-i18n="surf.gui.row.best">1080p60 mp4</td>
+                          <td>avc1 + mp4a</td>
+                          <td>HLS -N 8</td>
+                        </tr>
+                        <tr>
+                          <td>audio</td>
+                          <td data-i18n="surf.gui.row.audio">audio opus</td>
+                          <td>opus</td>
+                          <td>Range 8-conn</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bs-surface-pane" data-pane="ext" hidden>
+                <p class="bs-surface-note" data-i18n="surf.ext.note">Detects standard HTML5, HLS, and DASH streams and sends URLs to your local 127.0.0.1 daemon.</p>
+                <ol class="bs-steps">
+                  <li data-i18n="surf.ext.s1">1. Open chrome://extensions and enable Developer mode.</li>
+                  <li data-i18n="surf.ext.s2">2. Select Load unpacked and pick the repository ext/ folder.</li>
+                  <li data-i18n="surf.ext.s3">3. Run bloodstream serve --port 7474 locally to receive queued jobs.</li>
+                </ol>
+              </div>
+
+              <div class="bs-surface-pane" data-pane="api" hidden>
+                <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
+                <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"0.1.0"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+
+<span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
+{ <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
+{ <span class="tk-s">"speedup"</span>: <span class="tk-n">9.8</span>, <span class="tk-s">"verified_bytes"</span>: <span class="tk-n">16777216</span> }</code></pre>
+              </div>
+            </div>
+
+            <div class="bs-surface-foot">
+              <button type="button" class="bs-copy-btn" id="surface-copy"
+                data-copy-text="bloodstream serve --host 127.0.0.1 --port 7474" data-i18n="hero.copy">Copy</button>
+              <a class="bs-surface-link" id="surface-link" href="./docs/" data-i18n="surf.cli.open">CLI Reference</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="bs-footer">
+    <div class="bs-footer-inner">
+      <div class="bs-footer-brand">
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-dark.svg" alt="Bloodstream" data-theme-only="dark" width="168" height="24">
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-light.svg" alt="Bloodstream" data-theme-only="light" width="168" height="24">
+        <span class="bs-footer-meta" data-i18n="footer.built">Compiled in Blood v0.0.22</span>
+      </div>
+
+      <div class="bs-footer-links">
+        <a href="./docs/" data-i18n="footer.docs">Docs</a>
+        <a href="./app/" data-i18n="footer.app">Web App</a>
+        <a href="https://blood-lang.org/" target="_blank" rel="noopener noreferrer" data-i18n="footer.blood">blood-lang.org</a>
+        <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
+        <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.nl.md" target="_blank" rel="noopener noreferrer">README.nl.md</a>
+        <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.zh.md" target="_blank" rel="noopener noreferrer">README.zh.md</a>
+      </div>
+
+      <p class="bs-footer-legal" data-i18n="footer.legal">Independent open-source showcase and benchmark for the Blood programming language (not affiliated with Anomaly or blood-lang.org). This static site never fetches, relays, or stores third-party media. Users running the CLI locally are responsible for respecting copyright and applicable terms.</p>
+    </div>
+  </footer>
+
+  <script src="./webgl-scenes.js"></script>
+  <script src="./i18n-home.js"></script>
+  <script src="./home.js"></script>
+</body>
+
+</html>

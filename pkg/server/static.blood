@@ -1,0 +1,220 @@
+namespace server
+
+/// Maximum size for a single static asset served from `--web-dir` (32 MiB).
+pub const MAX_STATIC_BYTES: u64 = 33_554_432
+
+/// Error classification for static file route resolution and disk reads.
+@derive(Copy, Eq, Show)
+pub enum StaticErrorKind {
+    BadRequest
+    Forbidden
+    NotFound
+    Io
+}
+
+/// Error returned by static route validation and file loading.
+@derive(Eq, Show)
+pub struct StaticError {
+    pub kind: StaticErrorKind
+    pub msg: str
+}
+
+/// HTTP status code corresponding to `err.kind`.
+pub fn StaticError.status(err: StaticError) -> u16 {
+    match err.kind {
+        .BadRequest => 400
+        .Forbidden => 403
+        .NotFound => 404
+        .Io => 500
+    }
+}
+
+priv fn static_err(kind: StaticErrorKind, msg: str) -> StaticError {
+    StaticError { kind, msg: msg.clone() }
+}
+
+/// Map a file path extension (ASCII case-insensitive) to its MIME `Content-Type`.
+pub fn mime_type_for_path(path: str) -> str {
+    let ext = lower_extension(path)
+    if ext == "html" || ext == "htm" { return "text/html; charset=utf-8" }
+    if ext == "css" { return "text/css; charset=utf-8" }
+    if ext == "js" || ext == "mjs" { return "text/javascript; charset=utf-8" }
+    if ext == "json" { return "application/json; charset=utf-8" }
+    if ext == "webmanifest" { return "application/manifest+json; charset=utf-8" }
+    if ext == "svg" { return "image/svg+xml" }
+    if ext == "png" { return "image/png" }
+    if ext == "jpg" || ext == "jpeg" { return "image/jpeg" }
+    if ext == "webp" { return "image/webp" }
+    if ext == "woff2" { return "font/woff2" }
+    if ext == "txt" { return "text/plain; charset=utf-8" }
+    if ext == "md" { return "text/markdown; charset=utf-8" }
+    if ext == "ico" { return "image/x-icon" }
+    "application/octet-stream"
+}
+
+priv fn lower_extension(path: str) -> str {
+    let last_dot: u64 = 0
+    let last_slash: u64 = 0
+    let has_dot = false
+    let has_slash = false
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == '/' || c == '\\' {
+            last_slash = i
+            has_slash = true
+        } else if c == '.' {
+            last_dot = i
+            has_dot = true
+        }
+    }
+    if !has_dot || (has_slash && last_dot < last_slash) || last_dot + 1 >= path.len() {
+        return ""
+    }
+    model.ascii_lower(path[(last_dot + 1)..path.len()].clone())
+}
+
+/// Detect unsafe traversal, separator injection, NUL bytes, or encoded escapes in a request path.
+pub fn has_traversal_pattern(raw_path: str) -> bool {
+    if raw_path.is_empty() { return true }
+    if raw_path.starts_with("//") { return true }
+    let low = model.ascii_lower(raw_path)
+    if low.contains("%2e%2e") || low.contains("%2f") || low.contains("%5c") || low.contains("%00") || low.contains("%252e") || low.contains("%252f") {
+        return true
+    }
+    for i in 0..raw_path.len() {
+        let b = raw_path.byte(i)
+        if b == 0u8 || b == '\\' || b < 0x20u8 || b == 0x7fu8 {
+            return true
+        }
+    }
+    let parts = raw_path.split("/")
+    for seg in parts {
+        if seg == ".." {
+            return true
+        }
+    }
+    false
+}
+
+priv fn validate_safe_subpath(sub: str) -> str fails { StaticError } {
+    if sub.is_empty() {
+        fail static_err(.NotFound, "empty static subpath")
+    }
+    if sub.starts_with("/") {
+        fail static_err(.BadRequest, "invalid leading slash in subpath")
+    }
+    let trimmed = if sub.ends_with("/") {
+        "${sub}index.html"
+    } else {
+        sub.clone()
+    }
+    let parts = trimmed.split("/")
+    for seg in parts {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            fail static_err(.Forbidden, "path segment rejected")
+        }
+    }
+    trimmed
+}
+
+/// Map a validated HTTP request path to a relative file path inside `--web-dir`.
+///
+/// Route table:
+/// - `/` -> `app/index.html`
+/// - `/app`, `/app/` -> `app/index.html`
+/// - `/docs`, `/docs/` -> `docs/index.html`
+/// - `/home`, `/home/` -> `index.html`
+/// - `/index.html`, `/home.css`, `/home.js`, `/i18n-home.js`, `/webgl-scenes.js` -> root file
+/// - `/assets/*`, `/app/*`, `/docs/*` -> corresponding subdirectory file
+pub fn resolve_static_rel_path(raw_path: str) -> str fails { StaticError } {
+    if raw_path.is_empty() {
+        fail static_err(.BadRequest, "empty request path")
+    }
+    if !raw_path.starts_with("/") {
+        fail static_err(.BadRequest, "path must start with /")
+    }
+    if raw_path.starts_with("//") {
+        fail static_err(.BadRequest, "double leading slash rejected")
+    }
+    for i in 0..raw_path.len() {
+        let b = raw_path.byte(i)
+        if b == 0u8 || b == '\\' || b < 0x20u8 || b == 0x7fu8 {
+            fail static_err(.BadRequest, "invalid character in path")
+        }
+    }
+    let low = model.ascii_lower(raw_path)
+    if low.contains("%2e%2e") || low.contains("%2f") || low.contains("%5c") || low.contains("%00") || low.contains("%252e") || low.contains("%252f") {
+        fail static_err(.BadRequest, "encoded traversal sequence rejected")
+    }
+    if has_traversal_pattern(raw_path) {
+        fail static_err(.Forbidden, "path traversal rejected")
+    }
+
+    if raw_path == "/" || raw_path == "/home" || raw_path == "/home/" || raw_path == "/index.html" {
+        return "index.html"
+    }
+    if raw_path == "/app" || raw_path == "/app/" {
+        return "app/index.html"
+    }
+    if raw_path == "/docs" || raw_path == "/docs/" {
+        return "docs/index.html"
+    }
+    if raw_path == "/home.css" { return "home.css" }
+    if raw_path == "/home.js" { return "home.js" }
+    if raw_path == "/i18n-home.js" { return "i18n-home.js" }
+    if raw_path == "/webgl-scenes.js" { return "webgl-scenes.js" }
+
+    if raw_path.starts_with("/assets/") {
+        let rest = raw_path[8..raw_path.len()].clone()
+        let safe = validate_safe_subpath(rest)?
+        return "assets/$safe"
+    }
+    if raw_path.starts_with("/app/") {
+        let rest = raw_path[5..raw_path.len()].clone()
+        let safe = validate_safe_subpath(rest)?
+        return "app/$safe"
+    }
+    if raw_path.starts_with("/docs/") {
+        let rest = raw_path[6..raw_path.len()].clone()
+        let safe = validate_safe_subpath(rest)?
+        return "docs/$safe"
+    }
+
+    fail static_err(.NotFound, "static route not found")
+}
+
+priv fn trim_trailing_slashes(p: str) -> str {
+    let end = p.len()
+    while end > 1 && p.byte(end - 1) == '/' {
+        end -= 1
+    }
+    p[0..end].clone()
+}
+
+/// Join a static root directory with a validated relative file path.
+pub fn join_static_path(web_dir: str, rel_path: str) -> str {
+    let root = if web_dir.trim().is_empty() { "site" } else { trim_trailing_slashes(web_dir.trim()) }
+    if root == "/" {
+        "/$rel_path"
+    } else {
+        "$root/$rel_path"
+    }
+}
+
+/// Resolve, safely open (refusing final-component symlinks and directories), and read a static file.
+/// Returns `(bytes, content_type)`.
+pub fn load_static_file(web_dir: str, raw_path: str) -> (Vec<u8>, str) needs { std.sys.Fs } fails { StaticError } {
+    let rel = resolve_static_rel_path(raw_path)?
+    let full_path = join_static_path(web_dir, rel)
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(full_path, MAX_STATIC_BYTES) catch {
+        std.sys.IoError { kind, path: _ } => match kind {
+            .NotFound => fail static_err(.NotFound, "file not found")
+            .Denied => fail static_err(.Forbidden, "access denied")
+            .IsDir => fail static_err(.Forbidden, "directory listing disabled")
+            .Invalid => fail static_err(.Forbidden, "unsupported file type")
+            _ => fail static_err(.Io, "failed to read static file")
+        }
+    }
+    let data = std.bytes.Bytes.into_vec(move raw)
+    (data, mime_type_for_path(rel))
+}

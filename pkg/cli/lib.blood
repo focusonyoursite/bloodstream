@@ -1,0 +1,13 @@
+namespace cli
+
+/// Bloodstream CLI package (`cli`).
+///
+/// Modules in this namespace:
+/// - `args.blood`: `parse_args`, `parse_config_text`, `load_config_args`, `help_text`, `parse_playlist_items`
+/// - `format_select.blood`: `select_formats`, `select_formats_for_opts`
+/// - `template.blood`: `expand_template`, `resolve_output_path`
+/// - `output.blood`: `format_table`, `format_json`, `print_lines`
+///
+/// Note: in Blood, sibling files in the same package share `namespace cli`, so
+/// all `pub` items from those files are directly exported under `cli.*`.
+pub fn package_name() -> str { "cli" }

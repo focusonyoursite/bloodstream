@@ -1,0 +1,143 @@
+namespace net
+
+test "parse and format Netscape cookies including HttpOnly" {
+    let txt = "# Netscape HTTP Cookie File\n\n# comment\n#HttpOnly_.example.com\tTRUE\t/video\tTRUE\t1900000000\tsid\tabc123\nexample.org\tFALSE\t/\tFALSE\t0\tpref\tdark\r\nbadline\n"
+    let jar = parse_netscape_cookies(txt)
+    assert jar.len() == 2
+    assert jar.cookies[0].domain == ".example.com"
+    assert jar.cookies[0].include_subdomains
+    assert jar.cookies[0].path == "/video"
+    assert jar.cookies[0].secure
+    assert jar.cookies[0].expires == 1900000000
+    assert jar.cookies[0].name == "sid"
+    assert jar.cookies[0].value == "abc123"
+    assert jar.cookies[1].expires == 0
+
+    let formatted = format_netscape_cookies(jar)
+    let roundtrip = parse_netscape_cookies(formatted)
+    assert roundtrip == jar
+}
+
+test "cookie matching enforces domain, subdomain, path, secure, and expiry" {
+    let jar = CookieJar.new()
+    jar.add(model.Cookie {
+        domain: ".example.com",
+        include_subdomains: true,
+        path: "/",
+        secure: true,
+        expires: 2000,
+        name: "root",
+        value: "1",
+    })
+    jar.add(model.Cookie {
+        domain: "api.example.com",
+        include_subdomains: false,
+        path: "/v1",
+        secure: false,
+        expires: 0,
+        name: "deep",
+        value: "2",
+    })
+    jar.add(model.Cookie {
+        domain: ".example.com",
+        include_subdomains: true,
+        path: "/",
+        secure: false,
+        expires: 500,
+        name: "expired",
+        value: "gone",
+    })
+    // Longer path `/v1` should precede `/` per RFC 6265 §5.4; expired cookie excluded.
+    let hdr = cookie_header_for_url(jar, "https://api.example.com/v1/items", 1000)
+    assert hdr == .Some("deep=2; root=1")
+    // Insecure http excludes Secure cookie `root`.
+    let hdr_http = cookie_header_for_url(jar, "http://api.example.com/v1/items", 1000)
+    assert hdr_http == .Some("deep=2")
+    // Path boundary check: `/v10` must NOT match cookie path `/v1`.
+    let hdr_other_path = cookie_header_for_url(jar, "http://api.example.com/v10", 1000)
+    assert hdr_other_path is .None
+    // Unrelated suffix domain must NOT match `.example.com`.
+    let hdr_evil = cookie_header_for_url(jar, "https://notexample.com/", 1000)
+    assert hdr_evil is .None
+    // Exact host matches subdomain cookie.
+    let hdr_apex = cookie_header_for_url(jar, "https://example.com/", 1000)
+    assert hdr_apex == .Some("root=1")
+}
+
+test "parse_set_cookie extracts attributes and defaults path" {
+    let c1 = parse_set_cookie("tok=xyz; Domain=example.com; Secure; Max-Age=300", "https://www.example.com/app/login", 1000)
+    assert c1 is .Some(c)
+        && c.name == "tok"
+        && c.value == "xyz"
+        && c.domain == ".example.com"
+        && c.include_subdomains
+        && c.path == "/app"
+        && c.secure
+        && c.expires == 1300
+
+    let c2 = parse_set_cookie("dead=1; Max-Age=0; Path=/", "https://example.com/x", 1000)
+    match c2 {
+        .Some(c) => assert c.expires == 1,
+        .None => assert false,
+    }
+}
+
+test "save_cookies_file and load_cookies_file roundtrip via MemFs" {
+    provide { std.sys.MemFs } {
+        let jar = CookieJar.new()
+        jar.add(model.Cookie {
+            domain: ".video.test",
+            include_subdomains: true,
+            path: "/",
+            secure: true,
+            expires: 1999999999,
+            name: "session",
+            value: "s3cr3t",
+        })
+        save_cookies_file(jar, "/cookies.txt")?
+        let loaded = load_cookies_file("/cookies.txt")?
+        assert loaded == jar
+    }
+}
+
+test "read_firefox_cookies_db reads moz_cookies from in-memory bsqlite" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("CREATE TABLE moz_cookies (host TEXT, isSecure INTEGER, path TEXT, expiry INTEGER, name TEXT, value TEXT);")?
+        let _ = db.exec("INSERT INTO moz_cookies VALUES ('.example.com', 1, '/', 1900000000, 'ff_sid', 'ff_val');")?
+        let _ = db.exec("INSERT INTO moz_cookies VALUES ('sub.example.com', 0, '/api', 1900000000000, 'ff_ms', 'ok');")?
+        let jar = read_firefox_cookies_db(mut db)?
+        assert jar.len() == 2
+        assert cookie_header_for_url(jar, "https://sub.example.com/api/info", 1000) == .Some("ff_ms=ok; ff_sid=ff_val")
+    }
+}
+
+test "read_chromium_cookies_db reads unencrypted rows and counts encrypted values" {
+    provide { std.sys.MemFs } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("CREATE TABLE cookies (host_key TEXT, is_secure INTEGER, path TEXT, expires_utc INTEGER, name TEXT, value TEXT, encrypted_value BLOB);")?
+        let _ = db.exec("INSERT INTO cookies VALUES ('.chrom.test', 1, '/', 13380000000000000, 'plain', 'hello', X'');")?
+        let _ = db.exec("INSERT INTO cookies VALUES ('.chrom.test', 1, '/', 13380000000000000, 'secret', '', X'763130AABB');")?
+        let (jar, encrypted_skipped) = read_chromium_cookies_db(mut db)?
+        assert jar.len() == 1
+        assert encrypted_skipped == 1
+        assert jar.cookies[0].name == "plain"
+        assert jar.cookies[0].value == "hello"
+        assert jar.cookies[0].expires == chromium_expiry_to_unix(13380000000000000)
+        assert jar.cookies[0].expires > 1700000000
+    }
+}
+
+test "parse_browser_spec and missing db error" {
+    let (b1, p1) = parse_browser_spec("Firefox:default-release+gnomekeyring")
+    assert b1 == "firefox" && p1 == "default-release"
+    let (b2, p2) = parse_browser_spec("brave")
+    assert b2 == "brave" && p2 == ""
+
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let res = try load_browser_cookies("/does/not/exist.sqlite")
+        assert res is .Err(e) && e.kind is .Config
+    }
+}

@@ -1,0 +1,325 @@
+namespace postproc
+
+priv fn mk_format(vcodec: str, acodec: str, ext: str) -> model.Format {
+    model.Format {
+        format_id: "test",
+        url: "https://example.com/media",
+        ext: ext.clone(),
+        vcodec: vcodec.clone(),
+        acodec: acodec.clone(),
+    }
+}
+
+priv fn mk_info() -> model.MediaInfo {
+    let info = model.MediaInfo.empty("bsDemo01", "Title=One; #Two \\ Three\nLine2", "https://example.com/watch?v=1")
+    info.uploader = "Channel; Author"
+    info.channel = "Different Channel"
+    info.description = "Desc=line1\nline2#end"
+    info.upload_date = "20261225"
+    info.duration = 120.0
+    info
+}
+
+priv fn args_contains(args: Vec<str>, needle: str) -> bool {
+    args.contains(needle)
+}
+
+priv fn args_pair(args: Vec<str>, key: str, val: str) -> bool {
+    if args.len() < 2 { return false }
+    for i in 0..(args.len() - 1) {
+        if args[i] == key && args[i + 1] == val {
+            return true
+        }
+    }
+    false
+}
+
+layer StubHttp: model.HttpTransport {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.contains("sponsor.ajay.app") {
+            if req.url.contains("no_segments") {
+                return model.HttpResponse {
+                    status: 404,
+                    final_url: req.url.clone(),
+                    body: std.bytes.of_str("[]"),
+                }
+            }
+            if req.url.contains("server_error") {
+                return model.HttpResponse {
+                    status: 500,
+                    final_url: req.url.clone(),
+                    body: std.bytes.of_str("boom"),
+                }
+            }
+            let payload = "[{\"category\":\"sponsor\",\"actionType\":\"skip\",\"segment\":[10.0,25.5]}]"
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                body: std.bytes.of_str(payload),
+            }
+        }
+        if req.url.ends_with(".vtt") {
+            let vtt = "WEBVTT\n\n00:00:01.250 --> 00:00:03.500 align:start\n<i>Hello</i> world!\n"
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                body: std.bytes.of_str(vtt),
+            }
+        }
+        if req.url.ends_with(".png") {
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                body: [137u8, 80u8, 78u8, 71u8],
+            }
+        }
+        model.HttpResponse {
+            status: 404,
+            final_url: req.url.clone(),
+            body: [],
+        }
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        model.HttpResponse { status: 200, final_url: req.url.clone() }
+    }
+    fn download_to_file(_req: model.HttpRequest, _dest_path: str, _resume_offset: u64) -> u64 fails { model.AppError } {
+        0u64
+    }
+}
+
+test "choose_merge_container selects smart defaults and honors override" {
+    assert choose_merge_container(mk_format("avc1.640028", "none", "mp4"), mk_format("none", "mp4a.40.2", "m4a"), "") == "mp4"
+    assert choose_merge_container(mk_format("av01.0.08M.08", "none", "mp4"), mk_format("none", "mp4a.40.2", "m4a"), "") == "mp4"
+    assert choose_merge_container(mk_format("vp9", "none", "webm"), mk_format("none", "opus", "webm"), "") == "webm"
+    assert choose_merge_container(mk_format("av01.0.08M.08", "none", "webm"), mk_format("none", "opus", "webm"), "") == "webm"
+    assert choose_merge_container(mk_format("vp9", "none", "webm"), mk_format("none", "mp4a.40.2", "m4a"), "") == "mkv"
+    assert choose_merge_container(mk_format("avc1.640028", "none", "mp4"), mk_format("none", "opus", "webm"), "") == "mkv"
+    assert choose_merge_container(mk_format("avc1.640028", "none", "mp4"), mk_format("none", "mp4a.40.2", "m4a"), "MKV") == "mkv"
+    assert choose_merge_container(mk_format("vp9", "none", "webm"), mk_format("none", "opus", "webm"), ".mp4") == "mp4"
+}
+
+test "build_merge_args emits copy mapping and faststart for mp4" {
+    let mp4_args = build_merge_args("v.mp4", "a.m4a", "out.mp4", "mp4")
+    assert args_pair(mp4_args, "-map", "0:v:0")
+    assert args_pair(mp4_args, "-map", "1:a:0")
+    assert args_pair(mp4_args, "-c", "copy")
+    assert args_pair(mp4_args, "-movflags", "+faststart")
+    assert mp4_args[mp4_args.len() - 1] == "out.mp4"
+
+    let mkv_args = build_merge_args("v.webm", "a.m4a", "out.mkv", "mkv")
+    assert args_pair(mkv_args, "-c", "copy")
+    assert !args_contains(mkv_args, "-movflags")
+}
+
+test "build_extract_audio_args copies matching defaults and encodes others" {
+    let copy_m4a = build_extract_audio_args("song.m4a", "out.m4a", "m4a", "5")
+    assert args_pair(copy_m4a, "-c:a", "copy")
+    assert args_contains(copy_m4a, "-vn")
+
+    let copy_best = build_extract_audio_args("clip.opus", "out.opus", "best", "5")
+    assert args_pair(copy_best, "-c:a", "copy")
+
+    let mp3_vbr = build_extract_audio_args("video.mp4", "out.mp3", "mp3", "0")
+    assert args_pair(mp3_vbr, "-c:a", "libmp3lame")
+    assert args_pair(mp3_vbr, "-q:a", "0")
+
+    let mp3_cbr = build_extract_audio_args("video.mp4", "out.mp3", "mp3", "192K")
+    assert args_pair(mp3_cbr, "-c:a", "libmp3lame")
+    assert args_pair(mp3_cbr, "-b:a", "192k")
+
+    let opus_args = build_extract_audio_args("video.mp4", "out.opus", "opus", "2")
+    assert args_pair(opus_args, "-c:a", "libopus")
+    assert args_pair(opus_args, "-b:a", "192k")
+
+    let flac_args = build_extract_audio_args("video.mp4", "out.flac", "flac", "5")
+    assert args_pair(flac_args, "-c:a", "flac")
+
+    let wav_args = build_extract_audio_args("video.mp4", "out.wav", "wav", "5")
+    assert args_pair(wav_args, "-c:a", "pcm_s16le")
+
+    let vorbis_args = build_extract_audio_args("video.mp4", "out.ogg", "vorbis", "2")
+    assert args_pair(vorbis_args, "-c:a", "libvorbis")
+    assert args_pair(vorbis_args, "-q:a", "8")
+}
+
+test "build_remux_args and build_recode_args" {
+    let remux = build_remux_args("in.mkv", "out.mp4", "mp4")
+    assert args_pair(remux, "-c", "copy")
+    assert args_pair(remux, "-movflags", "+faststart")
+
+    let recode_mp4 = build_recode_args("in.webm", "out.mp4", "mp4")
+    assert args_pair(recode_mp4, "-c:v", "libx264")
+    assert args_pair(recode_mp4, "-c:a", "aac")
+
+    let recode_webm = build_recode_args("in.mp4", "out.webm", "webm")
+    assert args_pair(recode_webm, "-c:v", "libvpx-vp9")
+    assert args_pair(recode_webm, "-c:a", "libopus")
+}
+
+test "build_metadata_file escapes special characters and formats chapters" {
+    let info = mk_info()
+    let chapters: Vec<model.Chapter> = [
+        model.Chapter { title: "Intro=Start; #1", start_time: 0.0, end_time: 12.345 },
+        model.Chapter { title: "Body\\End", start_time: 12.345, end_time: 60.0 },
+    ]
+    let meta = build_metadata_file(info, chapters)
+    assert meta.starts_with(";FFMETADATA1\n")
+    assert meta.contains("title=Title\\=One\\; \\#Two \\\\ Three\\\nLine2\n")
+    assert meta.contains("artist=Channel\\; Author\n")
+    assert meta.contains("album_artist=Different Channel\n")
+    assert meta.contains("date=2026-12-25\n")
+    assert meta.contains("[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=12345\ntitle=Intro\\=Start\\; \\#1\n")
+    assert meta.contains("START=12345\nEND=60000\ntitle=Body\\\\End\n")
+}
+
+test "build_embed metadata, thumbnail, subs, and cut_segments args" {
+    let meta_args = build_embed_metadata_args("in.mp4", "m.ffmeta", "out.mp4")
+    assert args_pair(meta_args, "-map_metadata", "1")
+    assert args_pair(meta_args, "-map_chapters", "1")
+    assert args_pair(meta_args, "-movflags", "+faststart")
+
+    let thumb_mp4 = build_embed_thumbnail_args("in.mp4", "t.jpg", "out.mp4", "mp4")
+    assert args_pair(thumb_mp4, "-disposition:v:1", "attached_pic")
+
+    let thumb_mp3 = build_embed_thumbnail_args("in.mp3", "t.jpg", "out.mp3", "mp3")
+    assert args_pair(thumb_mp3, "-id3v2_version", "3")
+    assert args_pair(thumb_mp3, "-disposition:v:0", "attached_pic")
+
+    let thumb_mkv = build_embed_thumbnail_args("in.mkv", "t.png", "out.mkv", "mkv")
+    assert args_pair(thumb_mkv, "-attach", "t.png")
+    assert args_pair(thumb_mkv, "-metadata:s:t", "mimetype=image/png")
+
+    let subs_mp4 = build_embed_subs_args("in.mp4", ["a.en.vtt", "a.nl.vtt"], ["en", "nl"], "out.mp4", "mp4")
+    assert args_pair(subs_mp4, "-c:s", "mov_text")
+    assert args_pair(subs_mp4, "-metadata:s:s:0", "language=en")
+    assert args_pair(subs_mp4, "-metadata:s:s:1", "language=nl")
+
+    let subs_mkv_srt = build_embed_subs_args("in.mkv", ["a.en.srt"], ["en"], "out.mkv", "mkv")
+    assert args_pair(subs_mkv_srt, "-c:s", "copy")
+
+    let subs_mkv_vtt = build_embed_subs_args("in.mkv", ["a.en.vtt"], ["en"], "out.mkv", "mkv")
+    assert args_pair(subs_mkv_vtt, "-c:s", "srt")
+
+    let cut = build_cut_segments_args("in.mp4", [(0.0, 10.5), (25.25, 60.0)], "out.mp4")
+    assert args_contains(cut, "-filter_complex")
+    assert args_contains(cut, "[0:v]trim=start=0.000:end=10.500,setpts=PTS-STARTPTS[v0];[0:a]atrim=start=0.000:end=10.500,asetpts=PTS-STARTPTS[a0];[0:v]trim=start=25.250:end=60.000,setpts=PTS-STARTPTS[v1];[0:a]atrim=start=25.250:end=60.000,asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]")
+
+    let cut_empty = build_cut_segments_args("in.mp4", [], "out.mp4")
+    assert args_pair(cut_empty, "-c", "copy")
+    assert !args_contains(cut_empty, "-filter_complex")
+}
+
+test "select_subtitles defaults and empty flags" {
+    let tracks: Vec<model.SubtitleTrack> = [
+        model.SubtitleTrack { lang: "en", url: "https://e/en.vtt", is_auto: false },
+        model.SubtitleTrack { lang: "en-GB", url: "https://e/en-gb.vtt", is_auto: false },
+        model.SubtitleTrack { lang: "de", url: "https://e/de.vtt", is_auto: false },
+    ]
+    let off = model.DownloadOptions.default()
+    assert select_subtitles(tracks, off).is_empty()
+
+    let default_lang = model.DownloadOptions.default()
+    default_lang.write_subs = true
+    let picked = select_subtitles(tracks, default_lang)
+    assert picked.len() == 2
+    assert picked[0].lang == "en"
+    assert picked[1].lang == "en-GB"
+}
+
+test "vtt_to_srt handles BOM, CRLF, multiline NOTE, empty cues, and entities" {
+    let bom_bytes = std.bytes.Bytes.new()
+    bom_bytes.push_byte(0xEF)
+    bom_bytes.push_byte(0xBB)
+    bom_bytes.push_byte(0xBF)
+    bom_bytes.push_str("WEBVTT\r\n\r\nNOTE\r\nignored line\r\n\r\n00:00.500 --> 00:01.500\r\n<i></i>\r\n\r\n00:02.000 --> 00:04.250\r\nA &lt;B&gt; &quot;C&quot; &#39;D&#39;&nbsp;E\r\n")
+    let vtt = bom_bytes.to_str() ?? ""
+    let srt = vtt_to_srt(vtt)
+    assert srt == "1\n00:00:02,000 --> 00:00:04,250\nA <B> \"C\" 'D' E\n\n"
+}
+
+test "run_postprocessors writes subtitles, thumbnail, and info json without ffmpeg" {
+    provide { StubHttp, std.sys.Env.Empty, std.sys.MemFs, std.sys.Process.Test, std.sys.Stdio.Null } {
+        let info = model.MediaInfo.empty("vid1", "Test Video", "https://example.com/vid1")
+        info.subtitles = [
+            model.SubtitleTrack { lang: "en", url: "https://example.com/en.vtt", ext: "vtt", is_auto: false },
+        ]
+        info.thumbnails = [
+            model.Thumbnail { url: "https://example.com/small.jpg", width: 120, height: 90, preference: 0 },
+            model.Thumbnail { url: "https://example.com/best.png", width: 1280, height: 720, preference: 1 },
+        ]
+        let selected = model.SelectedDownload {
+            primary: mk_format("avc1", "mp4a", "mp4"),
+            output_path: "/tmp/out.mp4",
+            ext: "mp4",
+        }
+        let opts = model.DownloadOptions.default()
+        opts.write_subs = true
+        opts.sub_langs = ["en"]
+        opts.sub_format = "srt"
+        opts.write_thumbnail = true
+        opts.write_info_json = true
+
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.write_text("/tmp/out.mp4", "video-bytes") catch { e => fail e }
+        let final_path = run_postprocessors(info, selected, "/tmp/out.mp4", .None, opts) catch { e => fail e }
+        assert final_path == "/tmp/out.mp4"
+        assert (try std.sys.Fs.exists("/tmp/out.en.srt")).ok() == .Some(true)
+        assert (try std.sys.Fs.exists("/tmp/out.png")).ok() == .Some(true)
+        assert (try std.sys.Fs.exists("/tmp/out.info.json")).ok() == .Some(true)
+        let saved_json = std.sys.Fs.read_text("/tmp/out.info.json") ?? ""
+        assert saved_json.contains("\"Test Video\"")
+    }
+}
+
+test "select_subtitles handles manual, auto, all, wildcards, and exclusions" {
+    let tracks: Vec<model.SubtitleTrack> = [
+        model.SubtitleTrack { lang: "en", url: "https://e/en.vtt", is_auto: false },
+        model.SubtitleTrack { lang: "en-US", url: "https://e/en-us.vtt", is_auto: false },
+        model.SubtitleTrack { lang: "nl", url: "https://e/nl.vtt", is_auto: false },
+        model.SubtitleTrack { lang: "en-orig", url: "https://e/en-auto.vtt", is_auto: true },
+        model.SubtitleTrack { lang: "live_chat", url: "https://e/chat.json", is_auto: false },
+    ]
+
+    let opts = model.DownloadOptions.default()
+    opts.write_subs = true
+    opts.sub_langs = ["en.*", "nl"]
+    let picked = select_subtitles(tracks, opts)
+    assert picked.len() == 3
+    assert picked[0].lang == "en"
+    assert picked[1].lang == "en-US"
+    assert picked[2].lang == "nl"
+
+    let opts_auto = model.DownloadOptions.default()
+    opts_auto.write_subs = true
+    opts_auto.write_auto_subs = true
+    opts_auto.sub_langs = ["all", "-live_chat"]
+    let picked_auto = select_subtitles(tracks, opts_auto)
+    assert picked_auto.len() == 4
+}
+
+test "vtt_to_srt converts timestamps, strips NOTE/settings/HTML tags, and numbers cues" {
+    let vtt = "WEBVTT\nKind: captions\n\nNOTE this is a comment\n\nintro-id\n00:01.200 --> 00:03.450 align:start position:0%\n<v Alice><b>Hello</b> &amp; welcome</v>\n\n00:00:05.5 --> 00:00:07.05\nSecond <i>line</i>\n"
+    let srt = vtt_to_srt(vtt)
+    let expected = "1\n00:00:01,200 --> 00:00:03,450\nHello & welcome\n\n2\n00:00:05,500 --> 00:00:07,050\nSecond line\n\n"
+    assert srt == expected
+}
+
+test "download_subtitles works with stubbed transport" {
+    provide { StubHttp, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let info = model.MediaInfo.empty("v1", "Demo", "https://example.com/v1")
+        info.subtitles = [
+            model.SubtitleTrack { lang: "en", url: "https://example.com/en.vtt", ext: "vtt", is_auto: false },
+        ]
+        let opts = model.DownloadOptions.default()
+        opts.write_subs = true
+        opts.sub_langs = ["en"]
+        opts.sub_format = "srt"
+        let paths = download_subtitles(info, "/tmp/demo.mp4", opts) catch { e => fail e }
+        assert paths.len() == 1
+        assert paths[0] == "/tmp/demo.en.srt"
+        let saved = std.sys.Fs.read_text(paths[0]) ?? ""
+        assert saved.contains("00:00:01,250 --> 00:00:03,500")
+        assert saved.contains("Hello world!")
+    }
+}

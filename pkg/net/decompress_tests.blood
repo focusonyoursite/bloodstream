@@ -1,0 +1,86 @@
+namespace net
+
+priv const BROTLI_HELLO_WORLD_NL: [u8; 16] = b"\x8b\x05\x80hello world\x0a\x03"
+
+priv const ZSTD_HELLO_BLOODSTREAM: [u8; 30] = [
+    40, 181, 47, 253, 4, 88, 137, 0, 0, 104, 101, 108, 108, 111, 32,
+    98, 108, 111, 111, 100, 115, 116, 114, 101, 97, 109, 181, 178, 165, 152,
+]
+
+test "decompress identity and empty pass through unchanged" {
+    let raw = std.bytes.of_str("plain payload")
+    let out1 = decode_content_encoding("", raw.view_of(), 1024)?
+    let out2 = decode_content_encoding("identity", raw.view_of(), 1024)?
+    assert std.text.from_utf8(out1)? == "plain payload"
+    assert std.text.from_utf8(out2)? == "plain payload"
+}
+
+test "decompress gzip roundtrip" {
+    let src = "bloodstream gzip roundtrip payload repeated repeated repeated"
+    let compressed = std.compress.gzip.compress(std.bytes.of_str(src).view_of())
+    let out = decode_content_encoding("GZIP", compressed.view_of(), 4096)?
+    assert std.text.from_utf8(out)? == src
+    let out_x = decode_content_encoding("x-gzip", compressed.view_of(), 4096)?
+    assert std.text.from_utf8(out_x)? == src
+}
+
+test "decompress deflate zlib and raw roundtrip" {
+    let src = "bloodstream deflate payload 0123456789 0123456789"
+    let src_bytes = std.bytes.of_str(src)
+    let zlib_bytes = std.compress.deflate.deflate_zlib(src_bytes.view_of())
+    let raw_bytes = std.compress.deflate.deflate(src_bytes.view_of())
+    let got_zlib = decode_content_encoding("deflate", zlib_bytes.view_of(), 4096)?
+    let got_raw = decode_content_encoding("deflate", raw_bytes.view_of(), 4096)?
+    assert std.text.from_utf8(got_zlib)? == src
+    assert std.text.from_utf8(got_raw)? == src
+}
+
+test "decompress brotli fixture" {
+    let out = decode_content_encoding("br", BROTLI_HELLO_WORLD_NL, 1024)?
+    assert std.text.from_utf8(out)? == "hello world\n"
+}
+
+test "decompress zstd fixture" {
+    let out = decode_content_encoding("zstd", ZSTD_HELLO_BLOODSTREAM, 1024)?
+    assert std.text.from_utf8(out)? == "hello bloodstream"
+}
+
+test "decompress chained gzip then deflate in reverse order" {
+    let src = "chained encoding test"
+    let gz = std.compress.gzip.compress(std.bytes.of_str(src).view_of())
+    let gz_then_deflate = std.compress.deflate.deflate_zlib(gz.view_of())
+    let out = decode_content_encoding("gzip, deflate", gz_then_deflate.view_of(), 4096)?
+    assert std.text.from_utf8(out)? == src
+}
+
+test "decompress rejects unknown encoding and enforces max_out" {
+    let raw = std.bytes.of_str("abc")
+    let unknown = try decode_content_encoding("lzma", raw.view_of(), 1024)
+    assert unknown is .Err(e) && e.kind is .Parse
+
+    let big_src = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    let gz = std.compress.gzip.compress(std.bytes.of_str(big_src).view_of())
+    let capped = try decode_content_encoding("gzip", gz.view_of(), 8)
+    assert capped is .Err(e) && e.kind is .Parse
+}
+
+test "normalize_response_encoding decodes body and strips Content-Encoding" {
+    let src = "hello response body"
+    let gz = std.compress.gzip.compress(std.bytes.of_str(src).view_of())
+    let resp = model.HttpResponse {
+        status: 200,
+        final_url: "https://example.test/",
+        headers: [
+            model.header("Content-Encoding", "gzip"),
+            model.header("Content-Length", "${gz.len()}"),
+            model.header("Content-Type", "text/plain"),
+        ],
+        body: gz,
+        used_backend: "blood",
+    }
+    normalize_response_encoding(mut resp, 4096)?
+    assert resp.text()? == src
+    assert resp.header("Content-Encoding") is .None
+    assert resp.header("Content-Length") == .Some("${src.len()}")
+    assert resp.header("Content-Type") == .Some("text/plain")
+}

@@ -1,0 +1,997 @@
+namespace download
+
+/// Inclusive byte offset plus length for HLS `#EXT-X-BYTERANGE` / `#EXT-X-MAP`.
+@derive(Copy, Eq, Show)
+pub struct ByteRange {
+    pub length: u64
+    pub offset: u64
+}
+
+/// Supported HLS `#EXT-X-KEY` encryption methods.
+@derive(Copy, Eq, Show)
+pub enum HlsKeyMethod {
+    None
+    Aes128
+    SampleAes
+    Unknown
+}
+
+/// Parsed `#EXT-X-KEY` metadata applied to subsequent media segments.
+@derive(Eq, Show)
+pub struct HlsKey {
+    pub method: HlsKeyMethod
+    pub uri: str = ""
+    pub iv_hex: str = ""
+}
+
+/// Parsed `#EXT-X-MAP` initialization segment descriptor.
+@derive(Eq, Show)
+pub struct HlsMap {
+    pub uri: str
+    pub byterange: Option<ByteRange> = .None
+}
+
+/// Single media segment parsed from an HLS media playlist.
+@derive(Eq, Show)
+pub struct HlsSegment {
+    pub url: str
+    pub duration: f64 = 0.0
+    pub sequence: u64 = 0
+    pub byterange: Option<ByteRange> = .None
+    pub key: Option<HlsKey> = .None
+    pub map: Option<HlsMap> = .None
+}
+
+/// Parsed HLS media playlist metadata and ordered segment list.
+@derive(Eq, Show)
+pub struct HlsMediaPlaylist {
+    pub target_duration: f64 = 0.0
+    pub media_sequence: u64 = 0
+    pub is_endlist: bool = false
+    pub segments: Vec<HlsSegment> = []
+}
+
+// FIPS-197 AES S-box, inverse S-box, and round constants.
+priv const AES_SBOX: [u8; 256] = [
+    0x63u8, 0x7cu8, 0x77u8, 0x7bu8, 0xf2u8, 0x6bu8, 0x6fu8, 0xc5u8, 0x30u8, 0x01u8, 0x67u8, 0x2bu8, 0xfeu8, 0xd7u8, 0xabu8, 0x76u8,
+    0xcau8, 0x82u8, 0xc9u8, 0x7du8, 0xfau8, 0x59u8, 0x47u8, 0xf0u8, 0xadu8, 0xd4u8, 0xa2u8, 0xafu8, 0x9cu8, 0xa4u8, 0x72u8, 0xc0u8,
+    0xb7u8, 0xfdu8, 0x93u8, 0x26u8, 0x36u8, 0x3fu8, 0xf7u8, 0xccu8, 0x34u8, 0xa5u8, 0xe5u8, 0xf1u8, 0x71u8, 0xd8u8, 0x31u8, 0x15u8,
+    0x04u8, 0xc7u8, 0x23u8, 0xc3u8, 0x18u8, 0x96u8, 0x05u8, 0x9au8, 0x07u8, 0x12u8, 0x80u8, 0xe2u8, 0xebu8, 0x27u8, 0xb2u8, 0x75u8,
+    0x09u8, 0x83u8, 0x2cu8, 0x1au8, 0x1bu8, 0x6eu8, 0x5au8, 0xa0u8, 0x52u8, 0x3bu8, 0xd6u8, 0xb3u8, 0x29u8, 0xe3u8, 0x2fu8, 0x84u8,
+    0x53u8, 0xd1u8, 0x00u8, 0xedu8, 0x20u8, 0xfcu8, 0xb1u8, 0x5bu8, 0x6au8, 0xcbu8, 0xbeu8, 0x39u8, 0x4au8, 0x4cu8, 0x58u8, 0xcfu8,
+    0xd0u8, 0xefu8, 0xaau8, 0xfbu8, 0x43u8, 0x4du8, 0x33u8, 0x85u8, 0x45u8, 0xf9u8, 0x02u8, 0x7fu8, 0x50u8, 0x3cu8, 0x9fu8, 0xa8u8,
+    0x51u8, 0xa3u8, 0x40u8, 0x8fu8, 0x92u8, 0x9du8, 0x38u8, 0xf5u8, 0xbcu8, 0xb6u8, 0xdau8, 0x21u8, 0x10u8, 0xffu8, 0xf3u8, 0xd2u8,
+    0xcdu8, 0x0cu8, 0x13u8, 0xecu8, 0x5fu8, 0x97u8, 0x44u8, 0x17u8, 0xc4u8, 0xa7u8, 0x7eu8, 0x3du8, 0x64u8, 0x5du8, 0x19u8, 0x73u8,
+    0x60u8, 0x81u8, 0x4fu8, 0xdcu8, 0x22u8, 0x2au8, 0x90u8, 0x88u8, 0x46u8, 0xeeu8, 0xb8u8, 0x14u8, 0xdeu8, 0x5eu8, 0x0bu8, 0xdbu8,
+    0xe0u8, 0x32u8, 0x3au8, 0x0au8, 0x49u8, 0x06u8, 0x24u8, 0x5cu8, 0xc2u8, 0xd3u8, 0xacu8, 0x62u8, 0x91u8, 0x95u8, 0xe4u8, 0x79u8,
+    0xe7u8, 0xc8u8, 0x37u8, 0x6du8, 0x8du8, 0xd5u8, 0x4eu8, 0xa9u8, 0x6cu8, 0x56u8, 0xf4u8, 0xeau8, 0x65u8, 0x7au8, 0xaeu8, 0x08u8,
+    0xbau8, 0x78u8, 0x25u8, 0x2eu8, 0x1cu8, 0xa6u8, 0xb4u8, 0xc6u8, 0xe8u8, 0xddu8, 0x74u8, 0x1fu8, 0x4bu8, 0xbdu8, 0x8bu8, 0x8au8,
+    0x70u8, 0x3eu8, 0xb5u8, 0x66u8, 0x48u8, 0x03u8, 0xf6u8, 0x0eu8, 0x61u8, 0x35u8, 0x57u8, 0xb9u8, 0x86u8, 0xc1u8, 0x1du8, 0x9eu8,
+    0xe1u8, 0xf8u8, 0x98u8, 0x11u8, 0x69u8, 0xd9u8, 0x8eu8, 0x94u8, 0x9bu8, 0x1eu8, 0x87u8, 0xe9u8, 0xceu8, 0x55u8, 0x28u8, 0xdfu8,
+    0x8cu8, 0xa1u8, 0x89u8, 0x0du8, 0xbfu8, 0xe6u8, 0x42u8, 0x68u8, 0x41u8, 0x99u8, 0x2du8, 0x0fu8, 0xb0u8, 0x54u8, 0xbbu8, 0x16u8,
+]
+
+priv const AES_INV_SBOX: [u8; 256] = [
+    0x52u8, 0x09u8, 0x6au8, 0xd5u8, 0x30u8, 0x36u8, 0xa5u8, 0x38u8, 0xbfu8, 0x40u8, 0xa3u8, 0x9eu8, 0x81u8, 0xf3u8, 0xd7u8, 0xfbu8,
+    0x7cu8, 0xe3u8, 0x39u8, 0x82u8, 0x9bu8, 0x2fu8, 0xffu8, 0x87u8, 0x34u8, 0x8eu8, 0x43u8, 0x44u8, 0xc4u8, 0xdeu8, 0xe9u8, 0xcbu8,
+    0x54u8, 0x7bu8, 0x94u8, 0x32u8, 0xa6u8, 0xc2u8, 0x23u8, 0x3du8, 0xeeu8, 0x4cu8, 0x95u8, 0x0bu8, 0x42u8, 0xfau8, 0xc3u8, 0x4eu8,
+    0x08u8, 0x2eu8, 0xa1u8, 0x66u8, 0x28u8, 0xd9u8, 0x24u8, 0xb2u8, 0x76u8, 0x5bu8, 0xa2u8, 0x49u8, 0x6du8, 0x8bu8, 0xd1u8, 0x25u8,
+    0x72u8, 0xf8u8, 0xf6u8, 0x64u8, 0x86u8, 0x68u8, 0x98u8, 0x16u8, 0xd4u8, 0xa4u8, 0x5cu8, 0xccu8, 0x5du8, 0x65u8, 0xb6u8, 0x92u8,
+    0x6cu8, 0x70u8, 0x48u8, 0x50u8, 0xfdu8, 0xedu8, 0xb9u8, 0xdau8, 0x5eu8, 0x15u8, 0x46u8, 0x57u8, 0xa7u8, 0x8du8, 0x9du8, 0x84u8,
+    0x90u8, 0xd8u8, 0xabu8, 0x00u8, 0x8cu8, 0xbcu8, 0xd3u8, 0x0au8, 0xf7u8, 0xe4u8, 0x58u8, 0x05u8, 0xb8u8, 0xb3u8, 0x45u8, 0x06u8,
+    0xd0u8, 0x2cu8, 0x1eu8, 0x8fu8, 0xcau8, 0x3fu8, 0x0fu8, 0x02u8, 0xc1u8, 0xafu8, 0xbdu8, 0x03u8, 0x01u8, 0x13u8, 0x8au8, 0x6bu8,
+    0x3au8, 0x91u8, 0x11u8, 0x41u8, 0x4fu8, 0x67u8, 0xdcu8, 0xeau8, 0x97u8, 0xf2u8, 0xcfu8, 0xceu8, 0xf0u8, 0xb4u8, 0xe6u8, 0x73u8,
+    0x96u8, 0xacu8, 0x74u8, 0x22u8, 0xe7u8, 0xadu8, 0x35u8, 0x85u8, 0xe2u8, 0xf9u8, 0x37u8, 0xe8u8, 0x1cu8, 0x75u8, 0xdfu8, 0x6eu8,
+    0x47u8, 0xf1u8, 0x1au8, 0x71u8, 0x1du8, 0x29u8, 0xc5u8, 0x89u8, 0x6fu8, 0xb7u8, 0x62u8, 0x0eu8, 0xaau8, 0x18u8, 0xbeu8, 0x1bu8,
+    0xfcu8, 0x56u8, 0x3eu8, 0x4bu8, 0xc6u8, 0xd2u8, 0x79u8, 0x20u8, 0x9au8, 0xdbu8, 0xc0u8, 0xfeu8, 0x78u8, 0xcdu8, 0x5au8, 0xf4u8,
+    0x1fu8, 0xddu8, 0xa8u8, 0x33u8, 0x88u8, 0x07u8, 0xc7u8, 0x31u8, 0xb1u8, 0x12u8, 0x10u8, 0x59u8, 0x27u8, 0x80u8, 0xecu8, 0x5fu8,
+    0x60u8, 0x51u8, 0x7fu8, 0xa9u8, 0x19u8, 0xb5u8, 0x4au8, 0x0du8, 0x2du8, 0xe5u8, 0x7au8, 0x9fu8, 0x93u8, 0xc9u8, 0x9cu8, 0xefu8,
+    0xa0u8, 0xe0u8, 0x3bu8, 0x4du8, 0xaeu8, 0x2au8, 0xf5u8, 0xb0u8, 0xc8u8, 0xebu8, 0xbbu8, 0x3cu8, 0x83u8, 0x53u8, 0x99u8, 0x61u8,
+    0x17u8, 0x2bu8, 0x04u8, 0x7eu8, 0xbau8, 0x77u8, 0xd6u8, 0x26u8, 0xe1u8, 0x69u8, 0x14u8, 0x63u8, 0x55u8, 0x21u8, 0x0cu8, 0x7du8,
+]
+
+priv const AES_RCON: [u8; 10] = [
+    0x01u8, 0x02u8, 0x04u8, 0x08u8, 0x10u8, 0x20u8, 0x40u8, 0x80u8, 0x1bu8, 0x36u8,
+]
+
+@overflow(wrap)
+priv fn xtime(a: u8) -> u8 {
+    let hi = (a & 0x80u8) != 0u8
+    let s = a << 1u8
+    if hi { s ^ 0x1bu8 } else { s }
+}
+
+priv fn gf_mul(a: u8, b: u8) -> u8 {
+    let p: u8 = 0
+    let x = a
+    let y = b
+    for _ in 0u64..8u64 {
+        if (y & 1u8) != 0u8 {
+            p = p ^ x
+        }
+        x = xtime(x)
+        y = y >> 1u8
+    }
+    p
+}
+
+priv fn aes128_expand_key(key: [u8]) -> [u8; 176] {
+    let rk: [u8; 176] = [0u8; 176]
+    for i in 0u64..16u64 {
+        rk[i] = key[i]
+    }
+    let off: u64 = 16
+    let rcon_idx: u64 = 0
+    while off < 176 {
+        let t0 = rk[off - 4]
+        let t1 = rk[off - 3]
+        let t2 = rk[off - 2]
+        let t3 = rk[off - 1]
+        if (off % 16) == 0 {
+            let rot0 = AES_SBOX[t1.to_u64()] ^ AES_RCON[rcon_idx]
+            let rot1 = AES_SBOX[t2.to_u64()]
+            let rot2 = AES_SBOX[t3.to_u64()]
+            let rot3 = AES_SBOX[t0.to_u64()]
+            t0 = rot0
+            t1 = rot1
+            t2 = rot2
+            t3 = rot3
+            rcon_idx += 1
+        }
+        rk[off] = rk[off - 16] ^ t0
+        rk[off + 1] = rk[off - 15] ^ t1
+        rk[off + 2] = rk[off - 14] ^ t2
+        rk[off + 3] = rk[off - 13] ^ t3
+        off += 4
+    }
+    rk
+}
+
+priv fn add_round_key(mut s: [u8; 16], rk: [u8; 176], round: u64) {
+    let base = round * 16
+    for i in 0u64..16u64 {
+        s[i] = s[i] ^ rk[base + i]
+    }
+}
+
+priv fn inv_shift_rows(mut s: [u8; 16]) {
+    let t = s[13]
+    s[13] = s[9]
+    s[9] = s[5]
+    s[5] = s[1]
+    s[1] = t
+
+    let t2 = s[2]
+    let t10 = s[10]
+    s[2] = t10
+    s[10] = t2
+    let t6 = s[6]
+    let t14 = s[14]
+    s[6] = t14
+    s[14] = t6
+
+    let t3 = s[3]
+    s[3] = s[7]
+    s[7] = s[11]
+    s[11] = s[15]
+    s[15] = t3
+}
+
+priv fn inv_sub_bytes(mut s: [u8; 16]) {
+    for i in 0u64..16u64 {
+        s[i] = AES_INV_SBOX[s[i].to_u64()]
+    }
+}
+
+priv fn inv_mix_columns(mut s: [u8; 16]) {
+    for c in 0u64..4u64 {
+        let i = c * 4
+        let a0 = s[i]
+        let a1 = s[i + 1]
+        let a2 = s[i + 2]
+        let a3 = s[i + 3]
+        s[i] = gf_mul(a0, 0x0eu8) ^ gf_mul(a1, 0x0bu8) ^ gf_mul(a2, 0x0du8) ^ gf_mul(a3, 0x09u8)
+        s[i + 1] = gf_mul(a0, 0x09u8) ^ gf_mul(a1, 0x0eu8) ^ gf_mul(a2, 0x0bu8) ^ gf_mul(a3, 0x0du8)
+        s[i + 2] = gf_mul(a0, 0x0du8) ^ gf_mul(a1, 0x09u8) ^ gf_mul(a2, 0x0eu8) ^ gf_mul(a3, 0x0bu8)
+        s[i + 3] = gf_mul(a0, 0x0bu8) ^ gf_mul(a1, 0x0du8) ^ gf_mul(a2, 0x09u8) ^ gf_mul(a3, 0x0eu8)
+    }
+}
+
+priv fn aes128_decrypt_block(rk: [u8; 176], block: [u8; 16]) -> [u8; 16] {
+    let s = block
+    add_round_key(mut s, rk, 10)
+    inv_shift_rows(mut s)
+    inv_sub_bytes(mut s)
+    let r: u64 = 9
+    while r >= 1 {
+        add_round_key(mut s, rk, r)
+        inv_mix_columns(mut s)
+        inv_shift_rows(mut s)
+        inv_sub_bytes(mut s)
+        r -= 1
+    }
+    add_round_key(mut s, rk, 0)
+    s
+}
+
+priv fn shift_rows(mut s: [u8; 16]) {
+    let t = s[1]
+    s[1] = s[5]
+    s[5] = s[9]
+    s[9] = s[13]
+    s[13] = t
+
+    let t2 = s[2]
+    let t10 = s[10]
+    s[2] = t10
+    s[10] = t2
+    let t6 = s[6]
+    let t14 = s[14]
+    s[6] = t14
+    s[14] = t6
+
+    let t15 = s[15]
+    s[15] = s[11]
+    s[11] = s[7]
+    s[7] = s[3]
+    s[3] = t15
+}
+
+priv fn sub_bytes(mut s: [u8; 16]) {
+    for i in 0u64..16u64 {
+        s[i] = AES_SBOX[s[i].to_u64()]
+    }
+}
+
+priv fn mix_columns(mut s: [u8; 16]) {
+    for c in 0u64..4u64 {
+        let i = c * 4
+        let a0 = s[i]
+        let a1 = s[i + 1]
+        let a2 = s[i + 2]
+        let a3 = s[i + 3]
+        let t = a0 ^ a1 ^ a2 ^ a3
+        s[i] = a0 ^ t ^ xtime(a0 ^ a1)
+        s[i + 1] = a1 ^ t ^ xtime(a1 ^ a2)
+        s[i + 2] = a2 ^ t ^ xtime(a2 ^ a3)
+        s[i + 3] = a3 ^ t ^ xtime(a3 ^ a0)
+    }
+}
+
+priv fn aes128_encrypt_block(rk: [u8; 176], block: [u8; 16]) -> [u8; 16] {
+    let s = block
+    add_round_key(mut s, rk, 0)
+    for r in 1u64..10u64 {
+        sub_bytes(mut s)
+        shift_rows(mut s)
+        mix_columns(mut s)
+        add_round_key(mut s, rk, r)
+    }
+    sub_bytes(mut s)
+    shift_rows(mut s)
+    add_round_key(mut s, rk, 10)
+    s
+}
+
+/// Remove and validate PKCS#7 padding from a decrypted AES block stream.
+pub fn pkcs7_unpad(data: [u8]) -> Vec<u8> fails { model.AppError } {
+    if data.len == 0 {
+        fail model.download_err("cannot unpad empty plaintext")
+    }
+    let pad = data[data.len - 1].to_u64()
+    if pad == 0 || pad > std.crypto.AES_BLOCK_LEN || pad > data.len {
+        fail model.download_err("invalid PKCS#7 padding length")
+    }
+    let bad: u8 = 0
+    for i in (data.len - pad)..data.len {
+        bad = bad | (data[i] ^ pad.to_u8())
+    }
+    if bad != 0u8 {
+        fail model.download_err("corrupt PKCS#7 padding bytes")
+    }
+    let out_len = data.len - pad
+    let out: Vec<u8> = Vec.with_capacity(out_len)
+    for i in 0u64..out_len {
+        out.push(data[i])
+    }
+    out
+}
+
+/// Build the 16-byte big-endian IV derived from an HLS media sequence number (RFC 8216 §5.2).
+pub fn iv_from_sequence(seq: u64) -> [u8; 16] {
+    let iv: [u8; 16] = [0u8; 16]
+    let v = seq
+    for i in 0u64..8u64 {
+        iv[15 - i] = (v & 0xffu64).to_u8()
+        v = v >> 8u64
+    }
+    iv
+}
+
+/// Resolve the 16-byte CBC IV for an HLS segment key: explicit hex IV when present,
+/// otherwise the big-endian media sequence number.
+pub fn resolve_hls_iv(key: HlsKey, seq: u64) -> [u8; 16] fails { model.AppError } {
+    if key.iv_hex.is_empty() {
+        return iv_from_sequence(seq)
+    }
+    let raw = parse_hex_bytes(key.iv_hex) ?? fail model.parse_err("invalid HLS IV hex: ${key.iv_hex}")
+    if raw.len() > 16 {
+        fail model.parse_err("HLS IV exceeds 16 bytes")
+    }
+    let iv: [u8; 16] = [0u8; 16]
+    let offset = 16 - raw.len()
+    for i in 0u64..raw.len() {
+        iv[offset + i] = raw[i]
+    }
+    iv
+}
+
+/// Decrypt AES-128-CBC ciphertext and strip PKCS#7 padding.
+/// Note: `std.crypto.aes` exposes length constants and `AesGcmKey` only (no raw CBC op),
+/// so this uses a self-contained FIPS-197 AES-128 block cipher.
+pub fn aes128_cbc_decrypt(key: [u8], iv: [u8], ciphertext: [u8]) -> Vec<u8> fails { model.AppError } {
+    if key.len != std.crypto.AES128_KEY_LEN {
+        fail model.download_err("AES-128 key must be 16 bytes")
+    }
+    if iv.len != std.crypto.AES_BLOCK_LEN {
+        fail model.download_err("AES-128 IV must be 16 bytes")
+    }
+    if ciphertext.len == 0 || (ciphertext.len % std.crypto.AES_BLOCK_LEN) != 0 {
+        fail model.download_err("AES-128-CBC ciphertext length must be a positive multiple of 16")
+    }
+    let rk = aes128_expand_key(key)
+    let prev: [u8; 16] = [0u8; 16]
+    for i in 0u64..16u64 {
+        prev[i] = iv[i]
+    }
+    let plain: Vec<u8> = Vec.with_capacity(ciphertext.len)
+    let pos: u64 = 0
+    while pos < ciphertext.len {
+        let blk: [u8; 16] = [0u8; 16]
+        for i in 0u64..16u64 {
+            blk[i] = ciphertext[pos + i]
+        }
+        let dec = aes128_decrypt_block(rk, blk)
+        for i in 0u64..16u64 {
+            plain.push(dec[i] ^ prev[i])
+            prev[i] = blk[i]
+        }
+        pos += 16
+    }
+    pkcs7_unpad(plain.view_of())?
+}
+
+priv fn aes128_cbc_encrypt(key: [u8], iv: [u8], plaintext: [u8]) -> Vec<u8> fails { model.AppError } {
+    if key.len != std.crypto.AES128_KEY_LEN || iv.len != std.crypto.AES_BLOCK_LEN {
+        fail model.download_err("AES-128 key and IV must be 16 bytes")
+    }
+    let pad = std.crypto.AES_BLOCK_LEN - (plaintext.len % std.crypto.AES_BLOCK_LEN)
+    let total = plaintext.len + pad
+    let padded: Vec<u8> = Vec.with_capacity(total)
+    for i in 0u64..plaintext.len {
+        padded.push(plaintext[i])
+    }
+    for _ in 0u64..pad {
+        padded.push(pad.to_u8())
+    }
+    let rk = aes128_expand_key(key)
+    let prev: [u8; 16] = [0u8; 16]
+    for i in 0u64..16u64 {
+        prev[i] = iv[i]
+    }
+    let out: Vec<u8> = Vec.with_capacity(total)
+    let pos: u64 = 0
+    while pos < total {
+        let blk: [u8; 16] = [0u8; 16]
+        for i in 0u64..16u64 {
+            blk[i] = padded[pos + i] ^ prev[i]
+        }
+        let enc = aes128_encrypt_block(rk, blk)
+        for i in 0u64..16u64 {
+            out.push(enc[i])
+            prev[i] = enc[i]
+        }
+        pos += 16
+    }
+    out
+}
+
+priv fn parse_attr_list(raw: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let i: u64 = 0
+    let n = raw.len()
+    while i < n {
+        while i < n && (raw.byte(i) == ' ' || raw.byte(i) == '\t' || raw.byte(i) == ',') {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let k_start = i
+        while i < n && raw.byte(i) != '=' && raw.byte(i) != ',' {
+            i += 1
+        }
+        if i >= n || raw.byte(i) != '=' {
+            continue
+        }
+        let key = raw[k_start..i].trim().clone()
+        i += 1
+        if i < n && raw.byte(i) == '"' {
+            i += 1
+            let v_start = i
+            while i < n && raw.byte(i) != '"' {
+                i += 1
+            }
+            let val = raw[v_start..i].clone()
+            if i < n && raw.byte(i) == '"' {
+                i += 1
+            }
+            out.push((key, val))
+        } else {
+            let v_start = i
+            while i < n && raw.byte(i) != ',' {
+                i += 1
+            }
+            let val = raw[v_start..i].trim().clone()
+            out.push((key, val))
+        }
+    }
+    out
+}
+
+priv fn attr_lookup(attrs: Vec<(str, str)>, name: str) -> Option<str> {
+    let want = model.ascii_lower(name)
+    for pair in attrs {
+        let (k, v) = pair
+        if model.ascii_lower(k) == want {
+            return .Some(v.clone())
+        }
+    }
+    .None
+}
+
+priv fn parse_byterange(raw: str, prev_end: u64) -> Option<ByteRange> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .None
+    }
+    match (try s.find("@")).ok() {
+        .Some(at) => {
+            let len_str: view str = s[0..at]
+            let off_str: view str = s[(at + 1)..s.len()]
+            let length = (try std.num.parse_u64(len_str.trim())).ok() ?? return .None
+            let offset = (try std.num.parse_u64(off_str.trim())).ok() ?? return .None
+            .Some(ByteRange { length, offset })
+        }
+        .None => {
+            let length = (try std.num.parse_u64(s)).ok() ?? return .None
+            .Some(ByteRange { length, offset: prev_end })
+        }
+    }
+}
+
+priv fn split_codecs(codecs_raw: str) -> (str, str) {
+    let vcodec = "none"
+    let acodec = "none"
+    for part in codecs_raw.split(",") {
+        let c = part.trim()
+        let low = model.ascii_lower(c)
+        if low.is_empty() {
+            continue
+        }
+        let is_audio = low.starts_with("mp4a") || low.starts_with("opus") || low.starts_with("vorbis")
+            || low.starts_with("flac") || low.starts_with("ec-3") || low.starts_with("ac-3")
+            || low.starts_with("ac-4") || low == "mp3"
+        let is_video = low.starts_with("avc") || low.starts_with("hev") || low.starts_with("hvc")
+            || low.starts_with("av01") || low.starts_with("vp9") || low.starts_with("vp09")
+            || low.starts_with("vp8") || low.starts_with("vp08") || low.starts_with("dvh")
+            || low.starts_with("mp4v")
+        if is_audio && acodec == "none" {
+            acodec = c.clone()
+        } else if is_video && vcodec == "none" {
+            vcodec = c.clone()
+        } else if vcodec == "none" {
+            vcodec = c.clone()
+        }
+    }
+    (vcodec, acodec)
+}
+
+priv fn parse_resolution(res: str) -> (u64, u64) {
+    let x = (try res.find("x")).ok() ?? (try res.find("X")).ok() ?? return (0u64, 0u64)
+    let w_s: view str = res[0..x]
+    let h_s: view str = res[(x + 1)..res.len()]
+    let w = (try std.num.parse_u64(w_s.trim())).ok() ?? 0u64
+    let h = (try std.num.parse_u64(h_s.trim())).ok() ?? 0u64
+    (w, h)
+}
+
+priv fn is_master_playlist(content: str) -> bool {
+    content.contains("#EXT-X-STREAM-INF:")
+}
+
+/// Parse an HLS master playlist into selectable `model.Format` entries (or return
+/// a single `.Hls` format when `content` is already a media playlist).
+pub fn parse_hls_formats(manifest_url: str, content: str, base_headers: Vec<model.Header>) -> Vec<model.Format> {
+    let out: Vec<model.Format> = []
+    let lines = content.lines()
+    let has_stream_inf = false
+    let has_extinf = false
+    let has_map = false
+    let pending_attrs: Option<Vec<(str, str)>> = .None
+    let idx: u64 = 0
+
+    for raw_line in lines {
+        let line = raw_line.trim()
+        if line.is_empty() {
+            continue
+        }
+        if line.starts_with("#EXT-X-MAP:") {
+            has_map = true
+            continue
+        }
+        if line.starts_with("#EXTINF:") {
+            has_extinf = true
+            continue
+        }
+        if line.starts_with("#EXT-X-MEDIA:") {
+            let attrs = parse_attr_list(line[13..line.len()].clone())
+            let uri = attr_lookup(attrs, "URI") ?? continue
+            if uri.is_empty() {
+                continue
+            }
+            let mtype = model.ascii_lower(attr_lookup(attrs, "TYPE") ?? "")
+            if mtype != "audio" && mtype != "subtitles" {
+                continue
+            }
+            let resolved = model.url_resolve(manifest_url, uri)
+            let lang = attr_lookup(attrs, "LANGUAGE") ?? ""
+            let name = attr_lookup(attrs, "NAME") ?? ""
+            let is_audio = mtype == "audio"
+            let fid = if !name.is_empty() {
+                "hls-${mtype}-${model.sanitize_filename(name)}"
+            } else {
+                "hls-${mtype}-${idx}"
+            }
+            out.push(model.Format {
+                format_id: fid,
+                url: resolved,
+                manifest_url: manifest_url.clone(),
+                ext: if is_audio { "m4a" } else { "vtt" },
+                protocol: .Hls,
+                vcodec: "none",
+                acodec: if is_audio { "aac" } else { "none" },
+                format_note: name,
+                language: lang,
+                http_headers: clone_headers(base_headers),
+                has_video: false,
+                has_audio: is_audio,
+            })
+            idx += 1
+            continue
+        }
+        if line.starts_with("#EXT-X-STREAM-INF:") {
+            has_stream_inf = true
+            pending_attrs = .Some(parse_attr_list(line[18..line.len()].clone()))
+            continue
+        }
+        if line.starts_with("#") {
+            continue
+        }
+        if pending_attrs is .Some(attrs) {
+            let resolved = model.url_resolve(manifest_url, line)
+            let bw_bps = match attr_lookup(attrs, "BANDWIDTH") {
+                .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
+                .None => 0u64
+            }
+            let avg_bps = match attr_lookup(attrs, "AVERAGE-BANDWIDTH") {
+                .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
+                .None => 0u64
+            }
+            let eff_bps = if avg_bps > 0 { avg_bps } else { bw_bps }
+            let tbr = eff_bps.to_f64() / 1000.0
+            let (width, height) = match attr_lookup(attrs, "RESOLUTION") {
+                .Some(r) => parse_resolution(r)
+                .None => (0u64, 0u64)
+            }
+            let fps = match attr_lookup(attrs, "FRAME-RATE") {
+                .Some(f) => (try std.num.parse_f64(f)).ok() ?? 0.0
+                .None => 0.0
+            }
+            let (vcodec, acodec) = match attr_lookup(attrs, "CODECS") {
+                .Some(c) => split_codecs(c)
+                .None => ("unknown", "unknown")
+            }
+            let has_video = vcodec != "none" || width > 0 || height > 0
+            let has_audio = acodec != "none"
+            let fid = if height > 0 {
+                "hls-${height}p-${eff_bps / 1000}"
+            } else {
+                "hls-$idx"
+            }
+            out.push(model.Format {
+                format_id: fid,
+                url: resolved,
+                manifest_url: manifest_url.clone(),
+                ext: if has_video { "mp4" } else { "m4a" },
+                protocol: .Hls,
+                vcodec,
+                acodec,
+                width,
+                height,
+                fps,
+                tbr,
+                http_headers: clone_headers(base_headers),
+                has_video,
+                has_audio,
+            })
+            idx += 1
+            pending_attrs = .None
+        }
+    }
+
+    if !has_stream_inf && has_extinf {
+        let single_out: Vec<model.Format> = [model.Format {
+            format_id: "hls-0",
+            url: manifest_url.clone(),
+            manifest_url: manifest_url.clone(),
+            ext: if has_map { "mp4" } else { "ts" },
+            protocol: .Hls,
+            vcodec: "unknown",
+            acodec: "unknown",
+            http_headers: clone_headers(base_headers),
+            has_video: true,
+            has_audio: true,
+        }]
+        return single_out
+    }
+    out
+}
+
+/// Parse an HLS media playlist into target duration, sequence, endlist flag, and segments.
+pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlaylist {
+    let target_duration: f64 = 0.0
+    let media_sequence: u64 = 0
+    let is_endlist = false
+    let segments: Vec<HlsSegment> = []
+
+    let current_key: Option<HlsKey> = .None
+    let current_map: Option<HlsMap> = .None
+    let pending_dur: f64 = 0.0
+    let has_extinf = false
+    let pending_br: Option<ByteRange> = .None
+    let prev_seg_url = ""
+    let prev_seg_end: u64 = 0
+    let prev_map_uri = ""
+    let prev_map_end: u64 = 0
+    let seq_offset: u64 = 0
+
+    for raw_line in content.lines() {
+        let line = raw_line.trim()
+        if line.is_empty() {
+            continue
+        }
+        if line.starts_with("#EXT-X-TARGETDURATION:") {
+            target_duration = (try std.num.parse_f64(line[22..line.len()].trim())).ok() ?? target_duration
+            continue
+        }
+        if line.starts_with("#EXT-X-MEDIA-SEQUENCE:") {
+            media_sequence = (try std.num.parse_u64(line[22..line.len()].trim())).ok() ?? media_sequence
+            continue
+        }
+        if line == "#EXT-X-ENDLIST" {
+            is_endlist = true
+            continue
+        }
+        if line.starts_with("#EXT-X-KEY:") {
+            let attrs = parse_attr_list(line[11..line.len()].clone())
+            let method_str = model.ascii_lower(attr_lookup(attrs, "METHOD") ?? "none")
+            if method_str == "none" {
+                current_key = .None
+            } else {
+                let method: HlsKeyMethod = if method_str == "aes-128" {
+                    .Aes128
+                } else if method_str == "sample-aes" || method_str == "sample-aes-ctr" {
+                    .SampleAes
+                } else {
+                    .Unknown
+                }
+                let raw_uri = attr_lookup(attrs, "URI") ?? ""
+                let resolved_uri = if raw_uri.is_empty() {
+                    ""
+                } else {
+                    model.url_resolve(manifest_url, raw_uri)
+                }
+                let iv_hex = attr_lookup(attrs, "IV") ?? ""
+                current_key = .Some(HlsKey { method, uri: resolved_uri, iv_hex })
+            }
+            continue
+        }
+        if line.starts_with("#EXT-X-MAP:") {
+            let attrs = parse_attr_list(line[11..line.len()].clone())
+            if attr_lookup(attrs, "URI") is .Some(raw_uri) {
+                let resolved = model.url_resolve(manifest_url, raw_uri)
+                let base_off = if resolved == prev_map_uri { prev_map_end } else { 0u64 }
+                let map_br: Option<ByteRange> = match attr_lookup(attrs, "BYTERANGE") {
+                    .Some(br_s) => parse_byterange(br_s, base_off)
+                    .None => .None
+                }
+                if map_br is .Some(br) {
+                    prev_map_uri = resolved.clone()
+                    prev_map_end = br.offset + br.length
+                } else {
+                    prev_map_uri = resolved.clone()
+                    prev_map_end = 0
+                }
+                current_map = .Some(HlsMap { uri: resolved, byterange: map_br })
+            }
+            continue
+        }
+        if line.starts_with("#EXT-X-BYTERANGE:") {
+            let raw_br = line[17..line.len()].clone()
+            pending_br = parse_byterange(raw_br, prev_seg_end)
+            continue
+        }
+        if line.starts_with("#EXTINF:") {
+            let rest: view str = line[8..line.len()]
+            let dur_str: view str = match (try rest.find(",")).ok() {
+                .Some(c) => rest[0..c]
+                .None => rest
+            }
+            pending_dur = (try std.num.parse_f64(dur_str.trim())).ok() ?? 0.0
+            has_extinf = true
+            continue
+        }
+        if line.starts_with("#") {
+            continue
+        }
+        if has_extinf {
+            let resolved = model.url_resolve(manifest_url, line)
+            let resolved_br: Option<ByteRange> = match pending_br {
+                .Some(br) => {
+                    prev_seg_url = resolved.clone()
+                    prev_seg_end = br.offset + br.length
+                    .Some(br)
+                }
+                .None => {
+                    let _ = prev_seg_url
+                    .None
+                }
+            }
+            let key_copy: Option<HlsKey> = match current_key {
+                .Some(k) => .Some(HlsKey { method: k.method, uri: k.uri.clone(), iv_hex: k.iv_hex.clone() })
+                .None => .None
+            }
+            let map_copy: Option<HlsMap> = match current_map {
+                .Some(m) => .Some(HlsMap { uri: m.uri.clone(), byterange: m.byterange })
+                .None => .None
+            }
+            segments.push(HlsSegment {
+                url: resolved,
+                duration: pending_dur,
+                sequence: media_sequence + seq_offset,
+                byterange: resolved_br,
+                key: key_copy,
+                map: map_copy,
+            })
+            seq_offset += 1
+            pending_dur = 0.0
+            has_extinf = false
+            pending_br = .None
+        }
+    }
+
+    HlsMediaPlaylist { target_duration, media_sequence, is_endlist, segments }
+}
+
+priv fn find_bytes_cache(keys: Vec<str>, target: str) -> Option<u64> {
+    for i in 0u64..keys.len() {
+        if keys[i] == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn fetch_hls_bytes(url: str, byterange: Option<ByteRange>, headers: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<u8> needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
+    let req_headers = clone_headers(headers)
+    let r_start: Option<u64> = .None
+    let r_end: Option<u64> = .None
+    if byterange is .Some(br) {
+        let end = br.offset + br.length - 1
+        model.header_set(mut req_headers, "Range", "bytes=${br.offset}-$end")
+        r_start = .Some(br.offset)
+        r_end = .Some(end)
+    }
+    let req = model.HttpRequest {
+        url: url.clone(),
+        method: .Get,
+        headers: req_headers,
+        range_start: r_start,
+        range_end: r_end,
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+    let resp = send_with_retries(req, opts.retries)?
+    resp.body
+}
+
+priv fn map_cache_key(m: HlsMap) -> str {
+    match m.byterange {
+        .Some(br) => "${m.uri}|${br.offset}:${br.length}"
+        .None => m.uri.clone()
+    }
+}
+
+priv fn select_best_variant_url(formats: Vec<model.Format>) -> Option<str> {
+    let best_idx: Option<u64> = .None
+    let best_score: f64 = -1.0
+    for i in 0u64..formats.len() {
+        let f = formats[i]
+        if !f.has_video && f.height == 0 && best_idx is .Some(_) {
+            continue
+        }
+        let score = f.height.to_f64() * 100000.0 + f.tbr
+        if score > best_score {
+            best_score = score
+            best_idx = .Some(i)
+        }
+    }
+    match best_idx {
+        .Some(idx) => .Some(formats[idx].url.clone())
+        .None => .None
+    }
+}
+
+/// Download an HLS stream (expanding master playlists if needed, fetching init
+/// segments and AES-128 keys, decrypting in parallel, and concatenating to `dest_path`).
+pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptions) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    let start_ns = std.sys.Clock.now()
+    let headers = merge_headers(fmt.http_headers, opts)
+    let active_url = fmt.url.clone()
+    let resp = send_with_retries(make_request(active_url, headers, opts), opts.retries)?
+    let text = resp.text()?
+
+    if is_master_playlist(text) {
+        let variants = parse_hls_formats(active_url, text, headers)
+        let next_url = select_best_variant_url(variants) ?? fail model.format_not_found_err("HLS master playlist contains no playable variants")
+        active_url = next_url
+        let media_resp = send_with_retries(make_request(active_url, headers, opts), opts.retries)?
+        text = media_resp.text()?
+    }
+
+    let playlist = parse_hls_media_playlist(active_url, text)
+    let n_segs = playlist.segments.len()
+    if n_segs == 0 {
+        fail model.format_not_found_err("HLS playlist contains no segments")
+    }
+
+    // Validate encryption methods and pre-fetch unique AES-128 keys before fan-out.
+    let key_uris: Vec<str> = []
+    let key_blobs: Vec<Vec<u8>> = []
+    let init_keys: Vec<str> = []
+    let init_paths: Vec<str> = []
+
+    for i in 0u64..n_segs {
+        let seg = playlist.segments[i]
+        if seg.key is .Some(k) {
+            match k.method {
+                .None => {}
+                .Aes128 => {
+                    if k.uri.is_empty() {
+                        fail model.parse_err("HLS AES-128 key missing URI")
+                    }
+                    if find_bytes_cache(key_uris, k.uri) is .None {
+                        let raw_key = fetch_hls_bytes(k.uri, .None, headers, opts)?
+                        if raw_key.len() != std.crypto.AES128_KEY_LEN {
+                            fail model.download_err("HLS AES-128 key must be 16 bytes, got ${raw_key.len()}")
+                        }
+                        key_uris.push(k.uri.clone())
+                        key_blobs.push(raw_key)
+                    }
+                }
+                .SampleAes => fail model.download_err("HLS SAMPLE-AES encryption is not supported")
+                .Unknown => fail model.download_err("unsupported HLS encryption method")
+            }
+        }
+        if seg.map is .Some(m) {
+            let mk = map_cache_key(m)
+            if find_bytes_cache(init_keys, mk) is .None {
+                let init_idx = init_keys.len()
+                let init_path = "${dest_path}.part-Init$init_idx"
+                if !opts.continue_dl || (file_size_if_exists(init_path) ?? 0u64) == 0 {
+                    let init_bytes = fetch_hls_bytes(m.uri, m.byterange, headers, opts)?
+                    write_file_bytes(init_path, init_bytes)?
+                }
+                init_keys.push(mk)
+                init_paths.push(init_path)
+            }
+        }
+    }
+
+    let conc = clamp_concurrency(opts.concurrent_fragments, 8)
+    let done_frags = std.sync.Atomic.new(0u64)
+    let done_bytes = std.sync.Atomic.new(0u64)
+
+    let results: Vec<Result<u64, model.AppError>> = std.tasks.for_n_bounded(n_segs, conc, { i =>
+        let seg = playlist.segments[i]
+        let frag_path = "${dest_path}.part-Frag$i"
+        let r: Result<u64, model.AppError> = try {
+            let cached_sz: u64 = if opts.continue_dl {
+                file_size_if_exists(frag_path) ?? 0u64
+            } else {
+                remove_quiet(frag_path)
+                0u64
+            }
+            if cached_sz > 0 {
+                cached_sz
+            } else {
+                let raw = fetch_hls_bytes(seg.url, seg.byterange, headers, opts)?
+                let final_data = match seg.key {
+                    .Some(k) => match k.method {
+                        .Aes128 => {
+                            let k_idx = find_bytes_cache(key_uris, k.uri) ?? fail model.download_err("missing cached HLS key")
+                            let iv = resolve_hls_iv(k, seg.sequence)?
+                            aes128_cbc_decrypt(key_blobs[k_idx].view_of(), iv, raw.view_of())?
+                        }
+                        _ => raw
+                    }
+                    .None => raw
+                }
+                let sz = final_data.len()
+                write_file_bytes(frag_path, final_data)?
+                sz
+            }
+        }
+        if r is .Ok(sz) {
+            let cur_bytes = done_bytes.fetch_add(sz, .Relaxed) + sz
+            let cur_frags = done_frags.fetch_add(1u64, .Relaxed) + 1
+            let _ = try throttle_rate(cur_bytes, start_ns, opts.limit_rate)
+            let now_ns = std.sys.Clock.now()
+            let speed = calc_speed_bps(cur_bytes, start_ns, now_ns)
+            model.ProgressSink.update(model.ProgressStats {
+                downloaded_bytes: cur_bytes,
+                total_bytes: 0,
+                speed_bps: speed,
+                eta_secs: 0.0,
+                frag_index: cur_frags,
+                frag_count: n_segs,
+                status: .Downloading,
+                label: dest_path.clone(),
+            })
+        }
+        r
+    })
+
+    let concat_parts: Vec<str> = Vec.with_capacity(n_segs + init_paths.len())
+    let cleanup_paths: Vec<str> = Vec.with_capacity(n_segs + init_paths.len())
+    let last_init_key = ""
+    for i in 0u64..n_segs {
+        if results[i] is .Err(err) {
+            fail err.clone()
+        }
+        let seg = playlist.segments[i]
+        if seg.map is .Some(m) {
+            let mk = map_cache_key(m)
+            if mk != last_init_key {
+                if find_bytes_cache(init_keys, mk) is .Some(init_idx) {
+                    concat_parts.push(init_paths[init_idx].clone())
+                }
+                last_init_key = mk
+            }
+        }
+        let frag_path = "${dest_path}.part-Frag$i"
+        concat_parts.push(frag_path.clone())
+        cleanup_paths.push(frag_path)
+    }
+    for p in init_paths {
+        cleanup_paths.push(p.clone())
+    }
+
+    let written = concat_files(concat_parts, dest_path)?
+    for p in cleanup_paths {
+        remove_quiet(p)
+    }
+    model.ProgressSink.finish(dest_path, written)
+    written
+}

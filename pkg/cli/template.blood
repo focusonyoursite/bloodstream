@@ -1,0 +1,271 @@
+namespace cli
+
+/// Format an `f64` cleanly: integer if whole (e.g. `60`), otherwise up to 2 decimal places trimmed.
+priv fn format_compact_f64(v: f64) -> str {
+    if v <= 0.0 {
+        return "0"
+    }
+    let scaled = (v * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    if frac == 0 {
+        return "$whole"
+    }
+    if frac % 10 == 0 {
+        let tenths = frac / 10
+        return "${whole}.${tenths}"
+    }
+    if frac < 10 {
+        return "${whole}.0${frac}"
+    }
+    "${whole}.${frac}"
+}
+
+priv fn lookup_template_field(
+    field: str,
+    info: model.MediaInfo,
+    fmt: model.Format,
+    ext_override: str,
+    playlist_index: u64,
+    include_print_fields: bool,
+) -> Option<str> {
+    if field == "title" { return .Some(info.title.clone()) }
+    if field == "id" { return .Some(info.id.clone()) }
+    if field == "ext" {
+        if !ext_override.is_empty() { return .Some(ext_override.clone()) }
+        if !fmt.ext.is_empty() { return .Some(fmt.ext.clone()) }
+        return .Some(info.ext.clone())
+    }
+    if field == "uploader" { return .Some(info.uploader.clone()) }
+    if field == "uploader_id" { return .Some(info.uploader_id.clone()) }
+    if field == "channel" { return .Some(info.channel.clone()) }
+    if field == "channel_id" { return .Some(info.channel_id.clone()) }
+    if field == "upload_date" { return .Some(info.upload_date.clone()) }
+    if field == "duration" {
+        let secs = if info.duration > 0.0 { info.duration.to_u64() } else { 0u64 }
+        return .Some("$secs")
+    }
+    if field == "duration_string" { return .Some(model.format_duration(info.duration)) }
+    if field == "view_count" { return .Some("${info.view_count}") }
+    if field == "like_count" { return .Some("${info.like_count}") }
+    if field == "extractor" { return .Some(info.extractor.clone()) }
+    if field == "extractor_key" { return .Some(info.extractor_key.clone()) }
+    if field == "format_id" { return .Some(fmt.format_id.clone()) }
+    if field == "resolution" { return .Some(fmt.resolution_label()) }
+    if field == "width" { return .Some("${fmt.width}") }
+    if field == "height" { return .Some("${fmt.height}") }
+    if field == "fps" { return .Some(format_compact_f64(fmt.fps)) }
+    if field == "vcodec" { return .Some(fmt.vcodec.clone()) }
+    if field == "acodec" { return .Some(fmt.acodec.clone()) }
+    if field == "playlist_index" { return .Some("$playlist_index") }
+    if field == "webpage_url" { return .Some(info.webpage_url.clone()) }
+    if field == "language" { return .Some(fmt.language.clone()) }
+    if field == "format_note" { return .Some(fmt.format_note.clone()) }
+    if field == "protocol" { return .Some(model.Protocol.as_str(fmt.protocol)) }
+    if field == "tbr" { return .Some(format_compact_f64(fmt.tbr)) }
+    if field == "vbr" { return .Some(format_compact_f64(fmt.vbr)) }
+    if field == "abr" { return .Some(format_compact_f64(fmt.abr)) }
+    if field == "asr" { return .Some("${fmt.asr}") }
+    if include_print_fields && field == "url" { return .Some(fmt.url.clone()) }
+    .None
+}
+
+priv fn apply_format_spec(val: str, zero_pad: bool, left_align: bool, width: u64, conv: u8) -> str {
+    if width <= val.len() {
+        return val.clone()
+    }
+    let pad_count = width - val.len()
+    let is_num_conv = conv == 'd' || conv == 'i' || conv == 'u'
+    let pad_byte: u8 = if zero_pad && !left_align && is_num_conv { '0' } else { ' ' }
+    let out = std.bytes.Bytes.with_capacity(width)
+    if left_align {
+        out.push_str(val)
+        for _ in 0..pad_count {
+            out.push_byte(' ')
+        }
+    } else {
+        for _ in 0..pad_count {
+            out.push_byte(pad_byte)
+        }
+        out.push_str(val)
+    }
+    out.to_str() ?? val.clone()
+}
+
+priv fn expand_template_impl(
+    tmpl: str,
+    info: model.MediaInfo,
+    fmt: model.Format,
+    ext_override: str,
+    playlist_index: u64,
+    sanitize: bool,
+    include_print_fields: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(tmpl.len() + 32)
+    let i: u64 = 0
+    let n = tmpl.len()
+    while i < n {
+        let c = tmpl.byte(i)
+        if c != '%' {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if i + 1 >= n {
+            out.push_byte('%')
+            break
+        }
+        if tmpl.byte(i + 1) == '%' {
+            out.push_byte('%')
+            i += 2
+            continue
+        }
+        if tmpl.byte(i + 1) != '(' {
+            out.push_byte('%')
+            i += 1
+            continue
+        }
+        let close = match (try tmpl.find_from(")", i + 2)).ok() {
+            .Some(idx) => idx
+            .None => {
+                out.push_byte('%')
+                i += 1
+                continue
+            }
+        }
+        let inner: view str = tmpl[(i + 2)..close]
+        let field = inner.to_owned()
+        let fallback: Option<str> = .None
+        match (try inner.find("|")).ok() {
+            .Some(bar) => {
+                field = inner[0..bar].trim()
+                fallback = .Some(inner[(bar + 1)..inner.len()].clone())
+            }
+            .None => {
+                field = inner.trim()
+            }
+        }
+        let pos = close + 1
+        let zero_pad = false
+        let left_align = false
+        while pos < n {
+            let fc = tmpl.byte(pos)
+            if fc == '0' {
+                zero_pad = true
+                pos += 1
+            } else if fc == '-' {
+                left_align = true
+                pos += 1
+            } else if fc == '+' || fc == ' ' || fc == '#' {
+                pos += 1
+            } else {
+                break
+            }
+        }
+        let width: u64 = 0
+        while pos < n {
+            let dc = tmpl.byte(pos)
+            if dc >= '0' && dc <= '9' {
+                width = width * 10 + (dc - '0').to_u64()
+                pos += 1
+            } else {
+                break
+            }
+        }
+        if pos < n && tmpl.byte(pos) == '.' {
+            pos += 1
+            while pos < n {
+                let pc = tmpl.byte(pos)
+                if pc >= '0' && pc <= '9' {
+                    pos += 1
+                } else {
+                    break
+                }
+            }
+        }
+        let conv: u8 = 's'
+        if pos < n {
+            let cc = tmpl.byte(pos)
+            if cc == 's' || cc == 'd' || cc == 'i' || cc == 'u' || cc == 'f' {
+                conv = cc
+                pos += 1
+            }
+        }
+        let raw_val = match lookup_template_field(field, info, fmt, ext_override, playlist_index, include_print_fields) {
+            .Some(v) => {
+                if v.is_empty() {
+                    fallback ?? ""
+                } else {
+                    v
+                }
+            }
+            .None => fallback ?? ""
+        }
+        let formatted = apply_format_spec(raw_val, zero_pad, left_align, width, conv)
+        let final_val = if sanitize && !formatted.is_empty() {
+            model.sanitize_filename(formatted)
+        } else {
+            formatted
+        }
+        out.push_str(final_val)
+        i = pos
+    }
+    out.to_str() ?? tmpl.clone()
+}
+
+/// Expand an output filename template, sanitizing expanded field values while keeping template `/`.
+pub fn expand_template(
+    tmpl: str,
+    info: model.MediaInfo,
+    fmt: model.Format,
+    ext_override: str,
+    playlist_index: u64,
+) -> str {
+    expand_template_impl(tmpl, info, fmt, ext_override, playlist_index, true, false)
+}
+
+priv fn expand_print_template(
+    tmpl: str,
+    info: model.MediaInfo,
+    fmt: model.Format,
+    ext_override: str,
+    playlist_index: u64,
+) -> str {
+    expand_template_impl(tmpl, info, fmt, ext_override, playlist_index, false, true)
+}
+
+priv fn is_abs_path(p: str) -> bool {
+    if p.starts_with("/") {
+        return true
+    }
+    if p.len() >= 3 && p.byte(1) == ':' && (p.byte(2) == '/' || p.byte(2) == '\\') {
+        return true
+    }
+    false
+}
+
+/// Expand `opts.output_template` and prepend `opts.paths_home` when set and template output is relative.
+pub fn resolve_output_path(
+    opts: model.DownloadOptions,
+    info: model.MediaInfo,
+    fmt: model.Format,
+    ext_override: str,
+    playlist_index: u64,
+) -> str {
+    let tmpl = if opts.output_template.trim().is_empty() {
+        "%(title)s [%(id)s].%(ext)s"
+    } else {
+        opts.output_template.clone()
+    }
+    let rel = expand_template(tmpl, info, fmt, ext_override, playlist_index)
+    let home = opts.paths_home.trim()
+    if home.is_empty() || is_abs_path(rel) {
+        return rel
+    }
+    let base = trim_trailing_slash(home)
+    if rel.is_empty() {
+        base
+    } else {
+        "$base/$rel"
+    }
+}

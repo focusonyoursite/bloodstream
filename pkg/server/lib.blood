@@ -1,0 +1,125 @@
+namespace server
+
+/// Package identifier for `pkg/server`.
+pub fn package_name() -> str { "server" }
+
+/// Parse an IPv4 bind address (`127.0.0.1`, `localhost`, `0.0.0.0`, or dotted-quad `a.b.c.d`)
+/// into host-byte-order `u32` matching `http.listen_on`.
+pub fn parse_bind_ipv4(host: str) -> u32 fails { model.AppError } {
+    let trimmed = host.trim()
+    if trimmed.is_empty() || trimmed == "0.0.0.0" {
+        return http.ANY_ADDR
+    }
+    let low = model.ascii_lower(trimmed)
+    if trimmed == "127.0.0.1" || low == "localhost" {
+        return http.LOOPBACK
+    }
+    let parts = trimmed.split(".")
+    if parts.len() != 4 {
+        fail model.config_err("invalid IPv4 bind host '$host' (expected IPv4 address or localhost)")
+    }
+    let out: u32 = 0
+    for p in parts {
+        if p.is_empty() || p.len() > 3 {
+            fail model.config_err("invalid IPv4 bind host '$host'")
+        }
+        for i in 0..p.len() {
+            let b = p.byte(i)
+            if b < '0' || b > '9' {
+                fail model.config_err("invalid IPv4 bind host '$host'")
+            }
+        }
+        let octet = std.num.parse_u64(p) catch {
+            _ => fail model.config_err("invalid IPv4 bind host '$host'")
+        }
+        if octet > 255 {
+            fail model.config_err("invalid IPv4 bind host '$host' (octet out of range)")
+        }
+        out = (out << 8u32) | octet.to_u32()
+    }
+    out
+}
+
+priv fn serve_http_loop(
+    listener: std.os.Fd,
+    signals: std.sys.SignalWatcher,
+    cfg: ServerConfig,
+    env_map: std.sys.EnvMap,
+    registry: std.sync.Shared<std.sync.Mutex<JobRegistry>>,
+) -> Option<model.AppError>
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Signals } {
+    let opts = http.ServeOptions {
+        addr: http.LOOPBACK,
+        tick_ms: .None,
+        drain_ms: 2000,
+    }
+    provide {
+        ServerApp(cfg.port, cfg.web_dir, cfg.out_dir, cfg.net_cfg, env_map, registry),
+    } {
+        try {
+            http.serve_on_signals(
+                listener,
+                signals,
+                opts,
+                |_ms: u64| -> http.TickAction { http.TickAction.Continue },
+            )?
+            .None
+        } catch {
+            std.sys.IoError { kind, path } => .Some(model.io_err("server error ($path): ${kind.message()}")),
+            http.RouteConflict.Duplicate { path, .. } => .Some(model.config_err("duplicate route: $path")),
+            http.RouteConflict.AmbiguousParam { first_path, .. } => .Some(model.config_err("ambiguous route param: $first_path")),
+            http.RouteConflict.AmbiguousAffix { first_path, .. } => .Some(model.config_err("ambiguous route affix: $first_path")),
+            http.RouteConflict.DuplicateRouteId { id } => .Some(model.config_err("duplicate route id: $id")),
+            http.RouteConflict.InvalidPattern { path, reason, .. } => .Some(model.config_err("invalid route '$path': $reason")),
+            http.RouteConflict.BacktrackLimitExceeded { .. } => .Some(model.config_err("route backtrack limit exceeded")),
+        }
+    }
+}
+
+/// Start the local bloodstream HTTP API and static web server on `config.host:config.port`.
+/// Blocks until `SIGINT` or `SIGTERM` triggers a graceful drain, then cancels and joins
+/// the background download worker pool.
+pub fn serve(config: ServerConfig)
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { model.AppError } {
+    let bind_addr = parse_bind_ipv4(config.host)?
+    let display_host = if config.host.trim().is_empty() { "0.0.0.0" } else { config.host.trim() }
+    let self_exe = (try std.sys.Process.self_path()).ok() ?? ""
+    let env_map = std.sys.Env.snapshot()
+    let listener = http.listen_on(bind_addr, config.port) catch {
+        e => fail model.io_err("cannot bind ${display_host}:${config.port}: ${e.kind.message()}")
+    }
+    defer { std.sys.Net.close(move listener) ?? () }
+
+    let shared_reg = new_job_registry()
+    defer std.sync.Shared.release_mutex(move shared_reg)
+
+    let cancel_src = std.tasks.CancelSource.new()
+    defer cancel_src.close()
+    let cancel_tok = cancel_src.token()
+    let max_jobs = config.max_concurrent_jobs
+
+    std.sys.Stdio.eprintln("bloodstream server listening on http://${display_host}:${config.port}")
+
+    let serve_err: Option<model.AppError> = provide { std.sys.Signals.Live } {
+        let signals = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch {
+            e => fail model.io_err("cannot open signal watcher: ${e.kind.message()}")
+        }
+        defer { std.sys.Signals.close(move signals) ?? () }
+
+        scope {
+            let worker = fork {
+                run_job_worker_shared(move shared_reg.share(), self_exe, max_jobs, cancel_tok)
+            }
+            let err = serve_http_loop(listener, signals, config, env_map, shared_reg)
+            cancel_src.cancel()
+            std.tasks.Task.join_ok(move worker)
+            err
+        }
+    }
+
+    match serve_err {
+        .Some(e) => fail e
+        .None => {}
+    }
+}

@@ -1,0 +1,193 @@
+namespace download
+
+/// Estimate remaining download time in seconds. Returns `0.0` when speed is
+/// non-positive, total size is unknown, or the download is already complete.
+pub fn compute_eta(downloaded: u64, total: u64, speed_bps: f64) -> f64 {
+    if speed_bps <= 0.0 || total == 0 || downloaded >= total {
+        return 0.0
+    }
+    (total - downloaded).to_f64() / speed_bps
+}
+
+priv fn push_ansi(mut b: std.bytes.Bytes, code: str) {
+    b.push_byte(27u8)
+    b.push_byte('[')
+    b.push_str(code)
+    b.push_byte('m')
+}
+
+priv fn format_pct_one_decimal(pct: f64) -> str {
+    let clamped = if pct < 0.0 {
+        0.0
+    } else if pct > 100.0 {
+        100.0
+    } else {
+        pct
+    }
+    let scaled = (clamped * 10.0 + 0.5).to_u64()
+    let whole = scaled / 10
+    let frac = scaled % 10
+    "${whole}.${frac}%"
+}
+
+priv fn format_bar(pct: f64, width: u64) -> str {
+    let clamped = if pct < 0.0 {
+        0.0
+    } else if pct > 100.0 {
+        100.0
+    } else {
+        pct
+    }
+    let filled = (clamped / 100.0 * width.to_f64() + 0.5).to_u64()
+    let cap = if filled > width { width } else { filled }
+    let b = std.bytes.Bytes.with_capacity(width + 2)
+    b.push_byte('[')
+    for i in 0u64..width {
+        if i < cap {
+            b.push_byte('=')
+        } else if i == cap && cap < width {
+            b.push_byte('>')
+        } else {
+            b.push_byte(' ')
+        }
+    }
+    b.push_byte(']')
+    b.to_str() ?? "[]"
+}
+
+/// Format a single-line ANSI carriage-return progress readout (without leading `\r`).
+pub fn format_progress_line(stats: model.ProgressStats, use_color: bool) -> str {
+    let pct: f64 = if stats.total_bytes > 0 {
+        stats.downloaded_bytes.to_f64() * 100.0 / stats.total_bytes.to_f64()
+    } else if stats.frag_count > 0 {
+        stats.frag_index.to_f64() * 100.0 / stats.frag_count.to_f64()
+    } else if stats.status == .Finished {
+        100.0
+    } else {
+        0.0
+    }
+
+    let b = std.bytes.Bytes.with_capacity(128)
+    let prefix = match stats.status {
+        .Downloading => "[download]"
+        .Finished => "[done]"
+        .PostProcessing => "[post]"
+    }
+    if use_color {
+        let color = match stats.status {
+            .Downloading => "36"
+            .Finished => "32"
+            .PostProcessing => "33"
+        }
+        push_ansi(mut b, color)
+        b.push_str(prefix)
+        push_ansi(mut b, "0")
+    } else {
+        b.push_str(prefix)
+    }
+
+    b.push_byte(' ')
+    b.push_str(format_pct_one_decimal(pct))
+    b.push_byte(' ')
+    b.push_str(format_bar(pct, 20))
+    b.push_byte(' ')
+
+    let dl_str = model.format_bytes(stats.downloaded_bytes)
+    if stats.total_bytes > 0 {
+        b.push_str(dl_str)
+        b.push_str(" / ")
+        b.push_str(model.format_bytes(stats.total_bytes))
+    } else {
+        b.push_str(dl_str)
+    }
+
+    let speed_u64 = if stats.speed_bps > 0.0 { stats.speed_bps.to_u64() } else { 0u64 }
+    b.push_str(" at ")
+    if use_color {
+        push_ansi(mut b, "32")
+    }
+    if speed_u64 > 0 {
+        b.push_str(model.format_bytes(speed_u64))
+        b.push_str("/s")
+    } else {
+        b.push_str("-- B/s")
+    }
+    if use_color {
+        push_ansi(mut b, "0")
+    }
+
+    let eta = if stats.eta_secs > 0.0 {
+        stats.eta_secs
+    } else {
+        compute_eta(stats.downloaded_bytes, stats.total_bytes, stats.speed_bps)
+    }
+    if stats.status == .Downloading && stats.total_bytes > 0 && stats.downloaded_bytes < stats.total_bytes && eta > 0.0 {
+        b.push_str(" ETA ")
+        b.push_str(model.format_duration(eta))
+    }
+
+    if stats.frag_count > 0 {
+        b.push_str(" (frag ")
+        b.push_u64(stats.frag_index)
+        b.push_byte('/')
+        b.push_u64(stats.frag_count)
+        b.push_byte(')')
+    }
+
+    if !stats.label.is_empty() {
+        b.push_byte(' ')
+        b.push_str(stats.label)
+    }
+
+    b.to_str() ?? "[download]"
+}
+
+priv fn write_stderr_line(s: str) needs { std.sys.Stdio } {
+    let raw = std.bytes.of_str(s)
+    let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(raw.view_of())
+}
+
+/// Terminal progress sink writing carriage-returned single-line updates to stderr
+/// and finishing with a trailing newline.
+pub layer ProgressSink.Terminal: model.ProgressSink needs { std.sys.Stdio } {
+    fn update(stats: model.ProgressStats) {
+        let use_color = std.sys.Stdio.is_tty(2)
+        let line = format_progress_line(stats, use_color)
+        write_stderr_line("\r$line")
+    }
+    fn finish(label: str, total_bytes: u64) {
+        let use_color = std.sys.Stdio.is_tty(2)
+        let stats = model.ProgressStats {
+            downloaded_bytes: total_bytes,
+            total_bytes,
+            status: .Finished,
+            label: label.clone(),
+        }
+        let line = format_progress_line(stats, use_color)
+        write_stderr_line("\r$line\n")
+    }
+}
+
+/// Configurable terminal progress sink respecting `quiet`, `no_progress`, and `use_color`.
+pub layer ProgressSink.TerminalWith(quiet: bool, no_progress: bool, use_color: bool): model.ProgressSink needs { std.sys.Stdio } {
+    fn update(stats: model.ProgressStats) {
+        if quiet || no_progress {
+            return
+        }
+        let line = format_progress_line(stats, use_color)
+        write_stderr_line("\r$line")
+    }
+    fn finish(label: str, total_bytes: u64) {
+        if quiet || no_progress {
+            return
+        }
+        let stats = model.ProgressStats {
+            downloaded_bytes: total_bytes,
+            total_bytes,
+            status: .Finished,
+            label: label.clone(),
+        }
+        let line = format_progress_line(stats, use_color)
+        write_stderr_line("\r$line\n")
+    }
+}

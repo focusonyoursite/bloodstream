@@ -1,0 +1,685 @@
+namespace cli
+
+/// Parse CLI arguments into `model.DownloadOptions`.
+pub fn parse_args(argv: Vec<str>) -> model.DownloadOptions fails { model.AppError } {
+    let opts = model.DownloadOptions.default()
+    let after_dd = false
+    let i: u64 = 0
+    if argv.len() > 0 && argv[0] == "serve" {
+        opts.serve_mode = true
+        i = 1
+    }
+    while i < argv.len() {
+        let arg: view str = argv[i]
+        if after_dd {
+            opts.urls.push(arg.to_owned())
+            i += 1
+            continue
+        }
+        if arg == "--" {
+            after_dd = true
+            i += 1
+            continue
+        }
+        if arg.starts_with("--") {
+            let name = arg.to_owned()
+            let eq_val: Option<str> = .None
+            match (try arg.find("=")).ok() {
+                .Some(eq) => {
+                    name = arg[0..eq].clone()
+                    eq_val = .Some(arg[(eq + 1)..arg.len()].clone())
+                }
+                .None => {}
+            }
+            apply_long_flag(mut opts, name, eq_val, argv, mut i)?
+            i += 1
+            continue
+        }
+        if arg.starts_with("-") && arg.len() > 1 {
+            apply_short_flags(mut opts, arg.to_owned(), argv, mut i)?
+            i += 1
+            continue
+        }
+        opts.urls.push(arg.to_owned())
+        i += 1
+    }
+    opts
+}
+
+priv fn reject_value(name: str, eq_val: Option<str>) fails { model.AppError } {
+    if eq_val.is_some() {
+        fail model.config_err("option $name does not take a value")
+    }
+}
+
+priv fn take_long_value(name: str, eq_val: Option<str>, argv: Vec<str>, mut i: u64) -> str fails { model.AppError } {
+    match eq_val {
+        .Some(v) => v.clone()
+        .None => {
+            if i + 1 >= argv.len() {
+                fail model.config_err("missing value for $name")
+            }
+            i += 1
+            argv[i].clone()
+        }
+    }
+}
+
+priv fn parse_u64_flag(name: str, raw: str, min_val: u64) -> u64 fails { model.AppError } {
+    let trimmed = raw.trim()
+    let val = std.num.parse_u64(trimmed) catch {
+        _ => fail model.config_err("invalid integer for $name: $raw")
+    }
+    if val < min_val {
+        fail model.config_err("value for $name must be >= $min_val")
+    }
+    val
+}
+
+priv fn parse_size_flag(name: str, raw: str) -> u64 fails { model.AppError } {
+    match model.parse_size_bytes(raw) {
+        .Some(n) => n
+        .None => fail model.config_err("invalid size for $name: $raw")
+    }
+}
+
+priv fn push_csv_items(mut dest: Vec<str>, raw: str) {
+    let parts = raw.split(",")
+    for p in parts {
+        let item = p.trim()
+        if !item.is_empty() {
+            dest.push(item.clone())
+        }
+    }
+}
+
+priv fn parse_http_backend(raw: str) -> model.HttpBackend fails { model.AppError } {
+    let lower = model.ascii_lower(raw.trim())
+    if lower == "auto" { return .Auto }
+    if lower == "blood" { return .Blood }
+    if lower == "curl" { return .Curl }
+    fail model.config_err("invalid --http-backend '$raw' (expected auto, blood, or curl)")
+}
+
+priv fn apply_paths_flag(mut opts: model.DownloadOptions, raw: str) {
+    let val = raw.trim()
+    let lower = model.ascii_lower(val)
+    if lower.starts_with("temp:") {
+        opts.paths_temp = val[5..val.len()].trim().clone()
+    } else if lower.starts_with("home:") {
+        opts.paths_home = val[5..val.len()].trim().clone()
+    } else {
+        opts.paths_home = val.clone()
+    }
+}
+
+priv fn apply_header_flag(mut opts: model.DownloadOptions, raw: str) fails { model.AppError } {
+    let idx = raw.find(":") ?? fail model.config_err("invalid header '$raw' (expected 'Name: Value')")
+    let name = raw[0..idx].trim()
+    if name.is_empty() {
+        fail model.config_err("invalid header '$raw' (empty name)")
+    }
+    let val = raw[(idx + 1)..raw.len()].trim()
+    model.header_set(mut opts.extra_headers, name, val)
+}
+
+priv fn apply_long_flag(
+    mut opts: model.DownloadOptions,
+    name: str,
+    eq_val: Option<str>,
+    argv: Vec<str>,
+    mut i: u64,
+) fails { model.AppError } {
+    if name == "--help" {
+        reject_value(name, eq_val)?
+        opts.show_help = true
+    } else if name == "--version" {
+        reject_value(name, eq_val)?
+        opts.show_version = true
+    } else if name == "--quiet" {
+        reject_value(name, eq_val)?
+        opts.quiet = true
+    } else if name == "--verbose" {
+        reject_value(name, eq_val)?
+        opts.verbose = true
+    } else if name == "--no-progress" {
+        reject_value(name, eq_val)?
+        opts.no_progress = true
+    } else if name == "--no-color" {
+        reject_value(name, eq_val)?
+        opts.no_color = true
+    } else if name == "--format" {
+        opts.format_spec = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--format-sort" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        push_csv_items(mut opts.format_sort, raw)
+    } else if name == "--output" {
+        opts.output_template = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--paths" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        apply_paths_flag(mut opts, raw)
+    } else if name == "--extract-audio" {
+        reject_value(name, eq_val)?
+        opts.extract_audio = true
+    } else if name == "--audio-format" {
+        opts.audio_format = model.ascii_lower(take_long_value(name, eq_val, argv, mut i)?.trim())
+    } else if name == "--audio-quality" {
+        opts.audio_quality = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--merge-output-format" {
+        opts.merge_output_format = model.ascii_lower(take_long_value(name, eq_val, argv, mut i)?.trim())
+    } else if name == "--remux-video" {
+        opts.remux_video = model.ascii_lower(take_long_value(name, eq_val, argv, mut i)?.trim())
+    } else if name == "--recode-video" {
+        opts.recode_video = model.ascii_lower(take_long_value(name, eq_val, argv, mut i)?.trim())
+    } else if name == "--dump-json" {
+        reject_value(name, eq_val)?
+        opts.dump_json = true
+    } else if name == "--dump-single-json" {
+        reject_value(name, eq_val)?
+        opts.dump_single_json = true
+    } else if name == "--list-formats" {
+        reject_value(name, eq_val)?
+        opts.list_formats = true
+    } else if name == "--get-url" {
+        reject_value(name, eq_val)?
+        opts.get_url = true
+    } else if name == "--get-title" {
+        reject_value(name, eq_val)?
+        opts.get_title = true
+    } else if name == "--get-id" {
+        reject_value(name, eq_val)?
+        opts.get_id = true
+    } else if name == "--get-filename" {
+        reject_value(name, eq_val)?
+        opts.get_filename = true
+    } else if name == "--print" {
+        opts.print_templates.push(take_long_value(name, eq_val, argv, mut i)?)
+    } else if name == "--simulate" {
+        reject_value(name, eq_val)?
+        opts.simulate = true
+    } else if name == "--skip-download" {
+        reject_value(name, eq_val)?
+        opts.skip_download = true
+    } else if name == "--concurrent-fragments" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        opts.concurrent_fragments = parse_u64_flag(name, raw, 1)?
+    } else if name == "--connections" || name == "--http-connections" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        opts.http_connections = parse_u64_flag(name, raw, 1)?
+    } else if name == "--http-chunk-size" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        opts.http_chunk_size = parse_size_flag(name, raw)?
+    } else if name == "--limit-rate" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        opts.limit_rate = parse_size_flag(name, raw)?
+    } else if name == "--continue" {
+        reject_value(name, eq_val)?
+        opts.continue_dl = true
+    } else if name == "--no-continue" {
+        reject_value(name, eq_val)?
+        opts.continue_dl = false
+    } else if name == "--retries" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        let lower = model.ascii_lower(raw.trim())
+        if lower == "infinite" || lower == "inf" {
+            opts.retries = std.u64.MAX
+        } else {
+            opts.retries = parse_u64_flag(name, raw, 0)?
+        }
+    } else if name == "--cookies" {
+        opts.cookies_file = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--cookies-from-browser" {
+        opts.cookies_from_browser = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--proxy" {
+        opts.proxy = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--user-agent" {
+        opts.user_agent = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--referer" {
+        opts.referer = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--add-header" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        apply_header_flag(mut opts, raw)?
+    } else if name == "--http-backend" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        opts.http_backend = parse_http_backend(raw)?
+    } else if name == "--plugin" {
+        opts.plugin_path = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--allow-private-ips" {
+        reject_value(name, eq_val)?
+        opts.allow_private_ips = true
+    } else if name == "--port" {
+        let p = parse_u64_flag(name, take_long_value(name, eq_val, argv, mut i)?, 1)?
+        if p > 65535 {
+            fail model.config_err("port must be between 1 and 65535")
+        }
+        opts.serve_port = p.to_u16()
+    } else if name == "--host" {
+        opts.serve_host = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--web-dir" {
+        opts.serve_web_dir = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--out-dir" {
+        opts.serve_out_dir = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--no-playlist" {
+        reject_value(name, eq_val)?
+        opts.no_playlist = true
+        opts.yes_playlist = false
+    } else if name == "--yes-playlist" {
+        reject_value(name, eq_val)?
+        opts.yes_playlist = true
+        opts.no_playlist = false
+    } else if name == "--playlist-items" {
+        opts.playlist_items = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--write-subs" {
+        reject_value(name, eq_val)?
+        opts.write_subs = true
+    } else if name == "--write-auto-subs" {
+        reject_value(name, eq_val)?
+        opts.write_auto_subs = true
+    } else if name == "--sub-langs" {
+        let raw = take_long_value(name, eq_val, argv, mut i)?
+        push_csv_items(mut opts.sub_langs, raw)
+    } else if name == "--sub-format" {
+        opts.sub_format = take_long_value(name, eq_val, argv, mut i)?
+    } else if name == "--embed-subs" {
+        reject_value(name, eq_val)?
+        opts.embed_subs = true
+    } else if name == "--embed-thumbnail" {
+        reject_value(name, eq_val)?
+        opts.embed_thumbnail = true
+    } else if name == "--embed-metadata" {
+        reject_value(name, eq_val)?
+        opts.embed_metadata = true
+    } else if name == "--embed-chapters" {
+        reject_value(name, eq_val)?
+        opts.embed_chapters = true
+    } else if name == "--write-thumbnail" {
+        reject_value(name, eq_val)?
+        opts.write_thumbnail = true
+    } else if name == "--write-info-json" {
+        reject_value(name, eq_val)?
+        opts.write_info_json = true
+    } else if name == "--force-overwrites" {
+        reject_value(name, eq_val)?
+        opts.force_overwrites = true
+        opts.no_overwrites = false
+    } else if name == "--no-overwrites" {
+        reject_value(name, eq_val)?
+        opts.no_overwrites = true
+        opts.force_overwrites = false
+    } else {
+        fail model.config_err("unknown option: $name")
+    }
+}
+
+priv fn take_short_value(
+    token: str,
+    j: u64,
+    label: str,
+    argv: Vec<str>,
+    mut i: u64,
+) -> str fails { model.AppError } {
+    if j + 1 < token.len() {
+        return token[(j + 1)..token.len()].clone()
+    }
+    if i + 1 >= argv.len() {
+        fail model.config_err("missing value for $label")
+    }
+    i += 1
+    argv[i].clone()
+}
+
+priv fn apply_short_flags(
+    mut opts: model.DownloadOptions,
+    token: str,
+    argv: Vec<str>,
+    mut i: u64,
+) fails { model.AppError } {
+    let j: u64 = 1
+    while j < token.len() {
+        let c = token.byte(j)
+        if c == 'h' {
+            opts.show_help = true
+        } else if c == 'q' {
+            opts.quiet = true
+        } else if c == 'v' {
+            opts.verbose = true
+        } else if c == 'x' {
+            opts.extract_audio = true
+        } else if c == 'j' {
+            opts.dump_json = true
+        } else if c == 'J' {
+            opts.dump_single_json = true
+        } else if c == 'F' {
+            opts.list_formats = true
+        } else if c == 'g' {
+            opts.get_url = true
+        } else if c == 'e' {
+            opts.get_title = true
+        } else if c == 's' {
+            opts.simulate = true
+        } else if c == 'c' {
+            opts.continue_dl = true
+        } else if c == 'f' {
+            opts.format_spec = take_short_value(token, j, "-f", argv, mut i)?
+            break
+        } else if c == 'S' {
+            let raw = take_short_value(token, j, "-S", argv, mut i)?
+            push_csv_items(mut opts.format_sort, raw)
+            break
+        } else if c == 'o' {
+            opts.output_template = take_short_value(token, j, "-o", argv, mut i)?
+            break
+        } else if c == 'P' {
+            let raw = take_short_value(token, j, "-P", argv, mut i)?
+            apply_paths_flag(mut opts, raw)
+            break
+        } else if c == 'N' {
+            let raw = take_short_value(token, j, "-N", argv, mut i)?
+            opts.concurrent_fragments = parse_u64_flag("-N", raw, 1)?
+            break
+        } else if c == 'r' {
+            let raw = take_short_value(token, j, "-r", argv, mut i)?
+            opts.limit_rate = parse_size_flag("-r", raw)?
+            break
+        } else if c == 'R' {
+            let raw = take_short_value(token, j, "-R", argv, mut i)?
+            let lower = model.ascii_lower(raw.trim())
+            if lower == "infinite" || lower == "inf" {
+                opts.retries = std.u64.MAX
+            } else {
+                opts.retries = parse_u64_flag("-R", raw, 0)?
+            }
+            break
+        } else {
+            let ch = std.text.from_utf8_slice([c]) ?? "?"
+            fail model.config_err("unknown option: -$ch")
+        }
+        j += 1
+    }
+}
+
+/// Parse a bloodstream config file into argv tokens (supports `#` comments and single/double quotes).
+pub fn parse_config_text(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines = text.lines()
+    for raw_line in lines {
+        let line: view str = raw_line.trim()
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        tokenize_config_line(line.to_owned(), mut out)
+    }
+    out
+}
+
+priv fn tokenize_config_line(line: str, mut out: Vec<str>) {
+    let i: u64 = 0
+    let n = line.len()
+    while i < n {
+        while i < n && (line.byte(i) == ' ' || line.byte(i) == '\t' || line.byte(i) == '\r') {
+            i += 1
+        }
+        if i >= n || line.byte(i) == '#' {
+            break
+        }
+        let buf = std.bytes.Bytes.new()
+        let quote: u8 = 0
+        while i < n {
+            let c = line.byte(i)
+            if quote == 0 {
+                if c == ' ' || c == '\t' || c == '\r' {
+                    break
+                }
+                if c == '"' || c == '\'' {
+                    quote = c
+                    i += 1
+                    continue
+                }
+                if c == '\\' && i + 1 < n {
+                    i += 1
+                    buf.push_byte(line.byte(i))
+                    i += 1
+                    continue
+                }
+                buf.push_byte(c)
+                i += 1
+            } else if quote == '\'' {
+                if c == '\'' {
+                    quote = 0
+                    i += 1
+                } else {
+                    buf.push_byte(c)
+                    i += 1
+                }
+            } else {
+                if c == '"' {
+                    quote = 0
+                    i += 1
+                } else if c == '\\' && i + 1 < n {
+                    let next = line.byte(i + 1)
+                    if next == '"' || next == '\\' {
+                        buf.push_byte(next)
+                        i += 2
+                    } else if next == 'n' {
+                        buf.push_byte('\n')
+                        i += 2
+                    } else if next == 't' {
+                        buf.push_byte('\t')
+                        i += 2
+                    } else {
+                        buf.push_byte(c)
+                        i += 1
+                    }
+                } else {
+                    buf.push_byte(c)
+                    i += 1
+                }
+            }
+        }
+        match (try buf.to_str()).ok() {
+            .Some(tok) => out.push(tok)
+            .None => {}
+        }
+    }
+}
+
+priv fn trim_trailing_slash(p: str) -> str {
+    let end = p.len()
+    while end > 1 && p.byte(end - 1) == '/' {
+        end -= 1
+    }
+    p[0..end].clone()
+}
+
+/// Load default config args from `$XDG_CONFIG_HOME/bloodstream/config` or `~/.config/bloodstream/config`.
+pub fn load_config_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let candidates: Vec<str> = []
+    match std.sys.Env.var("XDG_CONFIG_HOME") {
+        .Some(xdg) => {
+            let trimmed = xdg.trim()
+            if !trimmed.is_empty() {
+                let base = trim_trailing_slash(trimmed)
+                candidates.push("$base/bloodstream/config")
+            }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("HOME") {
+        .Some(home) => {
+            let trimmed = home.trim()
+            if !trimmed.is_empty() {
+                let base = trim_trailing_slash(trimmed)
+                candidates.push("$base/.config/bloodstream/config")
+            }
+        }
+        .None => {}
+    }
+    for path in candidates {
+        if std.sys.Fs.exists(path) ?? false {
+            match (try std.sys.Fs.read_text(path)).ok() {
+                .Some(text) => return parse_config_text(text)
+                .None => {}
+            }
+        }
+    }
+    []
+}
+
+/// Parse 1-based playlist item indices from specs like `"1,3-5,7"`, bounded by `total`.
+pub fn parse_playlist_items(spec: str, total: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if total == 0 {
+        return out
+    }
+    let parts = spec.split(",")
+    for raw in parts {
+        let part = raw.trim()
+        if part.is_empty() {
+            continue
+        }
+        match (try part.find("-")).ok() {
+            .Some(dash) => {
+                let left = part[0..dash].trim()
+                let right = part[(dash + 1)..part.len()].trim()
+                let start = if left.is_empty() {
+                    1u64
+                } else {
+                    match (try std.num.parse_u64(left)).ok() {
+                        .Some(n) => n
+                        .None => continue
+                    }
+                }
+                let end = if right.is_empty() {
+                    total
+                } else {
+                    match (try std.num.parse_u64(right)).ok() {
+                        .Some(n) => n
+                        .None => continue
+                    }
+                }
+                if start <= end {
+                    let lo = if start < 1 { 1u64 } else { start }
+                    let hi = if end > total { total } else { end }
+                    if lo <= hi {
+                        for idx in lo..=hi {
+                            out.push(idx)
+                        }
+                    }
+                } else {
+                    let cur = if start > total { total } else { start }
+                    let stop = if end < 1 { 1u64 } else { end }
+                    while cur >= stop {
+                        out.push(cur)
+                        if cur == 1 {
+                            break
+                        }
+                        cur -= 1
+                    }
+                }
+            }
+            .None => {
+                match (try std.num.parse_u64(part)).ok() {
+                    .Some(idx) => {
+                        if idx >= 1 && idx <= total {
+                            out.push(idx)
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Concise grouped CLI help text for bloodstream.
+pub fn help_text() -> str {
+    let v = model.VERSION
+    """
+    bloodstream $v - open-protocol parallel media engine compiled in Blood (language showcase & benchmark)
+
+    Usage:
+      bloodstream [OPTIONS] URL [URL...]
+      bloodstream serve [--host 127.0.0.1] [--port 7474] [--web-dir site] [--out-dir DIR]
+
+    Server:
+          serve                      Start local loopback HTTP API and web app server
+          --host ADDR                Bind address for serve mode (default: 127.0.0.1)
+          --port PORT                Port for serve mode (default: 7474)
+          --web-dir DIR              Static web app directory (default: site)
+          --out-dir DIR              Default download output directory (default: .)
+
+    General:
+      -h, --help                     Show this help message and exit
+          --version                  Print version and exit
+      -q, --quiet                    Suppress informational output
+      -v, --verbose                  Enable verbose logging
+          --no-progress              Disable progress bar output
+          --no-color                 Disable ANSI colors
+
+    Format Selection:
+      -f, --format SPEC              Format selector (e.g. bv*[height<=1080]+ba/b)
+      -S, --format-sort KEYS         Sort fields (res,fps,ext,size,br,vbr,abr,codec,proto,+field)
+      -F, --list-formats             List available formats in a table
+      -x, --extract-audio            Extract audio track
+          --audio-format FMT         Target audio format (best, mp3, m4a, opus, flac, wav)
+          --audio-quality QUAL       Audio quality (0 best - 10 worst, or bitrate)
+          --merge-output-format FMT  Container for merged video+audio (mp4, mkv, webm)
+          --remux-video FMT          Remux video into another container
+          --recode-video FMT         Re-encode video into another format
+
+    Output & Filesystem:
+      -o, --output TEMPLATE          Output filename template (default: %(title)s [%(id)s].%(ext)s)
+      -P, --paths [TYPE:]PATH        Base output dir or typed path (home:DIR, temp:DIR)
+          --force-overwrites         Overwrite existing files
+          --no-overwrites            Do not overwrite existing files
+
+    Simulation & Printing:
+      -s, --simulate                 Do not download or write files
+          --skip-download            Skip downloading the media file
+      -j, --dump-json                Print media metadata JSON
+      -J, --dump-single-json         Print single JSON object for media or playlist
+      -g, --get-url                  Print direct media URL(s)
+      -e, --get-title                Print media title
+          --get-id                   Print media ID
+          --get-filename             Print resolved output filename
+          --print TEMPLATE           Print custom field or template string
+
+    Network & Performance:
+      -N, --concurrent-fragments N   Concurrent HLS/DASH fragment downloads (default: 8)
+          --connections N            Parallel HTTP range connections (default: 4)
+          --http-chunk-size SIZE     Chunk size for range requests (e.g. 10M)
+      -r, --limit-rate RATE          Maximum download speed (e.g. 2M, 500K)
+      -c, --continue                 Resume partially downloaded files (default)
+          --no-continue              Do not resume partial files
+      -R, --retries N                Retry count or 'infinite' (default: 5)
+          --http-backend NAME        HTTP backend: auto, blood, curl
+          --allow-private-ips        Permit loopback and RFC 1918 targets (for local testing)
+          --plugin PATH              Local executable plugin path (JSON stdout; never remote URLs)
+
+    Auth, Headers & Proxy:
+          --cookies FILE             Read Netscape cookies from FILE
+          --cookies-from-browser B   Import cookies from browser
+          --proxy URL                HTTP/SOCKS proxy URL
+          --user-agent UA            Custom User-Agent header
+          --referer URL              Custom Referer header
+          --add-header NAME:VALUE    Add or replace an HTTP request header
+
+    Playlists:
+          --no-playlist              Download only the single item if URL refers to a playlist
+          --yes-playlist             Download the entire playlist
+          --playlist-items SPEC      1-based playlist item selection (e.g. 1,3-5,7)
+
+    Subtitles & Metadata:
+          --write-subs               Write subtitle files
+          --write-auto-subs          Write auto-generated subtitles
+          --sub-langs LANGS          Comma-separated subtitle languages
+          --sub-format FMT           Preferred subtitle format (default: vtt)
+          --embed-subs               Embed subtitles in output container
+          --embed-thumbnail          Embed thumbnail as cover art
+          --embed-metadata           Embed metadata tags
+          --embed-chapters           Embed chapters
+          --write-thumbnail          Write thumbnail image to disk
+          --write-info-json          Write metadata JSON to disk
+    """
+}

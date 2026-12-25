@@ -1,0 +1,299 @@
+namespace download
+
+/// Minimum file size (2 MiB) required before enabling parallel byte-range downloads.
+pub const MIN_PARALLEL_BYTES: u64 = 2097152
+
+/// Maximum byte size (8 MiB) per planned parallel range chunk to stay well under
+/// response buffer limits and avoid per-chunk CDN throttling.
+pub const MAX_RANGE_CHUNK_BYTES: u64 = 8388608
+
+/// Plan inclusive `(start, end)` byte ranges for parallel HTTP downloads.
+/// Returns an empty vector when `total_size == 0`, `num_connections <= 1`, or
+/// `total_size` cannot be split into at least two chunks of `min_chunk_bytes`.
+pub fn plan_ranges(total_size: u64, num_connections: u64, min_chunk_bytes: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if total_size == 0 || num_connections <= 1 {
+        return out
+    }
+    let max_by_min = if min_chunk_bytes > 0 {
+        total_size / min_chunk_bytes
+    } else {
+        total_size
+    }
+    let by_size = if max_by_min < total_size { max_by_min } else { total_size }
+    let count = if by_size < num_connections { by_size } else { num_connections }
+    if count <= 1 {
+        return out
+    }
+    let base = total_size / count
+    let rem = total_size % count
+    let cursor: u64 = 0
+    for i in 0u64..count {
+        let len = base + (if i < rem { 1u64 } else { 0u64 })
+        let start = cursor
+        let end = cursor + len - 1
+        out.push((start, end))
+        cursor += len
+    }
+    out
+}
+
+/// Plan inclusive `(start, end)` byte ranges capped at `max_chunk_bytes` per chunk.
+pub fn plan_bounded_ranges(total_size: u64, num_connections: u64, min_chunk_bytes: u64, max_chunk_bytes: u64) -> Vec<(u64, u64)> {
+    let ranges = plan_ranges(total_size, num_connections, min_chunk_bytes)
+    if ranges.is_empty() || max_chunk_bytes == 0 {
+        return ranges
+    }
+    let avg_ceil = (total_size + ranges.len() - 1) / ranges.len()
+    if avg_ceil <= max_chunk_bytes {
+        return ranges
+    }
+    let count = (total_size + max_chunk_bytes - 1) / max_chunk_bytes
+    let out: Vec<(u64, u64)> = []
+    let base = total_size / count
+    let rem = total_size % count
+    let cursor: u64 = 0
+    for i in 0u64..count {
+        let len = base + (if i < rem { 1u64 } else { 0u64 })
+        let start = cursor
+        let end = cursor + len - 1
+        out.push((start, end))
+        cursor += len
+    }
+    out
+}
+
+/// Probe remote resource metadata via `HEAD`, falling back to `Range: bytes=0-0` `GET`.
+/// Returns `(total_bytes, supports_ranges)`.
+pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions) -> (u64, bool) needs { model.HttpTransport } {
+    let head_req = model.HttpRequest {
+        url: url.clone(),
+        method: .Head,
+        headers: clone_headers(headers),
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+    let head_total: u64 = 0
+    let explicit_no_ranges = false
+    match try model.HttpTransport.head(head_req) {
+        .Ok(resp) => {
+            if resp.is_ok() {
+                if resp.header("Content-Length") is .Some(cl) {
+                    if (try std.num.parse_u64(cl.trim())).ok() is .Some(n) {
+                        head_total = n
+                    }
+                }
+                if resp.header("Accept-Ranges") is .Some(ar) {
+                    let low = model.ascii_lower(ar.trim())
+                    if low.contains("bytes") {
+                        if head_total > 0 {
+                            return (head_total, true)
+                        }
+                    } else if low == "none" {
+                        explicit_no_ranges = true
+                    }
+                }
+            }
+        }
+        .Err(_) => {}
+    }
+    if explicit_no_ranges && head_total > 0 {
+        return (head_total, false)
+    }
+
+    let range_headers = clone_headers(headers)
+    model.header_set(mut range_headers, "Range", "bytes=0-0")
+    let probe_req = model.HttpRequest {
+        url: url.clone(),
+        method: .Get,
+        headers: range_headers,
+        range_start: .Some(0),
+        range_end: .Some(0),
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+    match try model.HttpTransport.send(probe_req) {
+        .Ok(resp) => {
+            if resp.status == 206 {
+                let total = match resp.header("Content-Range") {
+                    .Some(cr) => parse_content_range_total(cr) ?? head_total
+                    .None => head_total
+                }
+                return (total, true)
+            }
+            if resp.is_ok() {
+                let total = match resp.header("Content-Length") {
+                    .Some(cl) => (try std.num.parse_u64(cl.trim())).ok() ?? head_total
+                    .None => head_total
+                }
+                return (total, false)
+            }
+        }
+        .Err(_) => {}
+    }
+    (head_total, false)
+}
+
+priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, dest_path: str, total_hint: u64, supports_ranges: bool, opts: model.DownloadOptions, start_ns: u64) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    let part_path = "${dest_path}.part"
+    if !opts.continue_dl {
+        remove_quiet(part_path)
+    }
+    let max_attempts = opts.retries + 1
+    let last_err = model.download_err("single-stream download failed")
+    let transferred: u64 = 0
+    for attempt in 0u64..max_attempts {
+        if attempt > 0 {
+            retry_sleep(attempt)?
+        }
+        let resume_offset = if opts.continue_dl {
+            file_size_if_exists(part_path) ?? 0u64
+        } else {
+            0u64
+        }
+        let req = make_request(fmt.url, headers, opts)
+        if supports_ranges && total_hint > 0 && resume_offset == 0 {
+            req.range_start = .Some(0)
+            req.range_end = .Some(total_hint - 1)
+        }
+        match try model.HttpTransport.download_to_file(req, part_path, resume_offset) {
+            .Ok(n) => {
+                transferred = resume_offset + n
+                break
+            }
+            .Err(err) => {
+                if !is_retryable_err(err) || attempt + 1 >= max_attempts {
+                    fail err
+                }
+                last_err = err
+            }
+        }
+        if attempt + 1 == max_attempts {
+            fail last_err
+        }
+    }
+    let final_bytes = match file_size_if_exists(part_path) {
+        .Some(sz) => {
+            std.sys.Fs.rename(part_path, dest_path) catch {
+                e => fail io_to_app_err(e, "rename part failed")
+            }
+            sz
+        }
+        .None => transferred
+    }
+    throttle_rate(final_bytes, start_ns, opts.limit_rate)?
+    let now_ns = std.sys.Clock.now()
+    let speed = calc_speed_bps(final_bytes, start_ns, now_ns)
+    model.ProgressSink.update(model.ProgressStats {
+        downloaded_bytes: final_bytes,
+        total_bytes: if total_hint > 0 { total_hint } else { final_bytes },
+        speed_bps: speed,
+        eta_secs: 0.0,
+        status: .Downloading,
+        label: dest_path.clone(),
+    })
+    model.ProgressSink.finish(dest_path, final_bytes)
+    final_bytes
+}
+
+priv fn download_range_chunk(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions, part_path: str, start: u64, end: u64) -> u64 needs { model.HttpTransport, std.sys.Fs, std.tasks.Tasks } fails { model.AppError } {
+    let expected = end - start + 1
+    let existing: u64 = if opts.continue_dl {
+        file_size_if_exists(part_path) ?? 0u64
+    } else {
+        remove_quiet(part_path)
+        0u64
+    }
+    if existing == expected {
+        return expected
+    }
+    let fetch_start = if opts.continue_dl && existing > 0 && existing < expected {
+        start + existing
+    } else {
+        if existing > expected {
+            remove_quiet(part_path)
+        }
+        start
+    }
+    let req_headers = clone_headers(headers)
+    model.header_set(mut req_headers, "Range", "bytes=$fetch_start-$end")
+    let req = model.HttpRequest {
+        url: url.clone(),
+        method: .Get,
+        headers: req_headers,
+        range_start: .Some(fetch_start),
+        range_end: .Some(end),
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+    let resp = send_with_retries(req, opts.retries)?
+    let need_len = end - fetch_start + 1
+    if resp.body.len() != need_len && !(resp.status == 200 && resp.body.len() == expected) {
+        fail model.download_err("range chunk size mismatch: got ${resp.body.len()}, expected $need_len")
+    }
+    if fetch_start > start && resp.status == 206 {
+        append_file_bytes(part_path, resp.body.view_of())?
+        expected
+    } else {
+        write_file_bytes(part_path, resp.body)?
+        expected
+    }
+}
+
+/// Download an HTTP/HTTPS format with `.part` resume and parallel byte-range fetching
+/// when the server supports Ranges and the file is at least 2 MiB.
+pub fn download_http(fmt: model.Format, dest_path: str, opts: model.DownloadOptions) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    let start_ns = std.sys.Clock.now()
+    let headers = merge_headers(fmt.http_headers, opts)
+    let (probed_total, supports_ranges) = probe_content_info(fmt.url, headers, opts)
+    let total = if probed_total > 0 { probed_total } else { fmt.effective_size() }
+    let conc = clamp_concurrency(opts.http_connections, 4)
+    let min_chunk = if opts.http_chunk_size > 0 { opts.http_chunk_size } else { 524288u64 }
+
+    if supports_ranges && total >= MIN_PARALLEL_BYTES && conc > 1 {
+        let ranges = plan_bounded_ranges(total, conc, min_chunk, MAX_RANGE_CHUNK_BYTES)
+        if ranges.len() > 1 {
+            let done_bytes = std.sync.Atomic.new(0u64)
+            let done_chunks = std.sync.Atomic.new(0u64)
+            let n_chunks = ranges.len()
+            let results: Vec<Result<u64, model.AppError>> = std.tasks.for_n_bounded(n_chunks, conc, { i =>
+                let (s, e) = ranges[i]
+                let chunk_path = "${dest_path}.part-$i"
+                let r = try download_range_chunk(fmt.url, headers, opts, chunk_path, s, e)
+                if r is .Ok(sz) {
+                    let cur = done_bytes.fetch_add(sz, .Relaxed) + sz
+                    let frags = done_chunks.fetch_add(1u64, .Relaxed) + 1
+                    let _ = try throttle_rate(cur, start_ns, opts.limit_rate)
+                    let now_ns = std.sys.Clock.now()
+                    let speed = calc_speed_bps(cur, start_ns, now_ns)
+                    model.ProgressSink.update(model.ProgressStats {
+                        downloaded_bytes: cur,
+                        total_bytes: total,
+                        speed_bps: speed,
+                        eta_secs: compute_eta(cur, total, speed),
+                        frag_index: frags,
+                        frag_count: n_chunks,
+                        status: .Downloading,
+                        label: dest_path.clone(),
+                    })
+                }
+                r
+            })
+            let part_paths: Vec<str> = Vec.with_capacity(n_chunks)
+            for i in 0u64..n_chunks {
+                match results[i] {
+                    .Ok(_) => part_paths.push("${dest_path}.part-$i")
+                    .Err(err) => fail err.clone()
+                }
+            }
+            let written = concat_files(part_paths, dest_path)?
+            for p in part_paths {
+                remove_quiet(p)
+            }
+            model.ProgressSink.finish(dest_path, written)
+            return written
+        }
+    }
+
+    download_single_stream(fmt, headers, dest_path, total, supports_ranges, opts, start_ns)?
+}

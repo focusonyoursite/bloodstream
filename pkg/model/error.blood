@@ -1,0 +1,101 @@
+namespace model
+
+/// Unified error type shared across all bloodstream packages.
+@derive(Copy, Eq, Show)
+pub enum ErrorKind {
+    InvalidUrl
+    UnsupportedSite
+    Network
+    HttpStatus
+    TlsFallbackNeeded
+    Parse
+    Extractor
+    Download
+    Io
+    Process
+    FormatNotFound
+    Cancelled
+    Config
+}
+
+@derive(Eq, Show)
+pub struct AppError {
+    pub kind: ErrorKind
+    pub msg: str
+    pub status: u16 = 0
+}
+
+pub fn app_err(kind: ErrorKind, msg: str) -> AppError {
+    AppError { kind, msg: msg.clone(), status: 0 }
+}
+
+pub fn http_status_err(status: u16, msg: str) -> AppError {
+    AppError { kind: .HttpStatus, msg: msg.clone(), status }
+}
+
+pub fn invalid_url_err(msg: str) -> AppError {
+    app_err(.InvalidUrl, msg)
+}
+
+pub fn unsupported_site_err(msg: str) -> AppError {
+    app_err(.UnsupportedSite, msg)
+}
+
+pub fn network_err(msg: str) -> AppError {
+    app_err(.Network, msg)
+}
+
+pub fn tls_fallback_err(msg: str) -> AppError {
+    app_err(.TlsFallbackNeeded, msg)
+}
+
+pub fn parse_err(msg: str) -> AppError {
+    app_err(.Parse, msg)
+}
+
+pub fn extractor_err(msg: str) -> AppError {
+    app_err(.Extractor, msg)
+}
+
+pub fn download_err(msg: str) -> AppError {
+    app_err(.Download, msg)
+}
+
+pub fn io_err(msg: str) -> AppError {
+    app_err(.Io, msg)
+}
+
+pub fn process_err(msg: str) -> AppError {
+    app_err(.Process, msg)
+}
+
+pub fn format_not_found_err(msg: str) -> AppError {
+    app_err(.FormatNotFound, msg)
+}
+
+pub fn cancelled_err(msg: str) -> AppError {
+    app_err(.Cancelled, msg)
+}
+
+pub fn config_err(msg: str) -> AppError {
+    app_err(.Config, msg)
+}
+
+pub fn AppError.message(e: AppError) -> str {
+    let prefix = match e.kind {
+        .InvalidUrl => "invalid url"
+        .UnsupportedSite => "unsupported site"
+        .Network => "network error"
+        .HttpStatus => "http ${e.status}"
+        .TlsFallbackNeeded => "tls fallback needed"
+        .Parse => "parse error"
+        .Extractor => "extractor error"
+        .Download => "download error"
+        .Io => "io error"
+        .Process => "process error"
+        .FormatNotFound => "format not found"
+        .Cancelled => "cancelled"
+        .Config => "config error"
+    }
+    if e.msg.is_empty() { prefix } else { "$prefix: ${e.msg}" }
+}

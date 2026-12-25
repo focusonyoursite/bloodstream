@@ -1,0 +1,28 @@
+namespace model
+
+/// Shareable HTTP transport contract implemented by `pkg/net` (`BloodTransport`,
+/// `CurlTransport`, `HybridTransport`) and mocked cleanly in unit tests.
+pub shareable service HttpTransport {
+    fn send(req: HttpRequest) -> HttpResponse fails { AppError };
+    fn head(req: HttpRequest) -> HttpResponse fails { AppError };
+    /// Stream response body directly to `dest_path`, starting at `resume_offset`
+    /// when `resume_offset > 0` (HTTP Range / `-C`). Returns total bytes written
+    /// in this transfer.
+    fn download_to_file(req: HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { AppError };
+}
+
+/// Optional progress sink for downloads and post-processing.
+pub shareable service ProgressSink default ProgressSink.Null {
+    fn update(stats: ProgressStats);
+    fn finish(label: str, total_bytes: u64);
+}
+
+pub layer ProgressSink.Null: ProgressSink {
+    fn update(stats: ProgressStats) {
+        let _ = stats
+    }
+    fn finish(label: str, total_bytes: u64) {
+        let _ = label
+        let _ = total_bytes
+    }
+}

@@ -1,0 +1,51 @@
+namespace model
+
+test "extract and normalize host" {
+    assert extract_host("https://www.Example.ORG:443/watch?v=abc") == "www.example.org"
+    assert normalize_host(extract_host("https://www.Example.ORG:443/watch?v=abc")) == "example.org"
+    assert normalize_host(extract_host("http://127.0.0.1:8080/video.mp4")) == "127.0.0.1"
+    assert extract_scheme("HTTPS://example.com/a") == "https"
+}
+
+test "header helpers are case-insensitive" {
+    let hs: Vec<Header> = [header("Content-Type", "video/mp4")]
+    assert header_get(hs, "content-type") == .Some("video/mp4")
+    header_set(mut hs, "content-type", "audio/mp4")
+    assert hs.len() == 1
+    assert header_get(hs, "CONTENT-TYPE") == .Some("audio/mp4")
+}
+
+test "sanitize filename and formatting" {
+    assert sanitize_filename("a/b:c*d?e\"f<g>h|i. ") == "a_b_c_d_e_f_g_h_i"
+    assert format_bytes(512) == "512B"
+    assert format_bytes(2048) == "2.0KiB"
+    assert format_duration(125.0) == "02:05"
+    assert format_duration(3661.0) == "01:01:01"
+}
+
+test "url_resolve handles relative and absolute URLs" {
+    assert url_resolve("https://cdn.example.com/hls/master.m3u8?tok=1", "seg1.ts") == "https://cdn.example.com/hls/seg1.ts"
+    assert url_resolve("https://cdn.example.com/hls/sub/list.m3u8", "../init.mp4") == "https://cdn.example.com/hls/init.mp4"
+    assert url_resolve("https://cdn.example.com/hls/list.m3u8", "/abs/seg.ts") == "https://cdn.example.com/abs/seg.ts"
+    assert url_resolve("https://cdn.example.com/hls/list.m3u8", "//other.cdn/x.ts") == "https://other.cdn/x.ts"
+}
+
+test "parse_size_bytes and url encode/decode" {
+    assert parse_size_bytes("50M") == .Some(52428800)
+    assert parse_size_bytes("10MB") == .Some(10000000)
+    assert parse_size_bytes("256K") == .Some(262144)
+    assert url_decode(url_encode("hello world & more=1"), false) == "hello world & more=1"
+}
+
+test "ext_from_url and protocol detection" {
+    assert ext_from_url("https://example.com/a/b/stream.M3U8?token=abc") == "m3u8"
+    assert protocol_from_url("https://example.com/playlist.m3u8") == .Hls
+    assert protocol_from_url("https://example.com/manifest.mpd") == .Dash
+    assert mime_to_ext("video/mp4; codecs=\"avc1\"") == "mp4"
+    assert is_direct_media_ext("mp4")
+}
+
+test "app_error message formatting" {
+    let e = http_status_err(403, "forbidden")
+    assert e.message() == "http 403: forbidden"
+}

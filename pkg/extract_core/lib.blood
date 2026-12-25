@@ -1,0 +1,7 @@
+/// Core extraction package for bloodstream: open-protocol URL routing (HTTP Byte-Range,
+/// HLS M3U8, DASH MPD, HTML5/OpenGraph/JSON-LD), lightweight HTML/JSON scanners, and
+/// a neutral local-only executable plugin hook (`--plugin PATH`).
+namespace extract_core
+
+/// Package identifier.
+pub fn package_name() -> str { "extract_core" }

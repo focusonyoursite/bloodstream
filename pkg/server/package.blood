@@ -1,0 +1,13 @@
+Package {
+    name: "server"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../model" } }
+        Dep { name: "net", source: .Path { path: "../net" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "download", source: .Path { path: "../download" }, caps: [.Clock, .Fs, .Scheduler, .Stdio] }
+        Dep { name: "extract_core", source: .Path { path: "../extract_core" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "postproc", source: .Path { path: "../postproc" }, caps: [.Env, .Fs, .Process, .Stdio] }
+        Dep { name: "cli", source: .Path { path: "../cli" }, caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

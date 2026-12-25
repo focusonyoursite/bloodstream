@@ -1,0 +1,238 @@
+namespace postproc
+
+priv fn pick_best_thumbnail(thumbs: Vec<model.Thumbnail>) -> Option<model.Thumbnail> {
+    if thumbs.is_empty() { return .None }
+    let best_idx = 0u64
+    let best_pref = thumbs[0].preference
+    let best_area = thumbs[0].width * thumbs[0].height
+    for i in 1..thumbs.len() {
+        let t = thumbs[i]
+        let area = t.width * t.height
+        if t.preference > best_pref || (t.preference == best_pref && area >= best_area) {
+            best_idx = i
+            best_pref = t.preference
+            best_area = area
+        }
+    }
+    .Some(thumbs[best_idx].clone())
+}
+
+priv fn move_temp_to_final(tmp_path: str, final_path: str) needs { std.sys.Fs } fails { model.AppError } {
+    if tmp_path == final_path { return }
+    std.sys.Fs.rename(tmp_path, final_path) catch {
+        std.sys.IoError { path, .. } => fail model.io_err("failed to move $tmp_path to $final_path ($path)")
+    }
+}
+
+priv fn supports_embed_subs(ext: str) -> bool {
+    is_mp4_family(ext) || ext == "mkv" || ext == "webm"
+}
+
+priv fn supports_embed_thumbnail(ext: str) -> bool {
+    ext == "mp4" || ext == "m4a" || ext == "m4v" || ext == "mp3" || ext == "mkv" || ext == "flac"
+}
+
+priv fn default_extracted_audio_ext(cur_ext: str, selected: model.SelectedDownload) -> str {
+    let e = normalize_ext(cur_ext)
+    if e == "mp3" || e == "m4a" || e == "opus" || e == "flac" || e == "wav" || e == "aac" || e == "ogg" {
+        return e
+    }
+    let ac = match selected.audio {
+        .Some(af) => model.ascii_lower(af.acodec)
+        .None => model.ascii_lower(selected.primary.acodec)
+    }
+    if ac.starts_with("opus") { return "opus" }
+    if ac.starts_with("vorbis") { return "ogg" }
+    if ac.starts_with("flac") { return "flac" }
+    if ac.starts_with("mp3") || ac.starts_with("mp4a.69") { return "mp3" }
+    if e == "webm" { return "opus" }
+    "m4a"
+}
+
+/// Run the full post-processing pipeline on downloaded stream(s) and return the final output path.
+pub fn run_postprocessors(
+    info: model.MediaInfo,
+    selected: model.SelectedDownload,
+    video_path: str,
+    audio_path: Option<str>,
+    opts: model.DownloadOptions,
+) -> str needs { model.HttpTransport, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { model.AppError } {
+    let cur_path = video_path.clone()
+    let cur_ext = path_ext(cur_path)
+    if cur_ext.is_empty() {
+        cur_ext = normalize_ext(selected.ext)
+    }
+
+    // 1. Merge separate video and audio streams.
+    match audio_path {
+        .Some(ap) => {
+            if !ap.is_empty() {
+                let target_ext = match selected.audio {
+                    .Some(af) => choose_merge_container(selected.primary, af, opts.merge_output_format)
+                    .None => {
+                        let req = normalize_ext(opts.merge_output_format)
+                        if !req.is_empty() { req } else { cur_ext.clone() }
+                    }
+                }
+                let stem = path_stem(cur_path)
+                let final_path = if target_ext.is_empty() { stem.clone() } else { "$stem.$target_ext" }
+                let tmp_path = "$stem.postproc_merge.$target_ext"
+                merge_streams(cur_path, ap, tmp_path, target_ext)?
+                move_temp_to_final(tmp_path, final_path)?
+                if cur_path != final_path {
+                    remove_quiet(cur_path)
+                }
+                if ap != final_path {
+                    remove_quiet(ap)
+                }
+                cur_path = final_path
+                cur_ext = target_ext
+            }
+        }
+        .None => {}
+    }
+
+    // 2. Audio extraction.
+    if opts.extract_audio {
+        let req_fmt = normalize_ext(opts.audio_format)
+        let target_ext = if req_fmt.is_empty() || req_fmt == "best" {
+            default_extracted_audio_ext(cur_ext, selected)
+        } else if req_fmt == "vorbis" {
+            "ogg"
+        } else {
+            req_fmt.clone()
+        }
+        let stem = path_stem(cur_path)
+        let final_path = "$stem.$target_ext"
+        let tmp_path = "$stem.postproc_audio.$target_ext"
+        let fmt_arg = if req_fmt.is_empty() { "best" } else { req_fmt }
+        extract_audio(cur_path, tmp_path, fmt_arg, opts.audio_quality)?
+        move_temp_to_final(tmp_path, final_path)?
+        if cur_path != final_path {
+            remove_quiet(cur_path)
+        }
+        cur_path = final_path
+        cur_ext = target_ext
+    } else if !opts.remux_video.trim().is_empty() {
+        // 3. Remux container without re-encoding.
+        let target_ext = normalize_ext(opts.remux_video)
+        if !target_ext.is_empty() && target_ext != cur_ext {
+            let stem = path_stem(cur_path)
+            let final_path = "$stem.$target_ext"
+            let tmp_path = "$stem.postproc_remux.$target_ext"
+            remux_video(cur_path, tmp_path, target_ext)?
+            move_temp_to_final(tmp_path, final_path)?
+            if cur_path != final_path {
+                remove_quiet(cur_path)
+            }
+            cur_path = final_path
+            cur_ext = target_ext
+        }
+    } else if !opts.recode_video.trim().is_empty() {
+        // 4. Recode video into target container.
+        let target_ext = normalize_ext(opts.recode_video)
+        if !target_ext.is_empty() && target_ext != cur_ext {
+            let stem = path_stem(cur_path)
+            let final_path = "$stem.$target_ext"
+            let tmp_path = "$stem.postproc_recode.$target_ext"
+            recode_video(cur_path, tmp_path, target_ext)?
+            move_temp_to_final(tmp_path, final_path)?
+            if cur_path != final_path {
+                remove_quiet(cur_path)
+            }
+            cur_path = final_path
+            cur_ext = target_ext
+        }
+    }
+
+    let chapters: Vec<model.Chapter> = info.chapters.clone()
+
+    // 5. Subtitles download and optional embedding.
+    let sub_paths: Vec<str> = []
+    let sub_langs: Vec<str> = []
+    if opts.write_subs || opts.write_auto_subs || opts.embed_subs {
+        let sub_opts = model.DownloadOptions.default()
+        sub_opts.write_subs = opts.write_subs || (opts.embed_subs && !opts.write_auto_subs)
+        sub_opts.write_auto_subs = opts.write_auto_subs
+        sub_opts.sub_langs = opts.sub_langs.clone()
+        sub_opts.sub_format = opts.sub_format.clone()
+        sub_opts.user_agent = opts.user_agent.clone()
+        sub_opts.referer = opts.referer.clone()
+        sub_opts.extra_headers = opts.extra_headers.clone()
+        sub_opts.http_backend = opts.http_backend
+        sub_opts.proxy = opts.proxy.clone()
+        let selected_subs = select_subtitles(info.subtitles, sub_opts)
+        if !selected_subs.is_empty() {
+            sub_paths = download_subtitles(info, cur_path, sub_opts)?
+            for st in selected_subs {
+                sub_langs.push(st.lang.clone())
+            }
+        }
+    }
+    if opts.embed_subs && !opts.extract_audio && !sub_paths.is_empty() && supports_embed_subs(cur_ext) {
+        let stem = path_stem(cur_path)
+        let tmp_path = "$stem.postproc_subs.$cur_ext"
+        embed_subtitles(cur_path, sub_paths, sub_langs, tmp_path, cur_ext)?
+        move_temp_to_final(tmp_path, cur_path)?
+        if !opts.write_subs && !opts.write_auto_subs {
+            for sp in sub_paths {
+                remove_quiet(sp)
+            }
+        }
+    }
+
+    // 7. Embed metadata and chapters.
+    if opts.embed_metadata || opts.embed_chapters {
+        let embed_ch: Vec<model.Chapter> = if opts.embed_chapters { chapters } else { [] }
+        let stem = path_stem(cur_path)
+        let tmp_path = "$stem.postproc_meta.$cur_ext"
+        embed_metadata_and_chapters(cur_path, info, embed_ch, tmp_path)?
+        move_temp_to_final(tmp_path, cur_path)?
+    }
+
+    // 8. Thumbnail download and optional embedding.
+    if opts.write_thumbnail || opts.embed_thumbnail {
+        match pick_best_thumbnail(info.thumbnails) {
+            .Some(thumb) => {
+                let req = build_sub_request(thumb.url, info, opts)
+                let resp = model.HttpTransport.send(req)?
+                if resp.is_ok() {
+                    let t_ext = model.ext_from_url(thumb.url)
+                    let thumb_ext = if t_ext == "png" || t_ext == "webp" || t_ext == "jpg" || t_ext == "jpeg" {
+                        t_ext
+                    } else {
+                        "jpg"
+                    }
+                    let stem = path_stem(cur_path)
+                    let thumb_path = "$stem.$thumb_ext"
+                    std.sys.Fs.write(thumb_path, resp.body) catch {
+                        std.sys.IoError { path, .. } => fail model.io_err("failed to write thumbnail $path")
+                    }
+                    if opts.embed_thumbnail && supports_embed_thumbnail(cur_ext) {
+                        let tmp_path = "$stem.postproc_thumb.$cur_ext"
+                        embed_thumbnail(cur_path, thumb_path, tmp_path, cur_ext)?
+                        move_temp_to_final(tmp_path, cur_path)?
+                        if !opts.write_thumbnail {
+                            remove_quiet(thumb_path)
+                        }
+                    }
+                } else {
+                    std.sys.Stdio.eprintln("warning: failed to download thumbnail (http ${resp.status})")
+                }
+            }
+            .None => {}
+        }
+    }
+
+    // 9. Write info.json.
+    if opts.write_info_json {
+        let stem = path_stem(cur_path)
+        let info_path = "$stem.info.json"
+        let json_text = std.json.encode(info)
+        std.sys.write_text(info_path, json_text) catch {
+            std.sys.IoError { path, .. } => fail model.io_err("failed to write info JSON $path")
+        }
+    }
+
+    cur_path
+}

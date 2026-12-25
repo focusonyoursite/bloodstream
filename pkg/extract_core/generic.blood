@@ -1,0 +1,473 @@
+namespace extract_core
+
+priv fn derive_id_from_url(url: str) -> str {
+    let start = match (try url.find("://")).ok() {
+        .Some(i) => i + 3
+        .None => 0
+    }
+    let rest: view str = url[start..url.len()]
+    let end = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c == '?' || c == '#' {
+            end = i
+            break
+        }
+    }
+    let clean: view str = rest[0..end]
+    let trim_end = clean.len()
+    while trim_end > 0 && clean.byte(trim_end - 1) == '/' {
+        trim_end -= 1
+    }
+    let trimmed: view str = clean[0..trim_end]
+    let last_slash = 0u64
+    let has_slash = false
+    for i in 0..trimmed.len() {
+        if trimmed.byte(i) == '/' {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    let leaf = if has_slash && last_slash + 1 < trimmed.len() {
+        trimmed[(last_slash + 1)..trimmed.len()].clone()
+    } else {
+        model.extract_host(url)
+    }
+    // Strip extension from leaf for cleaner ID
+    let dot = 0u64
+    let has_dot = false
+    for i in 0..leaf.len() {
+        if leaf.byte(i) == '.' {
+            dot = i
+            has_dot = true
+        }
+    }
+    let stem = if has_dot && dot > 0 { leaf[0..dot].clone() } else { leaf }
+    let sanitized = model.sanitize_filename(stem)
+    if sanitized.is_empty() { "media" } else { sanitized }
+}
+
+priv fn is_audio_only_mime(mime: str) -> bool {
+    let m = model.ascii_lower(mime)
+    m.starts_with("audio/")
+}
+
+priv fn is_direct_media_mime(mime: str) -> bool {
+    let base = match (try mime.find(";")).ok() {
+        .Some(i) => mime[0..i].clone()
+        .None => mime.clone()
+    }
+    let m = model.ascii_lower(base.trim())
+    m.starts_with("video/") || m.starts_with("audio/")
+        || m == "application/vnd.apple.mpegurl"
+        || m == "application/x-mpegurl"
+        || m == "application/dash+xml"
+}
+
+priv fn is_audio_ext(ext: str) -> bool {
+    let e = model.ascii_lower(ext)
+    e == "mp3" || e == "m4a" || e == "aac" || e == "opus" || e == "ogg" || e == "flac" || e == "wav"
+}
+
+priv fn push_unique_format(mut info: model.MediaInfo, mut seen: Set<str>, move fmt: model.Format) {
+    if fmt.url.is_empty() { return }
+    if !seen.insert(fmt.url.clone()) { return }
+    info.formats.push(move fmt)
+}
+
+priv fn build_direct_format(url: str, mime_hint: str, filesize: u64, width: u64, height: u64, note: str) -> model.Format {
+    let ext = model.mime_to_ext(mime_hint)
+    if ext.is_empty() { ext = model.ext_from_url(url) }
+    if ext.is_empty() { ext = if is_audio_only_mime(mime_hint) { "mp3" } else { "mp4" } }
+    let proto = model.protocol_from_url(url)
+    if ext == "m3u8" { proto = .Hls }
+    if ext == "mpd" { proto = .Dash }
+    let audio_only = is_audio_only_mime(mime_hint) || is_audio_ext(ext)
+    model.Format {
+        format_id: if proto is .Hls { "hls" } else if proto is .Dash { "dash" } else { ext.clone() },
+        url: url.clone(),
+        manifest_url: if (proto is .Hls) || (proto is .Dash) { url.clone() } else { "" },
+        ext,
+        protocol: proto,
+        vcodec: if audio_only { "none" } else { "unknown" },
+        acodec: "unknown",
+        width,
+        height,
+        filesize,
+        format_note: note.clone(),
+        has_video: !audio_only,
+        has_audio: true,
+    }
+}
+
+priv fn normalize_date(raw: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(8)
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c >= '0' && c <= '9' {
+            b.push_byte(c)
+            if b.len() == 8 { break }
+        } else if c == 'T' || c == ' ' {
+            break
+        }
+    }
+    if b.len() == 8 { b.to_str() ?? "" } else { "" }
+}
+
+priv fn parse_iso8601_duration(raw: str) -> f64 {
+    let s = raw.trim()
+    if s.len() < 3 || (s.byte(0) != 'P' && s.byte(0) != 'p') { return 0.0 }
+    let total = 0.0
+    let num_start: u64 = 0
+    let in_num = false
+    let in_time = false
+    for i in 1..s.len() {
+        let c = s.byte(i)
+        if c == 'T' || c == 't' {
+            in_time = true
+            in_num = false
+            continue
+        }
+        if (c >= '0' && c <= '9') || c == '.' {
+            if !in_num {
+                num_start = i
+                in_num = true
+            }
+            continue
+        }
+        if in_num {
+            let val = (try std.num.parse_f64(s[num_start..i])).ok() ?? 0.0
+            if in_time {
+                if c == 'H' || c == 'h' { total = total + val * 3600.0 }
+                else if c == 'M' || c == 'm' { total = total + val * 60.0 }
+                else if c == 'S' || c == 's' { total = total + val }
+            } else if c == 'D' || c == 'd' {
+                total = total + val * 86400.0
+            }
+            in_num = false
+        }
+    }
+    total
+}
+
+priv fn parse_ld_object(obj: std.json.Cursor, page_url: str, mut info: model.MediaInfo, mut seen: Set<str>) {
+    let typ = ""
+    match (obj.opt_field("@type") catch { std.json.Bad { .. } => .None }) {
+        .Some(tc) => {
+            let k = (try tc.kind()).ok()
+            if k is .Some(.Str) {
+                typ = (try tc.as_str()).ok() ?? ""
+            } else if k is .Some(.Array) {
+                let arr = tc
+                while true {
+                    let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+                    let elem = next ?? break
+                    let es = (try elem.as_str()).ok() ?? ""
+                    let el = model.ascii_lower(es)
+                    if el == "videoobject" || el == "audioobject" {
+                        typ = es
+                        break
+                    }
+                }
+            }
+        }
+        .None => {}
+    }
+    let tl = model.ascii_lower(typ)
+    if tl == "videoobject" || tl == "audioobject" {
+        let name = (try obj.opt_str("name")).ok() ?? .None
+        if info.title.is_empty() {
+            if name is .Some(n) { info.title = decode_html_entities(n) }
+        }
+        let desc = (try obj.opt_str("description")).ok() ?? .None
+        if info.description.is_empty() {
+            if desc is .Some(d) { info.description = decode_html_entities(d) }
+        }
+        if info.duration == 0.0 {
+            let dur_s = (try obj.opt_str("duration")).ok() ?? .None
+            if dur_s is .Some(ds) { info.duration = parse_iso8601_duration(ds) }
+        }
+        let upload_date = (try obj.opt_str("uploadDate")).ok() ?? .None
+        if info.upload_date.is_empty() {
+            if upload_date is .Some(ud) { info.upload_date = normalize_date(ud) }
+        }
+        match (obj.opt_field("thumbnailUrl") catch { std.json.Bad { .. } => .None }) {
+            .Some(tu) => {
+                let tk = (try tu.kind()).ok()
+                if tk is .Some(.Str) {
+                    let tstr = (try tu.as_str()).ok() ?? ""
+                    if !tstr.is_empty() {
+                        info.thumbnails.push(model.Thumbnail { url: model.url_resolve(page_url, tstr) })
+                    }
+                } else if tk is .Some(.Array) {
+                    let arr = tu
+                    while true {
+                        let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+                        let elem = next ?? break
+                        let tstr = (try elem.as_str()).ok() ?? ""
+                        if !tstr.is_empty() {
+                            info.thumbnails.push(model.Thumbnail { url: model.url_resolve(page_url, tstr) })
+                        }
+                    }
+                }
+            }
+            .None => {}
+        }
+        let content_url = (try obj.opt_str("contentUrl")).ok() ?? .None
+        if content_url is .Some(cu) {
+            if !cu.trim().is_empty() {
+                let resolved = model.url_resolve(page_url, cu)
+                let note = if tl == "audioobject" { "JSON-LD AudioObject" } else { "JSON-LD VideoObject" }
+                let mime_hint = if tl == "audioobject" { "audio/mpeg" } else { "" }
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, mime_hint, 0, 0, 0, note))
+            }
+        }
+        let embed_url = (try obj.opt_str("embedUrl")).ok() ?? .None
+        if embed_url is .Some(eu) {
+            if !eu.trim().is_empty() && info.formats.is_empty() {
+                let resolved = model.url_resolve(page_url, eu)
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, "", 0, 0, 0, "JSON-LD embedUrl"))
+            }
+        }
+        return
+    }
+
+    // Recurse into `@graph` arrays if present
+    match (obj.opt_field("@graph") catch { std.json.Bad { .. } => .None }) {
+        .Some(g) => {
+            let arr = g
+            while true {
+                let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+                let elem = next ?? break
+                parse_ld_object(elem, page_url, mut info, mut seen)
+            }
+        }
+        .None => {}
+    }
+}
+
+priv fn is_known_embed_url(url: str) -> bool {
+    let scheme = model.extract_scheme(url)
+    scheme == "http" || scheme == "https"
+}
+
+priv fn unescape_script_url(raw: str) -> str {
+    let s = raw.replace("\\/", "/")
+    s.replace("\\u0026", "&")
+}
+
+/// Parse an HTML page for direct media URLs, OpenGraph, player meta tags, JSON-LD VideoObject,
+/// inline `<script>` media URLs, subtitles, and HTTP(S) iframe embeds.
+pub fn parse_generic_html(url: str, html: str) -> model.MediaInfo fails { model.AppError } {
+    let info = model.MediaInfo.empty(derive_id_from_url(url), "", url)
+    info.extractor = "generic"
+    info.extractor_key = "Generic"
+    let seen: Set<str> = Set.new()
+
+    let metas = extract_meta_tags(html)
+    info.title = get_meta(metas, "og:title")
+        ?? (get_meta(metas, "twitter:title")
+            ?? (extract_title(html) ?? info.id.clone()))
+    info.description = get_meta(metas, "og:description")
+        ?? (get_meta(metas, "description")
+            ?? (get_meta(metas, "twitter:description") ?? ""))
+
+    let og_img = get_meta(metas, "og:image:secure_url")
+        ?? (get_meta(metas, "og:image")
+            ?? (get_meta(metas, "twitter:image") ?? ""))
+    if !og_img.is_empty() {
+        info.thumbnails.push(model.Thumbnail { url: model.url_resolve(url, og_img) })
+    }
+
+    // 1. JSON-LD VideoObject / AudioObject
+    let ld_blocks = extract_json_ld_blocks(html)
+    for block in ld_blocks {
+        let cur = std.json.Cursor.new(block)
+        let k = (try cur.kind()).ok()
+        if k is .Some(.Object) {
+            parse_ld_object(cur, url, mut info, mut seen)
+        } else if k is .Some(.Array) {
+            let arr = cur
+            while true {
+                let next = arr.next_elem() catch { std.json.Bad { .. } => break }
+                let elem = next ?? break
+                parse_ld_object(elem, url, mut info, mut seen)
+            }
+        }
+    }
+
+    // 2. OpenGraph video / audio meta tags
+    let og_vtype = get_meta(metas, "og:video:type") ?? ""
+    let og_w = (try std.num.parse_u64(get_meta(metas, "og:video:width") ?? "")).ok() ?? 0
+    let og_h = (try std.num.parse_u64(get_meta(metas, "og:video:height") ?? "")).ok() ?? 0
+    let og_vkeys: Vec<str> = ["og:video:secure_url", "og:video:url", "og:video"]
+    for k in og_vkeys {
+        match get_meta(metas, k) {
+            .Some(raw) => {
+                let resolved = model.url_resolve(url, raw)
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, og_vtype, 0, og_w, og_h, "OpenGraph video"))
+            }
+            .None => {}
+        }
+    }
+    let og_atype = get_meta(metas, "og:audio:type") ?? "audio/mpeg"
+    let og_akeys: Vec<str> = ["og:audio:secure_url", "og:audio:url", "og:audio"]
+    for k in og_akeys {
+        match get_meta(metas, k) {
+            .Some(raw) => {
+                let resolved = model.url_resolve(url, raw)
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, og_atype, 0, 0, 0, "OpenGraph audio"))
+            }
+            .None => {}
+        }
+    }
+
+    // 3. Twitter player stream meta
+    match get_meta(metas, "twitter:player:stream") {
+        .Some(stream) => {
+            let stype = get_meta(metas, "twitter:player:stream:content_type") ?? ""
+            let resolved = model.url_resolve(url, stream)
+            push_unique_format(mut info, mut seen, build_direct_format(resolved, stype, 0, 0, 0, "Twitter player"))
+        }
+        .None => {}
+    }
+
+    // 4. HTML5 <video>, <audio>, <source>, <track>
+    let media_tags = extract_media_tags(html)
+    for tag in media_tags {
+        if !tag.poster.is_empty() && info.thumbnails.is_empty() {
+            info.thumbnails.push(model.Thumbnail { url: model.url_resolve(url, tag.poster) })
+        }
+        if tag.src.is_empty() { continue }
+        let resolved = model.url_resolve(url, tag.src)
+        if tag.tag == "track" {
+            let tk = model.ascii_lower(tag.kind)
+            if tk.is_empty() || tk == "subtitles" || tk == "captions" {
+                let lang = if tag.srclang.is_empty() { "und" } else { tag.srclang.clone() }
+                let sext = model.ext_from_url(resolved)
+                if sext.is_empty() { sext = "vtt" }
+                info.subtitles.push(model.SubtitleTrack {
+                    lang,
+                    url: resolved,
+                    ext: sext,
+                    name: tag.label.clone(),
+                    is_auto: false,
+                })
+            }
+        } else {
+            let mime = if tag.tag == "audio" && tag.mime_type.is_empty() { "audio/mpeg" } else { tag.mime_type.clone() }
+            push_unique_format(mut info, mut seen, build_direct_format(resolved, mime, 0, 0, 0, "HTML5 <${tag.tag}>"))
+        }
+    }
+
+    // 5. Inline <script> embedded media URLs (.m3u8, .mpd, .mp4, .webm, .mp3, .m4a)
+    let scripts = extract_inline_scripts(html)
+    if scripts.len() > 0 {
+        let re_opt = (try regex.Matcher.compile("https?(?:://|:\\\\/\\\\/)[^\"'\\s<>\\\\)]+\\.(?:m3u8|mpd|mp4|webm|mp3|m4a)(?:\\?[^\"'\\s<>)]*)?", regex.CompileOptions {})).ok()
+        match re_opt {
+            .Some(re) => {
+                for script in scripts {
+                    let unesc = unescape_script_url(script)
+                    let spans = regex.find_all(re, unesc)
+                    for i in 0..spans.len() {
+                        let sp = std.buf.get(spans, i)
+                        let found = unesc[sp.lo..sp.hi].clone()
+                        push_unique_format(mut info, mut seen, build_direct_format(found, "", 0, 0, 0, "inline script"))
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+
+    // 6. Known iframe embeds (when no direct media URLs were discovered)
+    if info.formats.is_empty() {
+        let iframes = extract_iframe_srcs(html)
+        for src in iframes {
+            let resolved = model.url_resolve(url, src)
+            if is_known_embed_url(resolved) {
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, "", 0, 0, 0, "iframe embed"))
+            }
+        }
+    }
+
+    if info.formats.is_empty() {
+        fail model.extractor_err("no video or media found on page: $url")
+    }
+    info.url = info.formats[0].url.clone()
+    info.ext = info.formats[0].ext.clone()
+    info
+}
+
+priv fn build_direct_media_info(url: str, mime_hint: str, filesize: u64) -> model.MediaInfo {
+    let id = derive_id_from_url(url)
+    let fmt = build_direct_format(url, mime_hint, filesize, 0, 0, "direct")
+    let info = model.MediaInfo.empty(id, id, url)
+    info.extractor = "generic"
+    info.extractor_key = "Generic"
+    info.ext = fmt.ext.clone()
+    info.url = url.clone()
+    info.formats.push(fmt)
+    info
+}
+
+priv fn apply_generic_opts(move req: model.HttpRequest, opts: model.DownloadOptions) -> model.HttpRequest {
+    let out = req
+    if !opts.user_agent.is_empty() {
+        out = out.with_header("User-Agent", opts.user_agent)
+    }
+    if !opts.referer.is_empty() {
+        out = out.with_header("Referer", opts.referer)
+    }
+    for h in opts.extra_headers {
+        out = out.with_header(h.name, h.value)
+    }
+    out.backend = opts.http_backend
+    out.proxy = opts.proxy.clone()
+    out
+}
+
+/// Extract direct media URLs or HTML-embedded media from any HTTP/HTTPS URL.
+pub fn extract_generic(url: str, opts: model.DownloadOptions) -> model.MediaInfo needs { model.HttpTransport } fails { model.AppError } {
+    let trimmed = url.trim()
+    let scheme = model.extract_scheme(trimmed)
+    if scheme != "http" && scheme != "https" {
+        fail model.invalid_url_err("unsupported URL scheme: $trimmed")
+    }
+
+    // Fast path: known direct media extension needs no probe request
+    let ext = model.ext_from_url(trimmed)
+    if !ext.is_empty() && model.is_direct_media_ext(ext) {
+        return build_direct_media_info(trimmed, "", 0)
+    }
+
+    // Probe HEAD Content-Type to avoid downloading huge binary media as HTML
+    let head_req = apply_generic_opts(model.HttpRequest.head(trimmed), opts)
+    match (try model.HttpTransport.head(head_req)).ok() {
+        .Some(hresp) => {
+            if hresp.is_ok() {
+                let ctype = hresp.header("content-type") ?? ""
+                if is_direct_media_mime(ctype) {
+                    let clen = (try std.num.parse_u64(hresp.header("content-length") ?? "")).ok() ?? 0
+                    let final_url = if hresp.final_url.is_empty() { trimmed } else { hresp.final_url }
+                    return build_direct_media_info(final_url, ctype, clen)
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let get_req = apply_generic_opts(model.HttpRequest.get(trimmed), opts)
+    let resp = model.HttpTransport.send(get_req)?
+    if !resp.is_ok() {
+        fail model.http_status_err(resp.status, "failed to fetch $trimmed")
+    }
+    let final_url = if resp.final_url.is_empty() { trimmed } else { resp.final_url }
+    let ctype = resp.header("content-type") ?? ""
+    if is_direct_media_mime(ctype) {
+        let clen = (try std.num.parse_u64(resp.header("content-length") ?? "")).ok() ?? 0
+        return build_direct_media_info(final_url, ctype, clen)
+    }
+    let html = resp.text()?
+    parse_generic_html(final_url, html)?
+}

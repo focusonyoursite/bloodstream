@@ -1,0 +1,381 @@
+namespace net
+
+/// Parse the final HTTP status code and headers block from a `curl -D <file>` header dump.
+/// Skips earlier redirect / proxy `CONNECT` blocks so returned headers match the final response.
+pub fn parse_curl_headers_dump(raw: str) -> (u16, Vec<model.Header>) {
+    let lines = raw.lines()
+    let status: u16 = 0
+    let headers: Vec<model.Header> = []
+    let cur_status: u16 = 0
+    let cur_headers: Vec<model.Header> = []
+    let in_block = false
+    for raw_line in lines {
+        let line = raw_line.trim()
+        if line.is_empty() {
+            if in_block {
+                status = cur_status
+                headers = cur_headers
+                cur_headers = []
+                cur_status = 0
+                in_block = false
+            }
+            continue
+        }
+        if line.starts_with("HTTP/") {
+            if in_block {
+                status = cur_status
+                headers = cur_headers
+                cur_headers = []
+            }
+            in_block = true
+            cur_status = parse_http_status_line(line)
+            continue
+        }
+        if in_block {
+            match (try line.find(":")).ok() {
+                .Some(colon) => {
+                    let name = line[0..colon].trim()
+                    let value = line[(colon + 1)..line.len()].trim()
+                    if !name.is_empty() {
+                        cur_headers.push(model.Header { name, value })
+                    }
+                },
+                .None => {},
+            }
+        }
+    }
+    if in_block {
+        status = cur_status
+        headers = cur_headers
+    }
+    (status, headers)
+}
+
+priv fn parse_http_status_line(line: str) -> u16 {
+    let sp = (try line.find(" ")).ok() ?? return 0
+    let rest = line[(sp + 1)..line.len()].trim()
+    let end = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c < '0' || c > '9' {
+            end = i
+            break
+        }
+    }
+    if end == 0 { return 0 }
+    let code = std.num.parse_u64(rest[0..end]) ?? return 0
+    if code > 999 { 0 } else { code.to_u16() }
+}
+
+priv fn parse_ipv4_octets(host: str) -> Option<(u64, u64, u64, u64)> {
+    let parts = host.split(".")
+    if parts.len() != 4 { return .None }
+    let vals: Vec<u64> = []
+    for p in parts {
+        if p.is_empty() || p.len() > 3 { return .None }
+        for i in 0..p.len() {
+            let b = p.byte(i)
+            if b < '0' || b > '9' { return .None }
+        }
+        let n = (try std.num.parse_u64(p)).ok() ?? return .None
+        if n > 255 { return .None }
+        vals.push(n)
+    }
+    .Some((vals[0], vals[1], vals[2], vals[3]))
+}
+
+/// Return true if `host` refers to localhost, loopback, link-local, or RFC 1918 / ULA private space.
+pub fn is_private_or_loopback_host(raw_host: str) -> bool {
+    let h = model.ascii_lower(raw_host.trim())
+    if h.is_empty() { return true }
+    if h.starts_with("[") && h.ends_with("]") && h.len() > 2 {
+        h = h[1..(h.len() - 1)].clone()
+    }
+    if h == "localhost" || h.ends_with(".localhost") || h == "::1" || h == "::" || h == "0.0.0.0" {
+        return true
+    }
+    if h.starts_with("fe80:") || h.starts_with("fc") || h.starts_with("fd") || h.starts_with("::ffff:127.") {
+        return true
+    }
+    if parse_ipv4_octets(h) is .Some((a, b, _, _)) {
+        if a == 0 || a == 10 || a == 127 { return true }
+        if a == 169 && b == 254 { return true }
+        if a == 192 && b == 168 { return true }
+        if a == 172 && b >= 16 && b <= 31 { return true }
+        if a == 100 && b >= 64 && b <= 127 { return true }
+    }
+    false
+}
+
+priv fn check_curl_host_policy(config: NetConfig, req: model.HttpRequest, url: str) fails { model.AppError } {
+    if config.allow_private_ips && req.allow_private_ips { return }
+    let host = model.extract_host(url)
+    if is_private_or_loopback_host(host) {
+        fail model.network_err("private or loopback host blocked: $host (pass --allow-private-ips to permit)")
+    }
+}
+
+priv fn ms_to_curl_secs(ms: u64) -> u64 {
+    let secs = (ms + 999) / 1000
+    if secs == 0 { 1 } else { secs }
+}
+
+/// Build the argv list for `/usr/bin/curl` (pure helper for deterministic testing).
+pub fn build_curl_args(
+    config: NetConfig,
+    req: model.HttpRequest,
+    header_dump_path: str,
+    output_path: str,
+    body_file_path: str,
+    resume_offset: u64,
+    now_unix: i64,
+) -> Vec<str> {
+    let args: Vec<str> = [
+        "-sS",
+        "-L",
+        "--tlsv1.2",
+        "--max-redirs",
+        "${req.max_redirects}",
+    ]
+    if req.timeout_ms > 0 {
+        let secs = ms_to_curl_secs(req.timeout_ms)
+        let conn = std.num.min<u64>(secs, 15)
+        args.push("--connect-timeout")
+        args.push("$conn")
+        args.push("--max-time")
+        args.push("$secs")
+    }
+    let proxy = if !req.proxy.is_empty() { req.proxy } else { config.proxy }
+    if !proxy.is_empty() {
+        args.push("--proxy")
+        args.push(proxy.clone())
+    }
+    let streaming = resume_offset > 0
+    let merged = build_default_headers(
+        config.user_agent,
+        config.default_headers,
+        [],
+        !streaming && !(req.method is .Head),
+    )
+    for h in req.headers {
+        model.header_set(mut merged, h.name, h.value)
+    }
+    if streaming && model.header_get(merged, "accept-encoding") is .None {
+        model.header_set(mut merged, "Accept-Encoding", "identity")
+    }
+    if model.header_get(merged, "cookie") is .None {
+        match cookie_header_for_url(config.cookie_jar, req.url, now_unix) {
+            .Some(ch) => model.header_set(mut merged, "Cookie", ch),
+            .None => {},
+        }
+    }
+    if req.method is .Head {
+        args.push("-I")
+    } else if !(req.method is .Get) {
+        args.push("-X")
+        args.push(req.method.as_str())
+    }
+    if resume_offset > 0 {
+        args.push("-C")
+        args.push("$resume_offset")
+    } else if model.header_get(merged, "range") is .None {
+        match build_range_value(req.range_start, req.range_end) {
+            .Some(rv) => model.header_set(mut merged, "Range", rv),
+            .None => {},
+        }
+    }
+    for h in merged {
+        args.push("-H")
+        args.push("${h.name}: ${h.value}")
+    }
+    if !body_file_path.is_empty() && !(req.method is .Get) && !(req.method is .Head) {
+        args.push("--data-binary")
+        args.push("@$body_file_path")
+    }
+    if !header_dump_path.is_empty() {
+        args.push("-D")
+        args.push(header_dump_path.clone())
+    }
+    if !output_path.is_empty() && !(req.method is .Head) {
+        args.push("-o")
+        args.push(output_path.clone())
+    }
+    args.push("-w")
+    args.push("%{url_effective}")
+    args.push("--")
+    args.push(req.url.clone())
+    args
+}
+
+priv fn temp_base_path_in(tmp_dir: str, tag: str) -> str needs { std.sys.Process, std.sys.Clock } {
+    let dir = if tmp_dir.is_empty() { "/tmp" } else { tmp_dir }
+    let pid = std.sys.Process.pid()
+    let now = std.sys.Clock.now()
+    "$dir/bloodstream-$tag-$pid-$now"
+}
+
+priv fn run_curl_cmd(curl_path: str, args: Vec<str>, timeout_ms: u64) -> std.sys.Output needs { std.sys.Process } fails { model.AppError } {
+    let exe = if curl_path.is_empty() { DEFAULT_CURL_PATH } else { curl_path }
+    let cmd = std.sys.command(exe)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    if timeout_ms > 0 {
+        // Give curl a small grace buffer over its own --max-time so stderr stays intact.
+        std.sys.timeout(mut cmd, (timeout_ms + 5000) * 1_000_000)
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        e => fail model.process_err("failed to execute curl ($exe): ${std.text.show(e)}")
+    }
+    if out.timed_out {
+        fail model.network_err("curl timed out after ${timeout_ms}ms")
+    }
+    match out.status {
+        std.sys.Exit.Code { code: 0 } => out,
+        std.sys.Exit.Code { code } => {
+            let err_msg = out.stderr.trim()
+            if err_msg.is_empty() {
+                fail model.network_err("curl exited with status $code")
+            }
+            fail model.network_err("curl exited with status $code: $err_msg")
+        },
+        std.sys.Exit.Signal { number } => fail model.process_err("curl terminated by signal $number"),
+        std.sys.Exit.Unknown => fail model.process_err("curl terminated with unknown status"),
+    }
+}
+
+/// Send an HTTP request via `/usr/bin/curl` using `tmp_dir` for header/body temp files.
+/// Safe to invoke from `shareable` service layers (does not require `std.sys.Env`).
+pub fn curl_send_in(
+    config: NetConfig,
+    req: model.HttpRequest,
+    tmp_dir: str,
+) -> model.HttpResponse
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
+    fails { model.AppError } {
+    check_url_scheme_policy(config, req, req.url)?
+    check_curl_host_policy(config, req, req.url)?
+    let base = temp_base_path_in(tmp_dir, "req")
+    let hdr_path = "$base.hdr"
+    let out_path = "$base.body"
+    let body_path = "$base.in"
+    let wrote_body = false
+    defer {
+        let _ = try std.sys.Fs.remove(hdr_path)
+        let _ = try std.sys.Fs.remove(out_path)
+        if wrote_body {
+            let _ = try std.sys.Fs.remove(body_path)
+        }
+    }
+    let req_body_arg = ""
+    if !req.body.is_empty() && !(req.method is .Get) && !(req.method is .Head) {
+        let buf: Vec<u8> = []
+        buf.push_bytes(req.body.view_of())
+        std.sys.Fs.write(body_path, buf) catch {
+            e => fail model.io_err("cannot write curl request body temp file: ${std.text.show(e)}")
+        }
+        wrote_body = true
+        req_body_arg = body_path.clone()
+    }
+    let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+    let args = build_curl_args(config, req, hdr_path, out_path, req_body_arg, 0, now_unix)
+    let out = run_curl_cmd(config.curl_path, args, req.timeout_ms)?
+    let hdr_text = (try std.sys.Fs.read_text(hdr_path)).ok() ?? ""
+    let (status, headers) = parse_curl_headers_dump(hdr_text)
+    let body: Vec<u8> = if req.method is .Head {
+        []
+    } else {
+        (try std.sys.Fs.read(out_path)).ok() ?? []
+    }
+    let final_url = out.stdout.trim()
+    let resp = model.HttpResponse {
+        status,
+        final_url: if final_url.is_empty() { req.url.clone() } else { final_url },
+        headers,
+        body,
+        used_backend: "curl",
+    }
+    if !(req.method is .Head) {
+        normalize_response_encoding(mut resp, std.num.max<u64>(req.max_response_bytes, DEFAULT_MAX_DECOMPRESSED_BYTES))?
+    }
+    resp
+}
+
+/// Send an HTTP request via `/usr/bin/curl`, parsing status and response headers from a temp dump file.
+pub fn curl_send(
+    config: NetConfig,
+    req: model.HttpRequest,
+) -> model.HttpResponse
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
+    fails { model.AppError } {
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
+    curl_send_in(config, req, tmp_dir)?
+}
+
+/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <resume_offset>` when resuming).
+/// Safe to invoke from `shareable` service layers (does not require `std.sys.Env`).
+pub fn curl_download_to_file_in(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest_path: str,
+    resume_offset: u64,
+    tmp_dir: str,
+) -> u64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
+    fails { model.AppError } {
+    check_url_scheme_policy(config, req, req.url)?
+    check_curl_host_policy(config, req, req.url)?
+    let base = temp_base_path_in(tmp_dir, "dl")
+    let hdr_path = "$base.hdr"
+    defer {
+        let _ = try std.sys.Fs.remove(hdr_path)
+    }
+    let dl_req = model.HttpRequest {
+        url: req.url.clone(),
+        method: .Get,
+        headers: [],
+        body: [],
+        timeout_ms: req.timeout_ms,
+        max_redirects: req.max_redirects,
+        range_start: req.range_start,
+        range_end: req.range_end,
+        backend: req.backend,
+        proxy: req.proxy.clone(),
+        allow_http: req.allow_http,
+        allow_private_ips: req.allow_private_ips,
+        max_response_bytes: req.max_response_bytes,
+    }
+    for h in req.headers {
+        dl_req.headers.push(h.clone())
+    }
+    let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+    let args = build_curl_args(config, dl_req, hdr_path, dest_path, "", resume_offset, now_unix)
+    let _ = run_curl_cmd(config.curl_path, args, req.timeout_ms)?
+    let hdr_text = (try std.sys.Fs.read_text(hdr_path)).ok() ?? ""
+    let (status, _) = parse_curl_headers_dump(hdr_text)
+    if status >= 400 {
+        fail model.http_status_err(status, "curl download failed for ${req.url}")
+    }
+    let st = std.sys.Fs.stat(dest_path) catch {
+        e => fail model.io_err("cannot stat downloaded file $dest_path: ${std.text.show(e)}")
+    }
+    if resume_offset > 0 && status == 206 && st.len >= resume_offset {
+        st.len - resume_offset
+    } else {
+        st.len
+    }
+}
+
+/// Stream a download straight to `dest_path` using `/usr/bin/curl` (`-C <resume_offset>` when resuming).
+/// Returns bytes written in this transfer.
+pub fn curl_download_to_file(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest_path: str,
+    resume_offset: u64,
+) -> u64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
+    fails { model.AppError } {
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
+    curl_download_to_file_in(config, req, dest_path, resume_offset, tmp_dir)?
+}

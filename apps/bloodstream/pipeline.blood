@@ -1,0 +1,409 @@
+namespace bloodstream
+
+priv fn write_stdout_line(s: str) needs { std.sys.Stdio } {
+    let line = if s.ends_with("\n") { s.clone() } else { "$s\n" }
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())
+}
+
+priv fn log_stderr(msg: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(msg)
+}
+
+priv fn log_verbose(opts: model.DownloadOptions, msg: str) needs { std.sys.Stdio } {
+    if opts.verbose && !opts.quiet {
+        std.sys.Stdio.eprintln("[bloodstream] $msg")
+    }
+}
+
+priv fn remove_file_quiet(path: str) needs { std.sys.Fs } {
+    if path.is_empty() { return }
+    let _ = try std.sys.Fs.remove(path)
+}
+
+priv fn parent_dir_of(path: str) -> str {
+    let last_slash = 0u64
+    let found = false
+    for i in 0..path.len() {
+        if path.byte(i) == '/' {
+            last_slash = i
+            found = true
+        }
+    }
+    if !found || last_slash == 0 { return "" }
+    path[0..last_slash].clone()
+}
+
+priv fn ensure_parent_dir(path: str) needs { std.sys.Fs } fails { model.AppError } {
+    let dir = parent_dir_of(path)
+    if dir.is_empty() { return }
+    std.sys.Fs.make_dir_all(dir) catch {
+        e => fail model.io_err("cannot create directory '$dir': ${e.kind.message()}")
+    }
+}
+
+priv fn strip_ext(path: str) -> str {
+    let last_dot = 0u64
+    let last_slash = 0u64
+    let has_dot = false
+    let has_slash = false
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == '/' {
+            last_slash = i
+            has_slash = true
+        } else if c == '.' {
+            last_dot = i
+            has_dot = true
+        }
+    }
+    if has_dot && (!has_slash || last_dot > last_slash) {
+        path[0..last_dot].clone()
+    } else {
+        path.clone()
+    }
+}
+
+priv fn is_info_only_mode(opts: model.DownloadOptions) -> bool {
+    opts.dump_json || opts.dump_single_json || opts.list_formats || opts.get_url
+        || opts.get_title || opts.get_id || opts.get_filename || opts.simulate
+        || opts.skip_download || opts.print_templates.len() > 0
+}
+
+priv fn has_media_output(info: model.MediaInfo) -> bool {
+    info.formats.len() > 0 || !info.url.is_empty() || info.entries.len() > 0
+}
+
+priv fn ensure_fallback_format(info: model.MediaInfo) -> model.MediaInfo {
+    if info.formats.len() > 0 || info.url.is_empty() {
+        return info.clone()
+    }
+    let out = info.clone()
+    let proto = model.protocol_from_url(out.url)
+    let ext = if out.ext.is_empty() {
+        let e = model.ext_from_url(out.url)
+        if e.is_empty() { "mp4" } else { e }
+    } else {
+        out.ext.clone()
+    }
+    let f = model.Format {
+        format_id: "0",
+        url: out.url.clone(),
+        ext,
+        protocol: proto,
+        has_video: true,
+        has_audio: true,
+        http_headers: out.http_headers.clone(),
+    }
+    out.formats.push(move f)
+    out
+}
+
+pub fn extract_url(
+    url: str,
+    opts: model.DownloadOptions,
+) -> model.MediaInfo needs { model.HttpTransport, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { model.AppError } {
+    if !opts.plugin_path.trim().is_empty() {
+        log_verbose(opts, "route: LocalPlugin (${opts.plugin_path})")
+        let plugged = extract_core.run_local_plugin(opts.plugin_path, url)?
+        return ensure_fallback_format(plugged)
+    }
+    let route = extract_core.route_url(url)
+    match route {
+        .HlsManifest => log_verbose(opts, "route: HlsManifest (open protocol)")
+        .DashManifest => log_verbose(opts, "route: DashManifest (open protocol)")
+        .DirectMedia => log_verbose(opts, "route: DirectMedia (open protocol)")
+        .Plugin(cmd) => log_verbose(opts, "route: Plugin ($cmd)")
+        .GenericHtml => log_verbose(opts, "route: GenericHtml (HTML5 / OpenGraph / JSON-LD)")
+    }
+    let raw = extract_core.extract_generic(url, opts)?
+    ensure_fallback_format(raw)
+}
+
+priv fn effective_ext(opts: model.DownloadOptions, selected_ext: str) -> str {
+    if opts.extract_audio && !opts.audio_format.is_empty() && opts.audio_format != "best" {
+        opts.audio_format.clone()
+    } else if !opts.remux_video.is_empty() {
+        opts.remux_video.clone()
+    } else if !opts.recode_video.is_empty() {
+        opts.recode_video.clone()
+    } else {
+        selected_ext.clone()
+    }
+}
+
+priv fn file_basename(path: str) -> str {
+    let last_slash = 0u64
+    let found = false
+    for i in 0..path.len() {
+        if path.byte(i) == '/' {
+            last_slash = i
+            found = true
+        }
+    }
+    if found && last_slash + 1 < path.len() {
+        path[(last_slash + 1)..path.len()].clone()
+    } else if found {
+        "bloodstream_tmp"
+    } else {
+        path.clone()
+    }
+}
+
+priv fn temp_path_for(opts: model.DownloadOptions, out_path: str, tag: str, ext: str) -> str {
+    let stem = strip_ext(out_path)
+    let e = if ext.is_empty() { "bin" } else { ext }
+    if opts.paths_temp.is_empty() {
+        "$stem.$tag.$e"
+    } else {
+        let base_name = file_basename(stem)
+        std.path.join(opts.paths_temp, "$base_name.$tag.$e")
+    }
+}
+
+priv fn write_info_json(info: model.MediaInfo, out_path: str) needs { std.sys.Fs } fails { model.AppError } {
+    let json_path = "${strip_ext(out_path)}.info.json"
+    let payload = cli.format_json(info)
+    std.sys.write_text(json_path, payload) catch {
+        e => fail model.io_err("cannot write info json '$json_path': ${e.kind.message()}")
+    }
+}
+
+priv fn rename_or_move(src: str, dst: str) needs { std.sys.Fs } fails { model.AppError } {
+    if src == dst || src.is_empty() || dst.is_empty() { return }
+    match try std.sys.Fs.rename(src, dst) {
+        .Ok(()) => {}
+        .Err(_) => {
+            let _ = std.sys.Fs.copy_file(src, dst) catch {
+                e => fail model.io_err("cannot move '$src' to '$dst': ${e.kind.message()}")
+            }
+            remove_file_quiet(src)
+        }
+    }
+}
+
+priv fn download_thumbnail_if_requested(info: model.MediaInfo, out_path: str) needs { model.HttpTransport } {
+    if info.thumbnails.len() == 0 { return }
+    let best_idx = 0u64
+    let best_score = -1i64
+    for i in 0..info.thumbnails.len() {
+        let t = info.thumbnails[i]
+        let score = t.preference * 1000000 + (t.width * t.height).to_i64()
+        if score >= best_score {
+            best_score = score
+            best_idx = i
+        }
+    }
+    let thumb_url = info.thumbnails[best_idx].url.clone()
+    if thumb_url.is_empty() { return }
+    let ext = model.ext_from_url(thumb_url)
+    let t_ext = if ext.is_empty() { "jpg" } else { ext }
+    let t_path = "${strip_ext(out_path)}.$t_ext"
+    let req = model.HttpRequest.get(thumb_url)
+    let _ = try model.HttpTransport.download_to_file(req, t_path, 0)
+}
+
+priv fn process_single_media(
+    info: model.MediaInfo,
+    opts: model.DownloadOptions,
+    playlist_index: u64,
+) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
+    if opts.dump_json || opts.dump_single_json {
+        write_stdout_line(cli.format_json(info))
+        return
+    }
+    if opts.list_formats {
+        write_stdout_line(cli.format_table(info))
+        return
+    }
+    if info.formats.len() == 0 {
+        fail model.format_not_found_err("no downloadable formats found for '${info.webpage_url}'")
+    }
+
+    let selected = cli.select_formats_for_opts(info, opts)?
+    let out_ext = effective_ext(opts, selected.ext)
+    let out_path = cli.resolve_output_path(opts, info, selected.primary, out_ext, playlist_index)
+    selected.output_path = out_path.clone()
+
+    let printed = cli.print_lines(info, selected, opts)
+    if !printed.is_empty() {
+        write_stdout_line(printed)
+    }
+
+    if is_info_only_mode(opts) {
+        return
+    }
+
+    if opts.no_overwrites && (std.sys.Fs.exists(out_path) ?? false) {
+        if !opts.quiet {
+            log_stderr("[bloodstream] $out_path has already been downloaded")
+        }
+        return
+    }
+
+    ensure_parent_dir(out_path)?
+
+    if opts.write_info_json {
+        write_info_json(info, out_path)?
+    }
+    if opts.write_thumbnail {
+        download_thumbnail_if_requested(info, out_path)
+    }
+
+    if selected.needs_merge {
+        let aud_fmt = match selected.audio {
+            .Some(a) => a
+            .None => fail model.format_not_found_err("merge requested without audio format")
+        }
+        let v_ext = if selected.primary.ext.is_empty() { "mp4" } else { selected.primary.ext.clone() }
+        let a_ext = if aud_fmt.ext.is_empty() { "m4a" } else { aud_fmt.ext.clone() }
+        let video_tmp = temp_path_for(opts, out_path, "f${selected.primary.format_id}", v_ext)
+        let audio_tmp = temp_path_for(opts, out_path, "f${aud_fmt.format_id}", a_ext)
+        if !opts.quiet {
+            log_stderr("[download] video -> $video_tmp")
+        }
+        let _ = download.download_format(selected.primary, video_tmp, opts)?
+        if !opts.quiet {
+            log_stderr("[download] audio -> $audio_tmp")
+        }
+        let _ = download.download_format(aud_fmt, audio_tmp, opts)?
+        let final_path = postproc.run_postprocessors(info, selected, video_tmp, .Some(audio_tmp.clone()), opts)?
+        if video_tmp != final_path {
+            remove_file_quiet(video_tmp)
+        }
+        if audio_tmp != final_path {
+            remove_file_quiet(audio_tmp)
+        }
+        let target_out = if final_path != out_path {
+            rename_or_move(final_path, out_path)?
+            out_path.clone()
+        } else {
+            final_path
+        }
+        if !opts.quiet {
+            log_stderr("[done] $target_out")
+        }
+    } else {
+        let raw_ext = if selected.primary.ext.is_empty() { "mp4" } else { selected.primary.ext.clone() }
+        let need_pp_temp = out_ext != raw_ext || opts.extract_audio || !opts.remux_video.is_empty()
+            || !opts.recode_video.is_empty() || opts.embed_metadata || opts.embed_chapters
+            || opts.embed_thumbnail || opts.embed_subs
+        let dl_path = if need_pp_temp {
+            temp_path_for(opts, out_path, "f${selected.primary.format_id}", raw_ext)
+        } else {
+            out_path.clone()
+        }
+        let _ = download.download_format(selected.primary, dl_path, opts)?
+        let final_path = postproc.run_postprocessors(info, selected, dl_path, .None, opts)?
+        if need_pp_temp && dl_path != final_path {
+            remove_file_quiet(dl_path)
+        }
+        let target_out = if need_pp_temp && final_path != out_path {
+            rename_or_move(final_path, out_path)?
+            out_path.clone()
+        } else {
+            final_path
+        }
+        if !opts.quiet {
+            log_stderr("[done] $target_out")
+        }
+    }
+}
+
+pub fn process_url(
+    url: str,
+    opts: model.DownloadOptions,
+) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
+    let info = extract_url(url, opts)?
+    if info.is_playlist && !opts.no_playlist && info.entries.len() > 0 {
+        if opts.dump_single_json {
+            write_stdout_line(cli.format_json(info))
+            return
+        }
+        let indices = if opts.playlist_items.is_empty() {
+            let all: Vec<u64> = []
+            for i in 1..=info.entries.len() {
+                all.push(i)
+            }
+            all
+        } else {
+            cli.parse_playlist_items(opts.playlist_items, info.entries.len())
+        }
+        for idx in indices {
+            if idx == 0 || idx > info.entries.len() {
+                continue
+            }
+            let entry = info.entries[idx - 1]
+            let entry_url = entry.url.clone()
+            if entry_url.is_empty() {
+                continue
+            }
+            if !opts.quiet {
+                log_stderr("[playlist] ($idx/${info.entries.len()}) ${entry.title}")
+            }
+            let child = extract_url(entry_url, opts)?
+            process_single_media(child, opts, idx)?
+        }
+        return
+    }
+    process_single_media(info, opts, 0)?
+}
+
+pub fn build_net_config(opts: model.DownloadOptions) -> net.NetConfig needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let cfg = net.NetConfig.default()
+    if !opts.user_agent.is_empty() {
+        cfg = cfg.with_user_agent(opts.user_agent)
+    }
+    if !opts.proxy.is_empty() {
+        cfg = cfg.with_proxy(opts.proxy)
+    }
+    cfg = cfg.with_allow_private_ips(opts.allow_private_ips)
+    cfg = cfg.with_backend(opts.http_backend)
+    let hdrs = opts.extra_headers.clone()
+    if !opts.referer.is_empty() {
+        model.header_set(mut hdrs, "Referer", opts.referer)
+    }
+    cfg.default_headers = hdrs
+    let jar = net.CookieJar.new()
+    if !opts.cookies_file.is_empty() {
+        match try net.load_cookies_file(opts.cookies_file) {
+            .Ok(loaded) => jar.extend(loaded)
+            .Err(e) => log_stderr("warning: failed to load cookies file '${opts.cookies_file}': ${e.message()}")
+        }
+    }
+    if !opts.cookies_from_browser.is_empty() {
+        match try net.load_browser_cookies(opts.cookies_from_browser) {
+            .Ok(loaded) => jar.extend(loaded)
+            .Err(e) => log_stderr("warning: failed to load browser cookies '${opts.cookies_from_browser}': ${e.message()}")
+        }
+    }
+    if !jar.is_empty() {
+        cfg = cfg.with_cookie_jar(move jar)
+    }
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? "/tmp"
+    if !tmp_dir.is_empty() {
+        cfg = cfg.with_tmp_dir(tmp_dir)
+    }
+    cfg
+}
+
+pub fn run_all(
+    opts: model.DownloadOptions,
+    net_cfg: net.NetConfig,
+) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let failed = false
+    provide {
+        net.HybridLayer(net_cfg),
+        download.ProgressSink.TerminalWith(opts.quiet, opts.no_progress, !opts.no_color),
+    } {
+        for url in opts.urls {
+            match try process_url(url, opts) {
+                .Ok(()) => {}
+                .Err(e) => {
+                    log_stderr("ERROR: [$url] ${e.message()}")
+                    failed = true
+                }
+            }
+        }
+    }
+    if failed { 1 } else { 0 }
+}

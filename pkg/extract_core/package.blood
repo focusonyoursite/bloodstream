@@ -1,0 +1,8 @@
+Package {
+    name: "extract_core"
+    caps: [.Env, .Fs, .Process]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../model" } }
+        Dep { name: "regex", source: .Blood }
+    ]
+}

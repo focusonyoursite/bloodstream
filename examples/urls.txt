@@ -1,0 +1,4 @@
+# Sample bloodstream URL list (replace placeholders with real media URLs)
+https://example.com/media/sample-video.mp4
+https://example.com/media/live-stream/index.m3u8
+https://example.com/media/podcast-episode.mp3

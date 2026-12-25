@@ -1,0 +1,501 @@
+namespace extract_core
+
+/// Parsed `<meta>` tag attributes.
+@derive(Eq, Show)
+pub struct MetaTag {
+    pub name: str = ""
+    pub property: str = ""
+    pub content: str = ""
+}
+
+/// Parsed HTML5 media or track element (`<video>`, `<audio>`, `<source>`, `<track>`).
+@derive(Eq, Show)
+pub struct MediaTag {
+    pub tag: str
+    pub src: str = ""
+    pub mime_type: str = ""
+    pub poster: str = ""
+    pub label: str = ""
+    pub srclang: str = ""
+    pub kind: str = ""
+}
+
+priv fn ascii_lower_byte(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+priv fn is_ascii_ws(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12
+}
+
+priv fn is_ident_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || c == '-' || c == '_' || c == ':'
+}
+
+priv fn hex_digit_val(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
+    if c >= 'a' && c <= 'f' { return .Some((c - 'a' + 10).to_u32()) }
+    if c >= 'A' && c <= 'F' { return .Some((c - 'A' + 10).to_u32()) }
+    .None
+}
+
+priv fn push_utf8_scalar(mut out: std.bytes.Bytes, cp: u32) -> bool {
+    if cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+        return false
+    }
+    if cp < 0x80 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 0x800 {
+        out.push_byte((0xC0 | (cp >> 6)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    } else if cp < 0x10000 {
+        out.push_byte((0xE0 | (cp >> 12)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | (cp >> 18)).to_u8())
+        out.push_byte((0x80 | ((cp >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    }
+    true
+}
+
+/// Decode common named and numeric HTML entities (`&amp;`, `&lt;`, `&#39;`, `&#xNN;`, `&#NN;`).
+pub fn decode_html_entities(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c != '&' {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        let semi = i + 1
+        let max_scan = if i + 14 < s.len() { i + 14 } else { s.len() }
+        let found_semi = false
+        while semi < max_scan {
+            let sc = s.byte(semi)
+            if sc == ';' {
+                found_semi = true
+                break
+            }
+            if sc == '&' || is_ascii_ws(sc) {
+                break
+            }
+            semi += 1
+        }
+        if !found_semi || semi == i + 1 {
+            out.push_byte('&')
+            i += 1
+            continue
+        }
+        let ent: view str = s[(i + 1)..semi]
+        let decoded = false
+        if ent == "amp" {
+            out.push_byte('&')
+            decoded = true
+        } else if ent == "lt" {
+            out.push_byte('<')
+            decoded = true
+        } else if ent == "gt" {
+            out.push_byte('>')
+            decoded = true
+        } else if ent == "quot" {
+            out.push_byte('"')
+            decoded = true
+        } else if ent == "apos" {
+            out.push_byte('\'')
+            decoded = true
+        } else if ent == "nbsp" {
+            out.push_byte(' ')
+            decoded = true
+        } else if ent.starts_with("#x") || ent.starts_with("#X") {
+            if ent.len() > 2 {
+                let cp: u32 = 0
+                let ok = true
+                for k in 2..ent.len() {
+                    match hex_digit_val(ent.byte(k)) {
+                        .Some(d) => {
+                            if cp > 0x10FFFF {
+                                ok = false
+                                break
+                            }
+                            cp = (cp << 4) | d
+                        }
+                        .None => {
+                            ok = false
+                            break
+                        }
+                    }
+                }
+                if ok {
+                    decoded = push_utf8_scalar(mut out, cp)
+                }
+            }
+        } else if ent.starts_with("#") && ent.len() > 1 {
+            let cp: u32 = 0
+            let ok = true
+            for k in 1..ent.len() {
+                let dc = ent.byte(k)
+                if dc < '0' || dc > '9' {
+                    ok = false
+                    break
+                }
+                if cp > 0x10FFFF {
+                    ok = false
+                    break
+                }
+                cp = cp * 10 + (dc - '0').to_u32()
+            }
+            if ok {
+                decoded = push_utf8_scalar(mut out, cp)
+            }
+        }
+        if decoded {
+            i = semi + 1
+        } else {
+            out.push_byte('&')
+            i += 1
+        }
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn find_ascii_ci_from(hay: str, needle_lower: str, from: u64) -> Option<u64> {
+    let nlen = needle_lower.len()
+    if nlen == 0 { return .Some(from) }
+    if from >= hay.len() || hay.len() - from < nlen { return .None }
+    let limit = hay.len() - nlen
+    let first = needle_lower.byte(0)
+    let i = from
+    while i <= limit {
+        if ascii_lower_byte(hay.byte(i)) == first {
+            let matched = true
+            for j in 1..nlen {
+                if ascii_lower_byte(hay.byte(i + j)) != needle_lower.byte(j) {
+                    matched = false
+                    break
+                }
+            }
+            if matched { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn find_tag_end(html: str, start: u64) -> Option<u64> {
+    let i = start
+    let quote: u8 = 0
+    while i < html.len() {
+        let c = html.byte(i)
+        if quote != 0 {
+            if c == quote { quote = 0 }
+        } else if c == '"' || c == '\'' {
+            quote = c
+        } else if c == '>' {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn tag_matches_name(html: str, lt: u64, name_lower: str) -> bool {
+    let nlen = name_lower.len()
+    if lt + 1 + nlen >= html.len() { return false }
+    for j in 0..nlen {
+        if ascii_lower_byte(html.byte(lt + 1 + j)) != name_lower.byte(j) {
+            return false
+        }
+    }
+    let after = html.byte(lt + 1 + nlen)
+    is_ascii_ws(after) || after == '>' || after == '/'
+}
+
+priv fn is_ascii_eq_ci(s: str, a: u64, b: u64, want_lower: str) -> bool {
+    if b - a != want_lower.len() { return false }
+    for i in 0..want_lower.len() {
+        if ascii_lower_byte(s.byte(a + i)) != want_lower.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+/// Extract an HTML attribute value (case-insensitive) from an opening tag slice `<tag ...>`.
+pub fn extract_attr(tag_html: str, attr_name: str) -> Option<str> {
+    let want = model.ascii_lower(attr_name)
+    let len = tag_html.len()
+    let i: u64 = 0
+    // Skip leading `<tagname`
+    while i < len && !is_ascii_ws(tag_html.byte(i)) && tag_html.byte(i) != '>' {
+        i += 1
+    }
+    while i < len {
+        while i < len && is_ascii_ws(tag_html.byte(i)) {
+            i += 1
+        }
+        if i >= len || tag_html.byte(i) == '>' || tag_html.byte(i) == '/' {
+            break
+        }
+        let name_start = i
+        while i < len && is_ident_byte(tag_html.byte(i)) {
+            i += 1
+        }
+        let name_end = i
+        if name_end == name_start {
+            i += 1
+            continue
+        }
+        while i < len && is_ascii_ws(tag_html.byte(i)) {
+            i += 1
+        }
+        if i >= len || tag_html.byte(i) != '=' {
+            continue
+        }
+        i += 1
+        while i < len && is_ascii_ws(tag_html.byte(i)) {
+            i += 1
+        }
+        if i >= len { break }
+        let q = tag_html.byte(i)
+        let val_start = i
+        let val_end = i
+        if q == '"' || q == '\'' {
+            i += 1
+            val_start = i
+            while i < len && tag_html.byte(i) != q {
+                i += 1
+            }
+            val_end = i
+            if i < len { i += 1 }
+        } else {
+            val_start = i
+            while i < len && !is_ascii_ws(tag_html.byte(i)) && tag_html.byte(i) != '>' {
+                i += 1
+            }
+            val_end = i
+        }
+        if is_ascii_eq_ci(tag_html, name_start, name_end, want) {
+            return .Some(decode_html_entities(tag_html[val_start..val_end].clone()))
+        }
+    }
+    .None
+}
+
+/// Extract text inside the first `<title>...</title>` element.
+pub fn extract_title(html: str) -> Option<str> {
+    let start = find_ascii_ci_from(html, "<title", 0) ?? return .None
+    if !tag_matches_name(html, start, "title") {
+        // Keep searching if `<titlefoo` appeared
+        let pos = start + 1
+        let found: Option<u64> = .None
+        while pos < html.len() {
+            let next = find_ascii_ci_from(html, "<title", pos) ?? break
+            if tag_matches_name(html, next, "title") {
+                found = .Some(next)
+                break
+            }
+            pos = next + 1
+        }
+        start = found ?? return .None
+    }
+    let gt = find_tag_end(html, start) ?? return .None
+    let close = find_ascii_ci_from(html, "</title", gt + 1) ?? return .None
+    let raw = html[(gt + 1)..close].clone()
+    let decoded = decode_html_entities(raw).trim()
+    if decoded.is_empty() { .None } else { .Some(decoded) }
+}
+
+/// Extract all `<meta>` tags with `name`, `property`, and `content`.
+pub fn extract_meta_tags(html: str) -> Vec<MetaTag> {
+    let out: Vec<MetaTag> = []
+    let pos: u64 = 0
+    while pos < html.len() {
+        let lt = find_ascii_ci_from(html, "<meta", pos) ?? break
+        if !tag_matches_name(html, lt, "meta") {
+            pos = lt + 5
+            continue
+        }
+        let gt = find_tag_end(html, lt) ?? break
+        let tag_slice: view str = html[lt..(gt + 1)]
+        let name = extract_attr(tag_slice, "name") ?? ""
+        let prop = extract_attr(tag_slice, "property") ?? ""
+        let content = extract_attr(tag_slice, "content") ?? ""
+        if !name.is_empty() || !prop.is_empty() {
+            out.push(MetaTag { name, property: prop, content })
+        }
+        pos = gt + 1
+    }
+    out
+}
+
+/// Case-insensitive lookup in extracted `<meta>` tags against `property` or `name`.
+pub fn get_meta(tags: Vec<MetaTag>, key: str) -> Option<str> {
+    let want = model.ascii_lower(key)
+    for t in tags {
+        if model.ascii_lower(t.property) == want || model.ascii_lower(t.name) == want {
+            if !t.content.is_empty() {
+                return .Some(t.content.clone())
+            }
+        }
+    }
+    .None
+}
+
+/// Convenience helper returning the first non-empty `<meta property/name="key" content="...">`.
+pub fn find_meta_content(html: str, key: str) -> Option<str> {
+    get_meta(extract_meta_tags(html), key)
+}
+
+priv fn collect_named_media_tags(html: str, tag_name: str, mut out: Vec<MediaTag>) {
+    let needle = "<$tag_name"
+    let pos: u64 = 0
+    while pos < html.len() {
+        let lt = find_ascii_ci_from(html, needle, pos) ?? break
+        if !tag_matches_name(html, lt, tag_name) {
+            pos = lt + needle.len()
+            continue
+        }
+        let gt = find_tag_end(html, lt) ?? break
+        let tag_slice: view str = html[lt..(gt + 1)]
+        let src = extract_attr(tag_slice, "src") ?? (extract_attr(tag_slice, "data-src") ?? "")
+        let mime = extract_attr(tag_slice, "type") ?? ""
+        let poster = extract_attr(tag_slice, "poster") ?? ""
+        let label = extract_attr(tag_slice, "label") ?? ""
+        let srclang = extract_attr(tag_slice, "srclang") ?? ""
+        let kind = extract_attr(tag_slice, "kind") ?? ""
+        if !src.is_empty() || !poster.is_empty() {
+            out.push(MediaTag { tag: tag_name.clone(), src, mime_type: mime, poster, label, srclang, kind })
+        }
+        pos = gt + 1
+    }
+}
+
+/// Extract `<video>`, `<audio>`, `<source>`, and `<track>` elements from HTML.
+pub fn extract_media_tags(html: str) -> Vec<MediaTag> {
+    let out: Vec<MediaTag> = []
+    collect_named_media_tags(html, "video", mut out)
+    collect_named_media_tags(html, "audio", mut out)
+    collect_named_media_tags(html, "source", mut out)
+    collect_named_media_tags(html, "track", mut out)
+    out
+}
+
+/// Extract `src` (or `data-src`) URLs from `<iframe ...>` elements.
+pub fn extract_iframe_srcs(html: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pos: u64 = 0
+    while pos < html.len() {
+        let lt = find_ascii_ci_from(html, "<iframe", pos) ?? break
+        if !tag_matches_name(html, lt, "iframe") {
+            pos = lt + 7
+            continue
+        }
+        let gt = find_tag_end(html, lt) ?? break
+        let tag_slice: view str = html[lt..(gt + 1)]
+        let src = extract_attr(tag_slice, "src") ?? (extract_attr(tag_slice, "data-src") ?? "")
+        if !src.is_empty() {
+            out.push(src)
+        }
+        pos = gt + 1
+    }
+    out
+}
+
+/// Extract bodies of `<script type="application/ld+json">...</script>` blocks.
+pub fn extract_json_ld_blocks(html: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pos: u64 = 0
+    while pos < html.len() {
+        let lt = find_ascii_ci_from(html, "<script", pos) ?? break
+        if !tag_matches_name(html, lt, "script") {
+            pos = lt + 7
+            continue
+        }
+        let gt = find_tag_end(html, lt) ?? break
+        let close = find_ascii_ci_from(html, "</script", gt + 1) ?? break
+        let tag_slice: view str = html[lt..(gt + 1)]
+        let typ = model.ascii_lower(extract_attr(tag_slice, "type") ?? "")
+        if typ.contains("ld+json") {
+            let body = html[(gt + 1)..close].clone().trim()
+            if !body.is_empty() {
+                out.push(body)
+            }
+        }
+        pos = close + 8
+    }
+    out
+}
+
+/// Extract non-empty inline `<script>` bodies (excluding external `src=` scripts).
+pub fn extract_inline_scripts(html: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pos: u64 = 0
+    while pos < html.len() {
+        let lt = find_ascii_ci_from(html, "<script", pos) ?? break
+        if !tag_matches_name(html, lt, "script") {
+            pos = lt + 7
+            continue
+        }
+        let gt = find_tag_end(html, lt) ?? break
+        let close = find_ascii_ci_from(html, "</script", gt + 1) ?? break
+        let tag_slice: view str = html[lt..(gt + 1)]
+        if extract_attr(tag_slice, "src") is .None {
+            let body = html[(gt + 1)..close].clone().trim()
+            if !body.is_empty() {
+                out.push(body)
+            }
+        }
+        pos = close + 8
+    }
+    out
+}
+
+/// Extract the first balanced JSON object (`{...}`) or array (`[...]`) following `marker`.
+/// Respects JSON string literals and backslash escapes so braces inside strings are ignored.
+pub fn extract_balanced_json(text: str, marker: str) -> Option<str> {
+    let mpos = (try text.find(marker)).ok() ?? return .None
+    let start = mpos + marker.len()
+    while start < text.len() && is_ascii_ws(text.byte(start)) {
+        start += 1
+    }
+    if start >= text.len() { return .None }
+    let opener = text.byte(start)
+    if opener != '{' && opener != '[' {
+        return .None
+    }
+    let stack_depth: u64 = 0
+    let in_str = false
+    let escaped = false
+    let i = start
+    while i < text.len() {
+        let c = text.byte(i)
+        if in_str {
+            if escaped {
+                escaped = false
+            } else if c == '\\' {
+                escaped = true
+            } else if c == '"' {
+                in_str = false
+            }
+        } else if c == '"' {
+            in_str = true
+        } else if c == '{' || c == '[' {
+            stack_depth += 1
+        } else if c == '}' || c == ']' {
+            if stack_depth == 0 { return .None }
+            stack_depth -= 1
+            if stack_depth == 0 {
+                return .Some(text[start..(i + 1)].clone())
+            }
+        }
+        i += 1
+    }
+    .None
+}

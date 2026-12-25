@@ -1,0 +1,320 @@
+namespace postproc
+
+/// Match a language tag against a pattern supporting `"all"`, exact match,
+/// regex suffix `"prefix.*"`, and `*`/`?` glob wildcards.
+priv fn lang_matches_pattern(lang: str, raw_pattern: str) -> bool {
+    let l = model.ascii_lower(lang.trim())
+    let p = model.ascii_lower(raw_pattern.trim())
+    if p.is_empty() { return false }
+    if p == "all" { return true }
+    if l == p { return true }
+    if p.ends_with(".*") && p.len() > 2 {
+        let prefix: view str = p[0..(p.len() - 2)]
+        if l.starts_with(prefix) {
+            return true
+        }
+    }
+    glob_match(p, l)
+}
+
+priv fn glob_match(pat: str, text: str) -> bool {
+    let pi = 0u64
+    let ti = 0u64
+    let star_pi = 0u64
+    let star_ti = 0u64
+    let has_star = false
+    while ti < text.len() {
+        if pi < pat.len() && (pat.byte(pi) == '?' || pat.byte(pi) == text.byte(ti)) {
+            pi += 1
+            ti += 1
+        } else if pi < pat.len() && pat.byte(pi) == '*' {
+            star_pi = pi
+            star_ti = ti
+            has_star = true
+            pi += 1
+        } else if has_star {
+            pi = star_pi + 1
+            star_ti += 1
+            ti = star_ti
+        } else {
+            return false
+        }
+    }
+    while pi < pat.len() && pat.byte(pi) == '*' {
+        pi += 1
+    }
+    pi == pat.len()
+}
+
+priv fn track_matches_langs(lang: str, patterns: Vec<str>) -> bool {
+    let included = false
+    for raw in patterns {
+        let p = raw.trim()
+        if p.is_empty() { continue }
+        if p.starts_with("-") && p.len() > 1 {
+            if lang_matches_pattern(lang, p[1..p.len()].clone()) {
+                included = false
+            }
+        } else if lang_matches_pattern(lang, p) {
+            included = true
+        }
+    }
+    included
+}
+
+/// Select subtitle tracks matching `opts.write_subs`, `opts.write_auto_subs`, and `opts.sub_langs`.
+/// When `opts.sub_langs` is empty, defaults to `["en.*"]`. Supports `"all"`, wildcards (`"en.*"`),
+/// and exclusions prefixed with `"-"` (e.g. `"-live_chat"`).
+pub fn select_subtitles(tracks: Vec<model.SubtitleTrack>, opts: model.DownloadOptions) -> Vec<model.SubtitleTrack> {
+    if !opts.write_subs && !opts.write_auto_subs {
+        return []
+    }
+    let patterns: Vec<str> = if opts.sub_langs.is_empty() {
+        ["en.*"]
+    } else {
+        opts.sub_langs.clone()
+    }
+    let out: Vec<model.SubtitleTrack> = []
+    let seen: Vec<str> = []
+    for t in tracks {
+        if t.is_auto && !opts.write_auto_subs { continue }
+        if !t.is_auto && !opts.write_subs { continue }
+        if !track_matches_langs(t.lang, patterns) { continue }
+        let kind = if t.is_auto { "a" } else { "m" }
+        let key = "$kind:${model.ascii_lower(t.lang)}:${t.url}"
+        if seen.contains(key) { continue }
+        seen.push(key)
+        out.push(t.clone())
+    }
+    out
+}
+
+priv fn strip_utf8_bom(s: str) -> str from {} {
+    if s.len() >= 3 && s.byte(0) == 0xEF && s.byte(1) == 0xBB && s.byte(2) == 0xBF {
+        s[3..s.len()].clone()
+    } else {
+        s.clone()
+    }
+}
+
+priv fn normalize_newlines(s: str) -> str from {} {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let i = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '\r' {
+            b.push_byte('\n')
+            if i + 1 < s.len() && s.byte(i + 1) == '\n' {
+                i += 2
+            } else {
+                i += 1
+            }
+        } else {
+            b.push_byte(c)
+            i += 1
+        }
+    }
+    b.to_str() ?? s.clone()
+}
+
+priv fn vtt_timestamp_to_srt(raw: str) -> str {
+    let t = raw.trim()
+    let end = t.len()
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if c == ' ' || c == '\t' {
+            end = i
+            break
+        }
+    }
+    let core: view str = t[0..end]
+    let dot_idx = (try core.find(".")).ok()
+    let time_part = match dot_idx {
+        .Some(idx) => core[0..idx].clone()
+        .None => core.to_owned()
+    }
+    let frac_part = match dot_idx {
+        .Some(idx) => core[(idx + 1)..core.len()].clone()
+        .None => "000"
+    }
+    let ms = if frac_part.len() >= 3 {
+        frac_part[0..3].clone()
+    } else if frac_part.len() == 2 {
+        "${frac_part}0"
+    } else if frac_part.len() == 1 {
+        "${frac_part}00"
+    } else {
+        "000"
+    }
+    let colon_count = 0u64
+    for i in 0..time_part.len() {
+        if time_part.byte(i) == ':' {
+            colon_count += 1
+        }
+    }
+    let hms = if colon_count == 1 {
+        "00:$time_part"
+    } else {
+        time_part
+    }
+    "$hms,$ms"
+}
+
+priv fn decode_simple_entities(s: str) -> str {
+    s.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+priv fn strip_html_tags(line: str) -> str from {} {
+    let out = std.bytes.Bytes.with_capacity(line.len())
+    let i = 0u64
+    while i < line.len() {
+        if line.byte(i) == '<' {
+            let close = (try line.find_from(">", i + 1)).ok()
+            match close {
+                .Some(end_idx) => {
+                    i = end_idx + 1
+                    continue
+                }
+                .None => {}
+            }
+        }
+        out.push_byte(line.byte(i))
+        i += 1
+    }
+    decode_simple_entities(out.to_str() ?? line.clone())
+}
+
+priv fn is_vtt_meta_block(first_line: str) -> bool {
+    let t = first_line.trim()
+    t.starts_with("WEBVTT")
+        || t == "NOTE"
+        || t.starts_with("NOTE ")
+        || t.starts_with("NOTE\t")
+        || t == "STYLE"
+        || t.starts_with("STYLE ")
+        || t == "REGION"
+        || t.starts_with("REGION ")
+}
+
+/// Convert WebVTT subtitles into SRT format (strips header/NOTE blocks, cue settings,
+/// and simple HTML tags, converts `.` millisecond separators to `,`, and adds cue indices).
+pub fn vtt_to_srt(vtt: str) -> str {
+    let text = normalize_newlines(strip_utf8_bom(vtt))
+    let lines = text.split("\n")
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let cue_index = 1u64
+    let i = 0u64
+    while i < lines.len() {
+        while i < lines.len() && lines[i].trim().is_empty() {
+            i += 1
+        }
+        if i >= lines.len() { break }
+        let block: Vec<str> = []
+        while i < lines.len() && !lines[i].trim().is_empty() {
+            block.push(lines[i].clone())
+            i += 1
+        }
+        if block.is_empty() { continue }
+        if is_vtt_meta_block(block[0]) { continue }
+        let ts_idx_opt: Option<u64> = for bi in 0..block.len() {
+            if block[bi].contains("-->") {
+                break .Some(bi)
+            }
+        } else {
+            .None
+        }
+        let .Some(ts_idx) = ts_idx_opt else { continue }
+        let ts_line = block[ts_idx]
+        let arrow = (try ts_line.find("-->")).ok() ?? continue
+        let start_raw = ts_line[0..arrow].trim()
+        let after_arrow = ts_line[(arrow + 3)..ts_line.len()].trim()
+        let start_srt = vtt_timestamp_to_srt(start_raw)
+        let end_srt = vtt_timestamp_to_srt(after_arrow)
+        let body_lines: Vec<str> = []
+        for bi in (ts_idx + 1)..block.len() {
+            let cleaned = strip_html_tags(block[bi])
+            if !cleaned.trim().is_empty() {
+                body_lines.push(cleaned)
+            }
+        }
+        if body_lines.is_empty() { continue }
+        out.push_u64(cue_index)
+        out.push_byte('\n')
+        out.push_str("$start_srt --> $end_srt\n")
+        for bl in body_lines {
+            out.push_str(bl)
+            out.push_byte('\n')
+        }
+        out.push_byte('\n')
+        cue_index += 1
+    }
+    out.to_str() ?? ""
+}
+
+priv fn build_sub_request(url: str, info: model.MediaInfo, opts: model.DownloadOptions) -> model.HttpRequest {
+    let hdrs = info.http_headers.clone()
+    if !opts.user_agent.is_empty() {
+        model.header_set(mut hdrs, "User-Agent", opts.user_agent)
+    }
+    if !opts.referer.is_empty() {
+        model.header_set(mut hdrs, "Referer", opts.referer)
+    }
+    for h in opts.extra_headers {
+        model.header_set(mut hdrs, h.name, h.value)
+    }
+    model.HttpRequest.get(url)
+        .with_headers(move hdrs)
+        .with_backend(opts.http_backend)
+        .with_proxy(opts.proxy)
+}
+
+/// Download selected subtitle tracks next to `base_path`, converting WebVTT to SRT
+/// when `opts.sub_format == "srt"`. Returns the list of written subtitle file paths.
+pub fn download_subtitles(info: model.MediaInfo, base_path: str, opts: model.DownloadOptions) -> Vec<str> needs { model.HttpTransport, std.sys.Fs } fails { model.AppError } {
+    let selected = select_subtitles(info.subtitles, opts)
+    let written: Vec<str> = []
+    if selected.is_empty() {
+        return written
+    }
+    let stem = path_stem(base_path)
+    let req_fmt = normalize_ext(opts.sub_format)
+    let use_req_fmt = !req_fmt.is_empty() && req_fmt != "best"
+    for track in selected {
+        let req = build_sub_request(track.url, info, opts)
+        let resp = model.HttpTransport.send(req)?
+        if !resp.is_ok() {
+            fail model.http_status_err(resp.status, "failed to download subtitle ${track.lang}")
+        }
+        let body = resp.text()?
+        let track_ext = normalize_ext(track.ext)
+        let target_ext: view str = if use_req_fmt {
+            req_fmt
+        } else if !track_ext.is_empty() {
+            track_ext
+        } else {
+            "vtt"
+        }
+        let trimmed = strip_utf8_bom(body).trim()
+        let content = if target_ext == "srt" && (track_ext == "vtt" || trimmed.starts_with("WEBVTT")) {
+            vtt_to_srt(body)
+        } else {
+            body
+        }
+        let safe_lang = if track.lang.is_empty() { "" } else { model.sanitize_filename(track.lang) }
+        let out_path = if safe_lang.is_empty() {
+            "$stem.$target_ext"
+        } else {
+            "$stem.$safe_lang.$target_ext"
+        }
+        std.sys.write_text(out_path, content) catch {
+            std.sys.IoError { path, .. } => fail model.io_err("failed to write subtitle file $path")
+        }
+        written.push(out_path)
+    }
+    written
+}

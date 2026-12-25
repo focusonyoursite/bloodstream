@@ -1,0 +1,302 @@
+namespace server
+
+test "parse_bind_ipv4 handles loopback, any, dotted quads, and rejects bad hosts" {
+    assert (parse_bind_ipv4("127.0.0.1")?) == http.LOOPBACK
+    assert (parse_bind_ipv4("localhost")?) == http.LOOPBACK
+    assert (parse_bind_ipv4("0.0.0.0")?) == http.ANY_ADDR
+    assert (parse_bind_ipv4("")?) == http.ANY_ADDR
+    assert (parse_bind_ipv4("192.168.1.42")?) == ((192u32 << 24u32) | (168u32 << 16u32) | (1u32 << 8u32) | 42u32)
+
+    assert (try parse_bind_ipv4("256.0.0.1")).is_err()
+    assert (try parse_bind_ipv4("127.0.0")).is_err()
+    assert (try parse_bind_ipv4("example.com")).is_err()
+    assert (try parse_bind_ipv4("::1")).is_err()
+    assert (try parse_bind_ipv4("127.0.0.1:7474")).is_err()
+}
+
+test "mime_type_for_path maps all supported web extensions" {
+    assert mime_type_for_path("index.html") == "text/html; charset=utf-8"
+    assert mime_type_for_path("home.CSS") == "text/css; charset=utf-8"
+    assert mime_type_for_path("app.js") == "text/javascript; charset=utf-8"
+    assert mime_type_for_path("mod.mjs") == "text/javascript; charset=utf-8"
+    assert mime_type_for_path("data.json") == "application/json; charset=utf-8"
+    assert mime_type_for_path("site.webmanifest") == "application/manifest+json; charset=utf-8"
+    assert mime_type_for_path("logo.svg") == "image/svg+xml"
+    assert mime_type_for_path("icon.png") == "image/png"
+    assert mime_type_for_path("photo.jpg") == "image/jpeg"
+    assert mime_type_for_path("thumb.webp") == "image/webp"
+    assert mime_type_for_path("font.woff2") == "font/woff2"
+    assert mime_type_for_path("notes.txt") == "text/plain; charset=utf-8"
+    assert mime_type_for_path("README.md") == "text/markdown; charset=utf-8"
+    assert mime_type_for_path("favicon.ico") == "image/x-icon"
+    assert mime_type_for_path("archive.bin") == "application/octet-stream"
+    assert mime_type_for_path("dir.v1/noext") == "application/octet-stream"
+}
+
+test "resolve_static_rel_path maps allowed routes and rejects traversal" {
+    assert (resolve_static_rel_path("/")?) == "index.html"
+    assert (resolve_static_rel_path("/app")?) == "app/index.html"
+    assert (resolve_static_rel_path("/app/")?) == "app/index.html"
+    assert (resolve_static_rel_path("/app/main.js")?) == "app/main.js"
+    assert (resolve_static_rel_path("/docs")?) == "docs/index.html"
+    assert (resolve_static_rel_path("/docs/")?) == "docs/index.html"
+    assert (resolve_static_rel_path("/docs/guide/")?) == "docs/guide/index.html"
+    assert (resolve_static_rel_path("/home")?) == "index.html"
+    assert (resolve_static_rel_path("/index.html")?) == "index.html"
+    assert (resolve_static_rel_path("/home.css")?) == "home.css"
+    assert (resolve_static_rel_path("/home.js")?) == "home.js"
+    assert (resolve_static_rel_path("/i18n-home.js")?) == "i18n-home.js"
+    assert (resolve_static_rel_path("/webgl-scenes.js")?) == "webgl-scenes.js"
+    assert (resolve_static_rel_path("/assets/icons/favicon.svg")?) == "assets/icons/favicon.svg"
+
+    assert (try resolve_static_rel_path("/assets/../secret")).is_err()
+    assert (try resolve_static_rel_path("/app/%2e%2e/secret")).is_err()
+    assert (try resolve_static_rel_path("/app/%2E%2E/secret")).is_err()
+    assert (try resolve_static_rel_path("/app/a%2fb.js")).is_err()
+    assert (try resolve_static_rel_path("/app/a%5cb.js")).is_err()
+    assert (try resolve_static_rel_path("/app/a\\b.js")).is_err()
+    assert (try resolve_static_rel_path("//etc/passwd")).is_err()
+    assert (try resolve_static_rel_path("/assets/bad%00.png")).is_err()
+    assert (try resolve_static_rel_path("/unknown/path")).is_err()
+    assert (try resolve_static_rel_path("/assets/")).is_err()
+    assert (try resolve_static_rel_path("app/index.html")).is_err()
+    assert (try resolve_static_rel_path("")).is_err()
+}
+
+test "is_allowed_cors_origin and validate_output_template enforce security bounds" {
+    assert is_allowed_cors_origin("http://127.0.0.1")
+    assert is_allowed_cors_origin("http://127.0.0.1:7474")
+    assert is_allowed_cors_origin("http://localhost:8080")
+    assert is_allowed_cors_origin("chrome-extension://abcdefghijklmnop")
+    assert is_allowed_cors_origin("moz-extension://ext-id-123")
+    assert !is_allowed_cors_origin("https://evil.example")
+    assert !is_allowed_cors_origin("http://127.0.0.1.evil.example")
+    assert !is_allowed_cors_origin("http://127.0.0.1:99999")
+    assert !is_allowed_cors_origin("*")
+
+    assert (validate_output_template("")?) == ""
+    assert (validate_output_template("%(title)s [%(id)s].%(ext)s")?) == "%(title)s [%(id)s].%(ext)s"
+    assert (try validate_output_template("../../etc/passwd")).is_err()
+    assert (try validate_output_template("/tmp/abs.mp4")).is_err()
+    assert (try validate_output_template("sub/dir.mp4")).is_err()
+    assert (try validate_output_template("sub\\dir.mp4")).is_err()
+    assert (try validate_output_template("C:evil.mp4")).is_err()
+    assert (try validate_output_template(".hidden")).is_err()
+}
+
+test "JSON request and response structs roundtrip cleanly" {
+    let health = HealthResponse { status: "ok", version: "0.1.0", engine: "blood", port: 7474 }
+    let h_json = std.json.encode(health)
+    let h_dec = std.json.decode<HealthResponse>(h_json)?
+    assert h_dec == health
+
+    let insp = InspectRequest { url: "https://example.com/video.mp4" }
+    assert (std.json.decode<InspectRequest>(std.json.encode(insp))?) == insp
+
+    let bench_req = BenchmarkRequest { size_mib: 8, connections: 4, mode: "range" }
+    assert (std.json.decode<BenchmarkRequest>(std.json.encode(bench_req))?) == bench_req
+
+    let dl = DownloadRequest {
+        url: "https://example.com/video.mp4",
+        format: "1080p",
+        extract_audio: true,
+        audio_format: "opus",
+        connections: 12,
+        concurrent_fragments: 6,
+        http_backend: "curl",
+        output_template: "%(title)s.%(ext)s",
+    }
+    assert (std.json.decode<DownloadRequest>(std.json.encode(dl))?) == dl
+
+    let partial = std.json.decode<DownloadRequest>("{\"url\":\"https://example.com/v.mp4\"}")?
+    assert partial.url == "https://example.com/v.mp4"
+    assert partial.connections == 8
+    assert partial.concurrent_fragments == 8
+    assert partial.audio_format == "mp3"
+    assert partial.http_backend == "auto"
+
+    let acc = DownloadAccepted { job_id: "job-1", status: "running" }
+    assert (std.json.decode<DownloadAccepted>(std.json.encode(acc))?) == acc
+
+    let rec = JobRecord {
+        id: "job-1",
+        url: "https://example.com/v.mp4",
+        status: "done",
+        format: "best",
+        output_path: "/tmp/out.mp4",
+        error: "",
+        started_at: 100,
+        finished_at: 120,
+    }
+    let list_res = JobsListResponse { jobs: [rec] }
+    assert (std.json.decode<JobsListResponse>(std.json.encode(list_res))?) == list_res
+
+    let del = DeleteResponse { deleted: true }
+    assert (std.json.decode<DeleteResponse>(std.json.encode(del))?) == del
+
+    let err_body = ApiErrorBody { error: "bad request", code: "invalid_url" }
+    assert (std.json.decode<ApiErrorBody>(std.json.encode(err_body))?) == err_body
+}
+
+test "JobStore supports sequential create, list, get, finish, fail, and delete" {
+    let store = JobStore.new()
+    defer store.release()
+
+    let j1 = store.create_job("https://example.com/1.mp4", "best", 1000)
+    let j2 = store.create_job("https://example.com/2.mp4", "mp3", 1001)
+    assert j1.id == "job-1"
+    assert j1.status == "running"
+    assert j2.id == "job-2"
+
+    assert store.mark_done("job-1", "/downloads/one.mp4", 1005)
+    assert store.mark_failed("job-2", "ERROR: network timeout", 1009)
+    assert !store.mark_done("job-999", "", 1010)
+
+    let got1 = store.get_job("job-1")
+    assert got1 is .Some(r) && r.status == "done" && r.output_path == "/downloads/one.mp4" && r.finished_at == 1005
+    let got2 = store.get_job("job-2")
+    assert got2 is .Some(r2) && r2.status == "failed" && r2.error == "ERROR: network timeout" && r2.finished_at == 1009
+    assert store.get_job("job-missing").is_none()
+
+    let listed = store.list_jobs()
+    assert listed.len() == 2
+
+    assert store.delete_job("job-1")
+    assert !store.delete_job("job-1")
+    assert store.list_jobs().len() == 1
+    assert store.get_job("job-1").is_none()
+}
+
+test "build_download_argv places -- before URL and sanitizes options" {
+    let req = DownloadRequest {
+        url: "https://example.com/watch?v=1",
+        format: "1080p",
+        extract_audio: true,
+        audio_format: "MP3",
+        connections: 12,
+        concurrent_fragments: 4,
+        http_backend: "blood",
+        output_template: "%(title)s.%(ext)s",
+    }
+    let argv = build_download_argv(req, "/tmp/out")
+    assert argv.len() >= 2
+    assert argv[argv.len() - 2] == "--"
+    assert argv[argv.len() - 1] == "https://example.com/watch?v=1"
+    assert argv.contains("-P")
+    assert argv.contains("home:/tmp/out")
+    assert argv.contains("-x")
+    assert argv.contains("mp3")
+    assert argv.contains("blood")
+
+    assert extract_done_path("[download] 100%\n[done] /tmp/out/clip.mp4\n") == "/tmp/out/clip.mp4"
+    assert summarize_stderr("info line\nERROR: fetch failed\n", "exit 1") == "ERROR: fetch failed"
+}
+
+test "validate_media_url enforces http(s) and rejects control chars" {
+    assert (validate_media_url(" https://example.com/a.mp4 ")?) == "https://example.com/a.mp4"
+    assert (validate_media_url("http://127.0.0.1:8080/v.mp4")?) == "http://127.0.0.1:8080/v.mp4"
+    assert (try validate_media_url("file:///etc/passwd")).is_err()
+    assert (try validate_media_url("ftp://example.com/a")).is_err()
+    assert (try validate_media_url("https://example.com/a b")).is_err()
+    assert (try validate_media_url("")).is_err()
+}
+
+test "ServerApp enforces strict CORS, template confinement, SSRF blocking, bench payload, and CRUD" {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+    } {
+        let registry = new_job_registry()
+        defer std.sync.Shared.release_mutex(move registry)
+        let net_cfg = net.NetConfig.default()
+        let tmp = std.r#test.TempDir.with_prefix("bs-srv-static-")?
+        defer { std.r#test.TempDir.close(move tmp) ?? () }
+        let web_dir = tmp.path()
+        let app_dir = std.path.join(web_dir, "app")
+        std.sys.Fs.make_dir_all(app_dir)?
+        std.sys.write_text(std.path.join(app_dir, "index.html"), "<html>ok</html>")?
+
+        let env_map = std.sys.EnvMap.empty()
+        provide { ServerApp(7474, web_dir, ".", net_cfg, env_map, registry) } {
+            let health_res = http.call(http.Method.Get, "/api/health")
+            assert health_res.status == 200
+            assert health_res.header("Access-Control-Allow-Origin") is .None
+
+            let health_lo = http.call(http.Method.Get, "/api/health", "Origin: http://127.0.0.1:7474\r\n")
+            assert health_lo.status == 200
+            assert health_lo.header("Access-Control-Allow-Origin") is .Some(v) && v == "http://127.0.0.1:7474"
+
+            let evil_opt = http.call(http.Method.Options, "/api/download", "Origin: https://evil.example\r\n")
+            assert evil_opt.status == 403
+
+            let evil_dl = http.call(http.Method.Post, "/api/download", "Origin: https://evil.example\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\"}")
+            assert evil_dl.status == 403
+
+            let opt_res = http.call(http.Method.Options, "/api/download", "Origin: http://127.0.0.1:8000\r\n")
+            assert opt_res.status == 204
+            assert opt_res.header("Access-Control-Allow-Origin") is .Some(o) && o == "http://127.0.0.1:8000"
+            assert opt_res.header("Access-Control-Allow-Methods") is .Some(m) && m.contains("DELETE")
+
+            let bad_tpl = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\",\"output_template\":\"../../escape.mp4\"}")
+            assert bad_tpl.status == 400
+
+            let abs_tpl = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\",\"output_template\":\"/tmp/abs.mp4\"}")
+            assert abs_tpl.status == 400
+
+            let ssrf_dl = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"http://169.254.169.254/latest/meta-data/\"}")
+            assert ssrf_dl.status == 400
+
+            let bad_dl = http.call(http.Method.Post, "/api/download", "Content-Type: application/json\r\n", "{\"url\":\"file:///etc/passwd\"}")
+            assert bad_dl.status == 400
+
+            let ok_dl = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\",\"format\":\"best\"}")
+            assert ok_dl.status == 202
+            let dl_body = match ok_dl.body { .Text(s) => s, _ => "" }
+            let accepted = std.json.decode<DownloadAccepted>(dl_body)?
+            assert accepted.job_id == "job-1" && accepted.status == "running"
+
+            let list_res = http.call(http.Method.Get, "/api/jobs")
+            assert list_res.status == 200
+            let list_body = match list_res.body { .Text(s) => s, _ => "" }
+            let list_obj = std.json.decode<JobsListResponse>(list_body)?
+            assert list_obj.jobs.len() == 1 && list_obj.jobs[0].id == "job-1"
+
+            let get_res = http.call(http.Method.Get, "/api/jobs/job-1")
+            assert get_res.status == 200
+
+            let miss_res = http.call(http.Method.Get, "/api/jobs/job-404")
+            assert miss_res.status == 404
+
+            let del_res = http.call(http.Method.Delete, "/api/jobs/job-1")
+            assert del_res.status == 200
+            let del_body = match del_res.body { .Text(s) => s, _ => "" }
+            assert (std.json.decode<DeleteResponse>(del_body)?).deleted
+
+            let del_again = http.call(http.Method.Delete, "/api/jobs/job-1")
+            assert del_again.status == 404
+
+            let head_pay = http.call(http.Method.Head, "/api/bench-payload/4096")
+            assert head_pay.status == 200
+            assert head_pay.header("Accept-Ranges") is .Some(ar) && ar == "bytes"
+            assert head_pay.header("Content-Length") is .Some(cl) && cl == "4096"
+
+            let range_pay = http.call(http.Method.Get, "/api/bench-payload/4096", "Range: bytes=0-99\r\n")
+            assert range_pay.status == 206
+            assert range_pay.header("Content-Range") is .Some(cr) && cr == "bytes 0-99/4096"
+            let range_len = match range_pay.body { .Bytes(bs) => bs.len(), _ => 0 }
+            assert range_len == 100
+
+            let root_res = http.call(http.Method.Get, "/")
+            assert root_res.status == 200
+            assert root_res.content_type.starts_with("text/html")
+
+            let app_slash = http.call(http.Method.Get, "/app/")
+            assert app_slash.status == 200
+            let app_body = match app_slash.body { .Bytes(bs) => std.text.from_utf8_slice(bs.view_of()) ?? "", _ => "" }
+            assert app_body == "<html>ok</html>"
+
+            let trav_res = http.call(http.Method.Get, "/assets/%2e%2e/secret")
+            assert trav_res.status == 400 || trav_res.status == 403
+        }
+    }
+}

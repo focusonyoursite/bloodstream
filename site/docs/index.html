@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bloodstream Documentation</title>
+  <meta name="description" content="Technical documentation, CLI builder, format selector sandbox, output template playground, pipeline explorer, server API reference, and benchmarks for Bloodstream.">
+  <meta name="theme-color" content="#07080b">
+  <link rel="icon" type="image/svg+xml" href="../assets/icons/favicon.svg">
+  <script src="../assets/theme-lang.js"></script>
+  <link rel="stylesheet" href="../assets/tokens.css">
+  <link rel="stylesheet" href="./docs.css">
+</head>
+<body>
+  <div class="bs-ink-grain" aria-hidden="true"></div>
+  <div id="bs-svg-defs" aria-hidden="true"></div>
+
+  <a class="docs-skip-link" href="#docs-main" data-i18n="skip_to_content">Skip to content</a>
+
+  <header class="bs-header docs-header">
+    <div class="bs-header-inner docs-header-inner">
+      <div class="docs-header-left">
+        <button
+          type="button"
+          class="bs-icon-btn docs-menu-btn"
+          id="docs-drawer-toggle"
+          aria-expanded="false"
+          aria-controls="docs-sidebar"
+          data-i18n-aria="nav_toggle_aria"
+          aria-label="Toggle documentation navigation"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+            <path d="M2 4h12M2 8h12M2 12h12"/>
+          </svg>
+        </button>
+        <a class="bs-brand" href="../" aria-label="Bloodstream home">
+          <img src="../assets/brand/mark.svg" alt="" width="22" height="22">
+          <span class="bs-brand-text">BLOODSTREAM</span>
+        </a>
+      </div>
+
+      <nav class="bs-nav" aria-label="Primary">
+        <a href="../" data-i18n="nav_home">Home</a>
+        <a href="./" aria-current="page" data-i18n="nav_docs">Docs</a>
+        <a href="../app/" data-i18n="nav_app">Web App</a>
+      </nav>
+
+      <div class="bs-controls">
+        <div class="bs-segmented" role="group" aria-label="Language">
+          <button type="button" data-bs-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-bs-lang="nl" aria-pressed="false">NL</button>
+          <button type="button" data-bs-lang="zh" aria-pressed="false">中文</button>
+        </div>
+        <button
+          type="button"
+          class="bs-icon-btn"
+          data-bs-theme-toggle
+          aria-pressed="false"
+          aria-label="Toggle theme"
+          title="Light theme"
+        >
+          <svg class="bs-ico-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="bs-ico-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-backdrop" id="docs-backdrop" hidden></div>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation sections">
+      <div class="docs-sidebar-head">
+        <span class="docs-sidebar-title" data-i18n="sidebar_title">Documentation</span>
+        <button
+          type="button"
+          class="bs-icon-btn docs-drawer-close"
+          id="docs-drawer-close"
+          data-i18n-aria="nav_close_aria"
+          aria-label="Close navigation"
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true">
+            <path d="M3 3l10 10M13 3L3 13"/>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="docs-toc" aria-label="Sections">
+        <a href="#quick-start" data-section="quick-start" data-i18n="toc_quick_start">Quick Start</a>
+        <a href="#cli-reference" data-section="cli-reference" data-i18n="toc_cli">CLI &amp; Builder</a>
+        <a href="#format-selector" data-section="format-selector" data-i18n="toc_formats">Format Selector DSL</a>
+        <a href="#output-templates" data-section="output-templates" data-i18n="toc_templates">Output Templates</a>
+        <a href="#architecture" data-section="architecture" data-i18n="toc_arch">Architecture</a>
+        <a href="#server-api" data-section="server-api" data-i18n="toc_api">HTTP Server API</a>
+        <a href="#clients" data-section="clients" data-i18n="toc_clients">PWA &amp; Extension</a>
+        <a href="#benchmarks" data-section="benchmarks" data-i18n="toc_bench">Benchmarks</a>
+      </nav>
+
+      <div class="docs-sidebar-site-links">
+        <a href="../" data-i18n="nav_home">Home</a>
+        <a href="./" aria-current="page" data-i18n="nav_docs">Docs</a>
+        <a href="../app/" data-i18n="nav_app">Web App</a>
+      </div>
+
+      <div class="docs-sidebar-meta">
+        <div><span>bloodstream</span> <strong>v0.1.0</strong></div>
+        <div><span>toolchain</span> <strong>Blood v0.0.22</strong></div>
+        <div><span>serve</span> <strong>127.0.0.1:7474</strong></div>
+      </div>
+    </aside>
+
+    <main class="docs-main" id="docs-main" tabindex="-1">
+      <div class="docs-page-lead">
+        <h1 class="docs-title" data-i18n="page_title">Bloodstream Documentation</h1>
+        <p class="docs-lead" data-i18n="page_lead">Reference and interactive sandboxes for the Bloodstream CLI, format selector DSL, output templates, local HTTP server, web app, and browser extension.</p>
+      </div>
+
+      <!-- 1. QUICK START -->
+      <section class="docs-section" id="quick-start" aria-labelledby="h-quick-start">
+        <h2 id="h-quick-start" data-i18n="qs_heading">Quick Start</h2>
+        <p data-i18n="qs_intro">Prerequisites: Blood toolchain v0.0.22 (~/.blood/bin/blood), Clang 16+, and lld. Optional runtime tools: ffmpeg/ffprobe for muxing and audio extraction, and curl for TLS 1.2 or proxy fallback transport.</p>
+
+        <h3 data-i18n="qs_build_h">Build from source</h3>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-build" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-build"><code><span class="tk-k">export</span> PATH=<span class="tk-s">"$HOME/.blood/bin:$PATH"</span>
+blood check
+blood lint
+blood test
+blood build bloodstream.main -o ./bloodstream</code></pre>
+        </div>
+
+        <h3 data-i18n="qs_launch_h">Launchers</h3>
+        <p data-i18n="qs_launch_p">Both launchers invoke the compiled binary in the repository root. On Linux or WSL, run.sh builds the binary automatically if missing.</p>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh / cmd</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-launch" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-launch"><code><span class="tk-c"># Linux / WSL</span>
+./run.sh -f <span class="tk-s">"bv*[height&lt;=1080][ext=mp4]+ba/b"</span> <span class="tk-s">"https://example.com/watch"</span>
+
+<span class="tk-c"># Windows (routes through WSL)</span>
+start.bat -f <span class="tk-s">"bestaudio/best"</span> -x --audio-format mp3 <span class="tk-s">"https://example.com/watch"</span></code></pre>
+        </div>
+
+        <h3 data-i18n="qs_serve_h">Start the local daemon and web app</h3>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-serve" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-serve"><code>./bloodstream serve --host 127.0.0.1 --port 7474 --web-dir site --out-dir ./downloads</code></pre>
+        </div>
+
+        <h3 data-i18n="qs_config_h">Default config file</h3>
+        <p data-i18n="qs_config_p">CLI flags placed in $XDG_CONFIG_HOME/bloodstream/config or ~/.config/bloodstream/config are loaded automatically. Lines starting with # are comments; single and double quotes are supported.</p>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>~/.config/bloodstream/config</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-config" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-config"><code><span class="tk-c"># Default download tuning</span>
+--connections <span class="tk-n">8</span>
+-N <span class="tk-n">8</span>
+-o <span class="tk-s">"%(title)s [%(id)s].%(ext)s"</span>
+--embed-metadata</code></pre>
+        </div>
+
+        <aside class="docs-callout" data-tone="warn">
+          <strong data-i18n="qs_tls_title">Pre-alpha TLS note</strong>
+          <span data-i18n="qs_tls_body">Blood v0.0.22 is early pre-alpha. Its built-in pkg/tls stack is unaudited and TLS-1.3-only. In auto mode, Bloodstream routes TLS 1.2 hosts, proxies, browser impersonation, and bot-challenged responses through /usr/bin/curl.</span>
+        </aside>
+      </section>
+
+      <!-- 2. CLI REFERENCE + LIVE COMMAND BUILDER -->
+      <section class="docs-section" id="cli-reference" aria-labelledby="h-cli-ref">
+        <h2 id="h-cli-ref" data-i18n="cli_heading">CLI Reference &amp; Command Builder</h2>
+        <p data-i18n="cli_intro">Configure common options below to assemble a ready-to-run command. All flags and defaults match pkg/cli/args.blood and pkg/model/types.blood.</p>
+
+        <div class="docs-tool" id="cmd-builder">
+          <div class="docs-tool-grid">
+            <label class="docs-field docs-field-wide">
+              <span data-i18n="cb_url">Target URL</span>
+              <input type="url" id="cb-url" value="https://stream.example.org/hls/master.m3u8" spellcheck="false" autocomplete="off">
+            </label>
+
+            <div class="docs-field">
+              <span data-i18n="cb_preset">Format preset</span>
+              <div class="bs-segmented docs-seg-wrap" role="group" aria-label="Format preset" id="cb-presets">
+                <button type="button" data-preset="best" class="is-active" aria-pressed="true" data-i18n="preset_best">Best</button>
+                <button type="button" data-preset="1080p" aria-pressed="false">1080p</button>
+                <button type="button" data-preset="720p" aria-pressed="false">720p</button>
+                <button type="button" data-preset="mp3" aria-pressed="false">MP3</button>
+                <button type="button" data-preset="opus" aria-pressed="false">Opus</button>
+              </div>
+            </div>
+
+            <div class="docs-field">
+              <span data-i18n="cb_backend">HTTP backend</span>
+              <div class="bs-segmented" role="group" aria-label="HTTP backend" id="cb-backend">
+                <button type="button" data-backend="auto" class="is-active" aria-pressed="true">auto</button>
+                <button type="button" data-backend="blood" aria-pressed="false">blood</button>
+                <button type="button" data-backend="curl" aria-pressed="false">curl</button>
+              </div>
+            </div>
+
+            <label class="docs-field">
+              <span class="docs-label-row">
+                <span data-i18n="cb_connections">Connections (--connections)</span>
+                <output id="cb-connections-val" for="cb-connections">8</output>
+              </span>
+              <input type="range" id="cb-connections" min="1" max="16" value="8">
+            </label>
+
+            <label class="docs-field">
+              <span class="docs-label-row">
+                <span data-i18n="cb_fragments">Fragments (-N)</span>
+                <output id="cb-fragments-val" for="cb-fragments">8</output>
+              </span>
+              <input type="range" id="cb-fragments" min="1" max="16" value="8">
+            </label>
+          </div>
+
+          <div class="docs-switch-row" role="group" aria-label="Additional options">
+            <label class="docs-switch"><input type="checkbox" id="cb-audio"> <span data-i18n="cb_opt_audio">Extract audio (-x)</span></label>
+            <label class="docs-switch"><input type="checkbox" id="cb-subs"> <span data-i18n="cb_opt_subs">Subtitles (--write-subs --embed-subs)</span></label>
+            <label class="docs-switch"><input type="checkbox" id="cb-meta" checked> <span data-i18n="cb_opt_meta">Metadata (--embed-metadata)</span></label>
+            <label class="docs-switch"><input type="checkbox" id="cb-chapters"> <span data-i18n="cb_opt_chapters">Chapters (--embed-chapters)</span></label>
+          </div>
+
+          <div class="docs-codeblock docs-output-block">
+            <div class="docs-code-head">
+              <span data-i18n="cb_output_label">Generated command</span>
+              <button type="button" class="docs-copy-btn" data-copy-target="cb-output" data-i18n="copy">Copy</button>
+            </div>
+            <pre id="cb-output" class="docs-cmd-output" aria-live="polite"></pre>
+          </div>
+        </div>
+
+        <h3 data-i18n="cli_table_h">Flag Reference</h3>
+        <div class="docs-filter-bar">
+          <div class="docs-cat-tabs" id="cli-cat-tabs" role="tablist" aria-label="Flag categories">
+            <button type="button" role="tab" aria-selected="true" class="is-active" data-cat="all" data-i18n="cat_all">All</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="format" data-i18n="cat_format">Format</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="output" data-i18n="cat_output">Output</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="network" data-i18n="cat_network">Network</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="auth" data-i18n="cat_auth">Auth</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="subs" data-i18n="cat_subs">Subs &amp; Meta</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="server" data-i18n="cat_server">Server</button>
+            <button type="button" role="tab" aria-selected="false" data-cat="general" data-i18n="cat_general">General</button>
+          </div>
+          <label class="docs-search">
+            <span class="bs-sr-only" data-i18n="cli_search_aria">Filter CLI flags</span>
+            <input type="search" id="cli-search" data-i18n-placeholder="cli_search_ph" placeholder="Filter flags...">
+          </label>
+        </div>
+
+        <div class="bs-table-wrap">
+          <table class="bs-table docs-flag-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_flag">Flag</th>
+                <th data-i18n="th_category">Category</th>
+                <th data-i18n="th_description">Description</th>
+              </tr>
+            </thead>
+            <tbody id="cli-flags-body"></tbody>
+          </table>
+        </div>
+        <p class="docs-empty-note" id="cli-flags-empty" hidden data-i18n="cli_empty">No flags match the current filter.</p>
+      </section>
+
+      <!-- 3. FORMAT SELECTOR DSL SANDBOX -->
+      <section class="docs-section" id="format-selector" aria-labelledby="h-fmt-dsl">
+        <h2 id="h-fmt-dsl" data-i18n="fmt_heading">Format Selector DSL</h2>
+        <p data-i18n="fmt_intro">Selectors support fallback alternatives (/), 2-stream merges (+), keywords (b, w, bv, bv*, ba, ba*, wv, wv*, wa, wa*), exact format IDs, and bracket filters (=, !=, &lt;, &lt;=, &gt;, &gt;=, *=, ^=, $=, optional ?). DRM-protected streams are strictly refused, even when targeted by exact format ID.</p>
+
+        <div class="docs-tool" id="fmt-sandbox">
+          <div class="docs-dsl-row">
+            <label class="docs-field docs-field-grow">
+              <span data-i18n="fmt_expr_label">Selector expression (-f)</span>
+              <input type="text" id="fmt-expr" value="bv*[height<=1080][ext=mp4]+ba/b" spellcheck="false" autocomplete="off">
+            </label>
+            <label class="docs-field docs-field-sort">
+              <span data-i18n="fmt_sort_label">Sort keys (-S, optional)</span>
+              <input type="text" id="fmt-sort" placeholder="e.g. res,fps,+size" spellcheck="false" autocomplete="off">
+            </label>
+          </div>
+
+          <div class="docs-preset-row" id="fmt-presets" role="group" aria-label="Format selector examples">
+            <button type="button" class="docs-expr-btn" data-expr="bv*[height<=1080][ext=mp4]+ba/b">bv*[height&lt;=1080][ext=mp4]+ba/b</button>
+            <button type="button" class="docs-expr-btn" data-expr="bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b">bv*[height&lt;=1080][ext=mp4]+ba[ext=m4a]/b</button>
+            <button type="button" class="docs-expr-btn" data-expr="bestaudio/best">bestaudio/best</button>
+            <button type="button" class="docs-expr-btn" data-expr="bv[fps>=60]+ba">bv[fps&gt;=60]+ba</button>
+            <button type="button" class="docs-expr-btn" data-expr="137+140">137+140</button>
+            <button type="button" class="docs-expr-btn" data-expr="137+140">137+140</button>
+          </div>
+
+          <div class="docs-dsl-result" id="fmt-result" aria-live="polite"></div>
+
+          <div class="bs-table-wrap">
+            <table class="bs-table docs-fmt-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Ext</th>
+                  <th data-i18n="fmt_col_res">Resolution</th>
+                  <th>FPS</th>
+                  <th>Codecs</th>
+                  <th>Proto</th>
+                  <th>TBR</th>
+                  <th>Size</th>
+                  <th data-i18n="fmt_col_state">State</th>
+                </tr>
+              </thead>
+              <tbody id="fmt-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. OUTPUT TEMPLATE PLAYGROUND -->
+      <section class="docs-section" id="output-templates" aria-labelledby="h-tpl">
+        <h2 id="h-tpl" data-i18n="tpl_heading">Output Template Playground</h2>
+        <p data-i18n="tpl_intro">Expand %(field)s tokens, fallback defaults %(field|default)s, and integer zero-padding %(playlist_index)02d. Each expanded value is sanitized independently for Linux and Windows while keeping literal / separators from the template.</p>
+
+        <div class="docs-tool" id="tpl-playground">
+          <div class="docs-tool-grid">
+            <label class="docs-field docs-field-wide">
+              <span data-i18n="tpl_input_label">Output template (-o)</span>
+              <input type="text" id="tpl-input" value="%(uploader|unknown)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s" spellcheck="false" autocomplete="off">
+            </label>
+          </div>
+
+          <div class="docs-preset-row" id="tpl-presets" role="group" aria-label="Template presets">
+            <button type="button" class="docs-expr-btn" data-tpl="%(title)s [%(id)s].%(ext)s">%(title)s [%(id)s].%(ext)s</button>
+            <button type="button" class="docs-expr-btn" data-tpl="%(uploader|unknown)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s">%(uploader|unknown)s/%(playlist_index)02d ...</button>
+            <button type="button" class="docs-expr-btn" data-tpl="%(upload_date)s - %(title)s (%(resolution)s).%(ext)s">%(upload_date)s - %(title)s (%(resolution)s).%(ext)s</button>
+            <button type="button" class="docs-expr-btn" data-tpl="%(title)s [%(duration_string)s] %(series|misc)s.%(ext)s">%(field|default)s</button>
+          </div>
+
+          <div class="docs-tpl-fields">
+            <label class="docs-field"><span>title</span><input type="text" id="tpl-f-title" value="Bloodstream: Fast Media IO? (4K/60)" spellcheck="false"></label>
+            <label class="docs-field"><span>uploader</span><input type="text" id="tpl-f-uploader" value="Lab/Systems: Demo" spellcheck="false"></label>
+            <label class="docs-field"><span>id</span><input type="text" id="tpl-f-id" value="bsDemo01" spellcheck="false"></label>
+            <label class="docs-field"><span>ext</span><input type="text" id="tpl-f-ext" value="mp4" spellcheck="false"></label>
+            <label class="docs-field"><span>upload_date</span><input type="text" id="tpl-f-date" value="20261225" spellcheck="false"></label>
+            <label class="docs-field"><span>duration (s)</span><input type="number" id="tpl-f-dur" value="185" min="0" step="1"></label>
+            <label class="docs-field"><span>playlist_index</span><input type="number" id="tpl-f-idx" value="3" min="0" step="1"></label>
+            <label class="docs-field"><span>resolution</span><input type="text" id="tpl-f-res" value="1920x1080" spellcheck="false"></label>
+          </div>
+
+          <div class="docs-tpl-outputs">
+            <div class="docs-codeblock">
+              <div class="docs-code-head">
+                <span data-i18n="tpl_sanitized_label">Sanitized output path</span>
+                <button type="button" class="docs-copy-btn" data-copy-target="tpl-out-clean" data-i18n="copy">Copy</button>
+              </div>
+              <pre id="tpl-out-clean" class="docs-tpl-pre" aria-live="polite"></pre>
+            </div>
+            <div class="docs-tpl-diff" id="tpl-out-meta" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <h3 data-i18n="tpl_tokens_h">Supported tokens</h3>
+        <div class="bs-table-wrap">
+          <table class="bs-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_token">Token</th>
+                <th data-i18n="th_description">Description</th>
+              </tr>
+            </thead>
+            <tbody id="tpl-tokens-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5. ARCHITECTURE & ANIMATED PIPELINE EXPLAINER -->
+      <section class="docs-section" id="architecture" aria-labelledby="h-arch">
+        <h2 id="h-arch" data-i18n="arch_heading">Architecture &amp; Pipeline</h2>
+        <p data-i18n="arch_intro">Step through the download pipeline from URL input to post-processed output file. Click any stage or use the playback controls.</p>
+
+        <div class="docs-tool" id="pipeline-explorer">
+          <div class="docs-pipe-controls">
+            <button type="button" class="bs-btn" id="pipe-play" data-i18n="pipe_play">Play</button>
+            <button type="button" class="bs-btn bs-btn-ghost" id="pipe-prev" data-i18n="pipe_prev">Previous</button>
+            <button type="button" class="bs-btn bs-btn-ghost" id="pipe-next" data-i18n="pipe_next">Next</button>
+            <button type="button" class="bs-btn bs-btn-ghost" id="pipe-reset" data-i18n="pipe_reset">Reset</button>
+            <span class="docs-pipe-step" id="pipe-counter">1 / 5</span>
+          </div>
+
+          <div class="docs-pipe-svg-wrap">
+            <svg class="docs-pipe-svg" viewBox="0 0 860 156" role="img" aria-label="Bloodstream download pipeline diagram">
+              <defs>
+                <marker id="pipe-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--border-strong)"/>
+                </marker>
+                <marker id="pipe-arrow-active" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--accent)"/>
+                </marker>
+              </defs>
+
+              <!-- Connectors -->
+              <line class="pipe-edge" data-edge="0" x1="146" y1="74" x2="176" y2="74" marker-end="url(#pipe-arrow)"/>
+              <line class="pipe-edge" data-edge="1" x1="316" y1="74" x2="346" y2="74" marker-end="url(#pipe-arrow)"/>
+              <line class="pipe-edge" data-edge="2" x1="486" y1="74" x2="516" y2="74" marker-end="url(#pipe-arrow)"/>
+              <line class="pipe-edge" data-edge="3" x1="656" y1="74" x2="686" y2="74" marker-end="url(#pipe-arrow)"/>
+
+              <!-- Animated flow dots on active edges -->
+              <line class="pipe-flow" data-flow="0" x1="146" y1="74" x2="176" y2="74"/>
+              <line class="pipe-flow" data-flow="1" x1="316" y1="74" x2="346" y2="74"/>
+              <line class="pipe-flow" data-flow="2" x1="486" y1="74" x2="516" y2="74"/>
+              <line class="pipe-flow" data-flow="3" x1="656" y1="74" x2="686" y2="74"/>
+
+              <!-- Stage Nodes -->
+              <g class="pipe-node is-active" data-stage="0" tabindex="0" role="button" aria-label="Stage 1: URL Input">
+                <rect x="8" y="34" width="138" height="80" rx="6"/>
+                <text class="pipe-node-title" x="77" y="66" text-anchor="middle" data-i18n="pipe_n0_title">URL Input</text>
+                <text class="pipe-node-sub" x="77" y="88" text-anchor="middle">pkg/cli</text>
+                <text class="pipe-node-sub" x="77" y="103" text-anchor="middle">args + config</text>
+              </g>
+
+              <g class="pipe-node" data-stage="1" tabindex="0" role="button" aria-label="Stage 2: O(1) Host Router">
+                <rect x="178" y="34" width="138" height="80" rx="6"/>
+                <text class="pipe-node-title" x="247" y="66" text-anchor="middle" data-i18n="pipe_n1_title">Host Router</text>
+                <text class="pipe-node-sub" x="247" y="88" text-anchor="middle">O(1) map</text>
+                <text class="pipe-node-sub" x="247" y="103" text-anchor="middle">pkg/extract_core</text>
+              </g>
+
+              <g class="pipe-node" data-stage="2" tabindex="0" role="button" aria-label="Stage 3: Hybrid Transport">
+                <rect x="348" y="34" width="138" height="80" rx="6"/>
+                <text class="pipe-node-title" x="417" y="66" text-anchor="middle" data-i18n="pipe_n2_title">Hybrid Transport</text>
+                <text class="pipe-node-sub" x="417" y="88" text-anchor="middle">pkg/http | curl</text>
+                <text class="pipe-node-sub" x="417" y="103" text-anchor="middle">pkg/net</text>
+              </g>
+
+              <g class="pipe-node" data-stage="3" tabindex="0" role="button" aria-label="Stage 4: Parallel Download">
+                <rect x="518" y="34" width="138" height="80" rx="6"/>
+                <text class="pipe-node-title" x="587" y="66" text-anchor="middle" data-i18n="pipe_n3_title">Parallel DL</text>
+                <text class="pipe-node-sub" x="587" y="88" text-anchor="middle">Range / HLS / DASH</text>
+                <text class="pipe-node-sub" x="587" y="103" text-anchor="middle">pkg/download</text>
+              </g>
+
+              <g class="pipe-node" data-stage="4" tabindex="0" role="button" aria-label="Stage 5: FFmpeg Post-Processing">
+                <rect x="688" y="34" width="164" height="80" rx="6"/>
+                <text class="pipe-node-title" x="770" y="66" text-anchor="middle" data-i18n="pipe_n4_title">Post-Processing</text>
+                <text class="pipe-node-sub" x="770" y="88" text-anchor="middle">FFmpeg / Subtitles</text>
+                <text class="pipe-node-sub" x="770" y="103" text-anchor="middle">pkg/postproc</text>
+              </g>
+
+              <line x1="8" y1="138" x2="852" y2="138" stroke="var(--border)" stroke-width="1"/>
+              <text x="8" y="152" class="pipe-caption" data-i18n="pipe_footer_note">Structured concurrency via std.tasks with capability grants scoped per workspace package.</text>
+            </svg>
+          </div>
+
+          <div class="docs-pipe-detail" id="pipe-detail" aria-live="polite">
+            <h3 id="pipe-detail-title"></h3>
+            <p id="pipe-detail-body"></p>
+            <div class="docs-pipe-meta">
+              <div><strong data-i18n="pipe_pkg_label">Packages</strong>: <code id="pipe-detail-pkg"></code></div>
+              <div><strong data-i18n="pipe_io_label">Detail</strong>: <span id="pipe-detail-io"></span></div>
+            </div>
+          </div>
+        </div>
+
+        <h3 data-i18n="arch_ws_h">Workspace packages</h3>
+        <div class="bs-table-wrap">
+          <table class="bs-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_package">Package</th>
+                <th data-i18n="th_responsibility">Responsibility</th>
+              </tr>
+            </thead>
+            <tbody id="arch-ws-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 6. HTTP SERVER API + LIVE DAEMON TESTER -->
+      <section class="docs-section" id="server-api" aria-labelledby="h-api">
+        <h2 id="h-api" data-i18n="api_heading">HTTP Server API</h2>
+        <p data-i18n="api_intro">bloodstream serve binds to http://127.0.0.1:7474 by default. CORS is restricted to loopback and browser-extension origins (403 origin_forbidden on untrusted cross-origin requests), output_template is confined to flat filenames (400 invalid_template), private/loopback targets are blocked unless --allow-private-ips is set (400 private_host_blocked), and POST /api/benchmark runs a local loopback transfer test.</p>
+
+        <div class="bs-table-wrap">
+          <table class="bs-table docs-api-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_endpoint">Endpoint</th>
+                <th data-i18n="th_request">Request</th>
+                <th data-i18n="th_response">Response</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>GET /api/health</code></td>
+                <td data-i18n="api_none">none</td>
+                <td><code>{"status":"ok","version":"0.1.0","engine":"blood","port":7474}</code></td>
+              </tr>
+              <tr>
+                <td><code>POST /api/inspect</code></td>
+                <td><code>{"url":"https://..."}</code></td>
+                <td data-i18n="api_resp_inspect">model.MediaInfo JSON</td>
+              </tr>
+              <tr>
+                <td><code>POST /api/download</code></td>
+                <td><code>{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}</code></td>
+                <td><code>{"job_id":"job-1","status":"running"}</code></td>
+              </tr>
+              <tr>
+                <td><code>GET /api/jobs</code></td>
+                <td data-i18n="api_none">none</td>
+                <td><code>{"jobs":[{"id":"...","url":"...","status":"running|done|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}</code></td>
+              </tr>
+              <tr>
+                <td><code>GET /api/jobs/{id}</code></td>
+                <td data-i18n="api_none">none</td>
+                <td data-i18n="api_resp_job">Single job object or 404</td>
+              </tr>
+              <tr>
+                <td><code>DELETE /api/jobs/{id}</code></td>
+                <td data-i18n="api_none">none</td>
+                <td><code>{"deleted":true}</code> / <code>404</code></td>
+              </tr>
+              <tr>
+                <td><code>POST /api/benchmark</code></td>
+                <td><code>{"size_mib":16,"connections":8,"mode":"range"}</code></td>
+                <td><code>{"parallel_mib_s":...,"baseline_mib_s":...,"speedup":...,"verified_bytes":16777216}</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 data-i18n="api_tester_h">Live daemon check</h3>
+        <div class="docs-tool" id="daemon-tester">
+          <div class="docs-daemon-row">
+            <label class="docs-field docs-field-grow">
+              <span data-i18n="api_base_label">Daemon URL</span>
+              <input type="url" id="daemon-url" value="http://127.0.0.1:7474" spellcheck="false" autocomplete="off">
+            </label>
+            <button type="button" class="bs-btn" id="daemon-ping" data-i18n="api_ping_btn">Ping /api/health</button>
+          </div>
+          <div class="docs-daemon-status" id="daemon-status" aria-live="polite" data-state="idle">
+            <span class="docs-status-dot" aria-hidden="true"></span>
+            <span id="daemon-status-text" data-i18n="api_idle">Not checked yet. Start the daemon locally and ping to verify connectivity.</span>
+          </div>
+          <pre class="docs-daemon-json" id="daemon-json" hidden></pre>
+        </div>
+
+        <h3 data-i18n="api_curl_h">Example curl requests</h3>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-api-curl" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-api-curl"><code>curl http://127.0.0.1:7474/api/health
+
+curl -X POST http://127.0.0.1:7474/api/inspect \
+  -H <span class="tk-s">"Content-Type: application/json"</span> \
+  -d <span class="tk-s">'{"url":"https://stream.example.org/hls/master.m3u8"}'</span>
+
+curl -X POST http://127.0.0.1:7474/api/download \
+  -H <span class="tk-s">"Content-Type: application/json"</span> \
+  -d <span class="tk-s">'{"url":"https://example.com/video","connections":8,"concurrent_fragments":8}'</span></code></pre>
+        </div>
+      </section>
+
+      <!-- 7. GUI / PWA & BROWSER EXTENSION -->
+      <section class="docs-section" id="clients" aria-labelledby="h-clients">
+        <h2 id="h-clients" data-i18n="clients_heading">GUI / PWA &amp; Browser Extension</h2>
+        <p data-i18n="clients_intro">Use the browser-based web app for interactive format inspection and download tracking, or send media straight from any tab using the Manifest V3 extension.</p>
+
+        <h3 data-i18n="pwa_h">Installing the Web App (PWA)</h3>
+        <ol class="docs-steps">
+          <li data-i18n="pwa_s1">Start the local server with ./bloodstream serve (default port 7474).</li>
+          <li data-i18n="pwa_s2">Open http://127.0.0.1:7474/app/ in a Chromium browser or Safari.</li>
+          <li data-i18n="pwa_s3">Use the browser install icon or Add to Home Screen action to pin the app. When the daemon is offline, the interface falls back to local CLI command generation.</li>
+        </ol>
+
+        <h3 data-i18n="ext_h">Loading the unpacked MV3 extension</h3>
+        <ol class="docs-steps">
+          <li data-i18n="ext_s1">Chrome, Edge, or Brave: open chrome://extensions (or edge://extensions), enable Developer mode, click Load unpacked, and select the ext/ directory.</li>
+          <li data-i18n="ext_s2">Firefox: open about:debugging#/runtime/this-firefox, click Load Temporary Add-on, and select ext/manifest.json.</li>
+          <li data-i18n="ext_s3">Right-click any page, link, video, or audio element and pick Send to Bloodstream, or click the toolbar icon to choose a preset and detected stream.</li>
+        </ol>
+
+        <h3 data-i18n="ext_cfg_h">Configuring the daemon URL</h3>
+        <p data-i18n="ext_cfg_p">Open the extension Options page from the popup gear icon to set the daemon URL (default http://127.0.0.1:7474), default format preset, connection count, HTTP backend, output template, language, and theme. Settings persist in chrome.storage.local.</p>
+      </section>
+
+      <!-- 8. BENCHMARKS & METHODOLOGY -->
+      <section class="docs-section" id="benchmarks" aria-labelledby="h-bench">
+        <h2 id="h-bench" data-i18n="bench_heading">Benchmarks &amp; Methodology</h2>
+        <p data-i18n="bench_intro">Measured locally on Linux x86-64 (WSL2) with Blood v0.0.22, Clang 21.1.8, and Python 3.14.4. All throughput tests run against loopback HTTP endpoints to isolate runtime and scheduler overhead.</p>
+
+        <div class="docs-bench-bars" id="bench-bars">
+          <div class="docs-bench-group">
+            <div class="docs-bench-label">
+              <strong data-i18n="bm_startup_title">--version cold startup (lower is better)</strong>
+              <span>144x</span>
+            </div>
+            <div class="docs-bar-row">
+              <span>Bloodstream</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-bs" data-pct="0.7"></div></div>
+              <strong>1.5 ms</strong>
+            </div>
+            <div class="docs-bar-row">
+              <span>Python CLI baseline</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-base" data-pct="100"></div></div>
+              <span>216.0 ms</span>
+            </div>
+          </div>
+
+          <div class="docs-bench-group">
+            <div class="docs-bench-label">
+              <strong data-i18n="bm_range_title">50 MiB local Range download, 8 conn (higher is better)</strong>
+              <span>9.8x</span>
+            </div>
+            <div class="docs-bar-row">
+              <span>Bloodstream</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-bs" data-pct="100"></div></div>
+              <strong>497.4 MiB/s</strong>
+            </div>
+            <div class="docs-bar-row">
+              <span>Single-stream HTTP</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-base" data-pct="10.2"></div></div>
+              <span>50.6 MiB/s</span>
+            </div>
+          </div>
+
+          <div class="docs-bench-group">
+            <div class="docs-bench-label">
+              <strong data-i18n="bm_hls_title">32-segment HLS, 16 MiB, -N 8 (higher is better)</strong>
+              <span>5.9x</span>
+            </div>
+            <div class="docs-bar-row">
+              <span>Bloodstream</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-bs" data-pct="100"></div></div>
+              <strong>70.2 MiB/s</strong>
+            </div>
+            <div class="docs-bar-row">
+              <span>Sequential HLS</span>
+              <div class="docs-bar-track"><div class="docs-bar docs-bar-base" data-pct="17.1"></div></div>
+              <span>12.0 MiB/s</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-table-wrap">
+          <table class="bs-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_metric">Metric</th>
+                <th>Bloodstream</th>
+                <th data-i18n="th_baseline">Baseline</th>
+                <th data-i18n="th_ratio">Factor</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="bm_row_ver">--version cold startup (median of 10)</td>
+                <td><strong>1.5 ms</strong></td>
+                <td>216.0 ms (Python CLI baseline)</td>
+                <td><strong>144x</strong></td>
+              </tr>
+              <tr>
+                <td data-i18n="bm_row_help">--help cold startup (median of 10)</td>
+                <td><strong>1.5 ms</strong></td>
+                <td>216.7 ms (Python CLI baseline)</td>
+                <td><strong>144x</strong></td>
+              </tr>
+              <tr>
+                <td data-i18n="bm_row_range">50 MiB local Range download (8 conn)</td>
+                <td><strong>101 ms (497.4 MiB/s)</strong></td>
+                <td>989 ms (50.6 MiB/s, Single-stream HTTP)</td>
+                <td><strong>9.8x</strong></td>
+              </tr>
+              <tr>
+                <td data-i18n="bm_row_hls">32-segment HLS, 16 MiB (-N 8)</td>
+                <td><strong>228 ms (70.2 MiB/s)</strong></td>
+                <td>1334 ms (12.0 MiB/s, Sequential HLS)</td>
+                <td><strong>5.9x</strong></td>
+              </tr>
+              <tr>
+                <td data-i18n="bm_row_bin">Compiled binary size</td>
+                <td><strong>9.6 MiB</strong></td>
+                <td data-i18n="bm_val_runtime">Python interpreter + dependencies</td>
+                <td>n/a</td>
+              </tr>
+              <tr>
+                <td data-i18n="bm_row_loc">Codebase size (pure Blood)</td>
+                <td><strong>14,403 LOC (53 files)</strong></td>
+                <td>Blood</td>
+                <td>n/a</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 data-i18n="bm_repro_h">Reproducing benchmarks</h3>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-bench" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-bench"><code>python3 bench/run.py</code></pre>
+        </div>
+        <p class="docs-muted-note" data-i18n="bm_repro_note">Note: bench/run.py reports startup, Range, and HLS measurements using local loopback servers. Results vary by CPU, disk I/O, and compiler version.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="bs-footer">
+    <div class="bs-footer-inner">
+      <span>Bloodstream Documentation (v0.1.0) - Open-source Blood v0.0.22 showcase. Independent of Anomaly / blood-lang.org. See NOTICE.</span>
+      <div class="bs-footer-links">
+        <a href="../" data-i18n="nav_home">Home</a>
+        <a href="./" data-i18n="nav_docs">Docs</a>
+        <a href="../app/" data-i18n="nav_app">Web App</a>
+        <a href="#quick-start" data-i18n="back_top">Back to top</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./i18n-docs.js"></script>
+  <script src="./docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,572 @@
+namespace net
+
+/// In-memory cookie jar supporting Netscape `cookies.txt`, RFC 6265 matching, and browser SQLite loading.
+@derive(Eq, Show)
+pub struct CookieJar {
+    pub cookies: Vec<model.Cookie> = []
+}
+
+/// Create an empty `CookieJar`.
+pub fn CookieJar.new() -> CookieJar {
+    CookieJar { cookies: [] }
+}
+
+/// Number of cookies stored in `jar`.
+pub fn CookieJar.len(jar: CookieJar) -> u64 {
+    jar.cookies.len()
+}
+
+/// Whether `jar` contains no cookies.
+pub fn CookieJar.is_empty(jar: CookieJar) -> bool {
+    jar.cookies.is_empty()
+}
+
+/// Insert or replace a cookie matching `(domain, path, name)` (case-insensitive domain).
+pub fn CookieJar.add(mut jar: CookieJar, move cookie: model.Cookie) {
+    let dom = model.ascii_lower(cookie.domain)
+    for i in 0..jar.cookies.len() {
+        if model.ascii_lower(jar.cookies[i].domain) == dom
+            && jar.cookies[i].path == cookie.path
+            && jar.cookies[i].name == cookie.name {
+            jar.cookies[i] = move cookie
+            return
+        }
+    }
+    jar.cookies.push(move cookie)
+}
+
+/// Merge all cookies from `other` into `jar` (newer entries replace matching keys).
+pub fn CookieJar.extend(mut jar: CookieJar, other: CookieJar) {
+    for c in other.cookies {
+        jar.add(c.clone())
+    }
+}
+
+priv fn parse_bool_token(s: str) -> bool {
+    let low = model.ascii_lower(s.trim())
+    low == "true" || low == "1" || low == "yes"
+}
+
+/// Parse a Netscape HTTP Cookie File (`cookies.txt`), preserving `#HttpOnly_` entries.
+pub fn parse_netscape_cookies(text: str) -> CookieJar {
+    let jar = CookieJar.new()
+    let lines = text.lines()
+    for raw_line in lines {
+        let line = raw_line.trim()
+        if line.is_empty() { continue }
+        let body = if line.starts_with("#HttpOnly_") {
+            line[10..line.len()].clone()
+        } else if line.starts_with("#") {
+            continue
+        } else {
+            line.clone()
+        }
+        let parts = body.split("\t")
+        if parts.len() < 7 { continue }
+        let domain = parts[0].trim()
+        if domain.is_empty() { continue }
+        let include_subdomains = parse_bool_token(parts[1]) || domain.starts_with(".")
+        let path_raw = parts[2].trim()
+        let path = if path_raw.is_empty() { "/" } else { path_raw }
+        let secure = parse_bool_token(parts[3])
+        let expires = std.num.parse_i64(parts[4].trim()) ?? 0
+        let name = parts[5].clone()
+        if name.is_empty() { continue }
+        // Preserve tabs if a value ever contained them.
+        let value = if parts.len() == 7 {
+            parts[6].clone()
+        } else {
+            let vb = std.bytes.Bytes.new()
+            for j in 6..parts.len() {
+                if j > 6 { vb.push_byte('\t') }
+                vb.push_str(parts[j])
+            }
+            vb.to_str() ?? parts[6].clone()
+        }
+        jar.add(model.Cookie {
+            domain,
+            include_subdomains,
+            path,
+            secure,
+            expires,
+            name,
+            value,
+        })
+    }
+    jar
+}
+
+/// Serialize `jar` into Netscape `cookies.txt` format.
+pub fn format_netscape_cookies(jar: CookieJar) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("# Netscape HTTP Cookie File\n")
+    for c in jar.cookies {
+        let inc = if c.include_subdomains { "TRUE" } else { "FALSE" }
+        let sec = if c.secure { "TRUE" } else { "FALSE" }
+        let p = if c.path.is_empty() { "/" } else { c.path }
+        out.push_str(c.domain)
+        out.push_byte('\t')
+        out.push_str(inc)
+        out.push_byte('\t')
+        out.push_str(p)
+        out.push_byte('\t')
+        out.push_str(sec)
+        out.push_byte('\t')
+        out.push_i64(c.expires)
+        out.push_byte('\t')
+        out.push_str(c.name)
+        out.push_byte('\t')
+        out.push_str(c.value)
+        out.push_byte('\n')
+    }
+    out.to_str() ?? "# Netscape HTTP Cookie File\n"
+}
+
+/// Load a Netscape `cookies.txt` file from disk.
+pub fn load_cookies_file(path: str) -> CookieJar needs { std.sys.Fs } fails { model.AppError } {
+    let text = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => fail model.io_err("cannot read cookies file: $path"),
+        std.Malformed { .. } => fail model.parse_err("cookies file is not valid UTF-8: $path"),
+    }
+    parse_netscape_cookies(text)
+}
+
+/// Save `jar` as a Netscape `cookies.txt` file.
+pub fn save_cookies_file(jar: CookieJar, path: str) needs { std.sys.Fs } fails { model.AppError } {
+    let text = format_netscape_cookies(jar)
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch {
+        e => fail model.io_err("cannot write cookies file $path: ${std.text.show(e)}")
+    }
+}
+
+/// Extract URL request path (excluding query string and fragment), defaulting to `"/"`.
+priv fn extract_url_path(url: str) -> str {
+    let start = match (try url.find("://")).ok() {
+        .Some(i) => i + 3
+        .None => 0
+    }
+    let rest = url[start..url.len()]
+    let path_start = rest.len()
+    for i in 0..rest.len() {
+        let c = rest.byte(i)
+        if c == '/' {
+            path_start = i
+            break
+        }
+        if c == '?' || c == '#' {
+            return "/"
+        }
+    }
+    if path_start >= rest.len() { return "/" }
+    let tail = rest[path_start..rest.len()]
+    let end = tail.len()
+    for i in 0..tail.len() {
+        let c = tail.byte(i)
+        if c == '?' || c == '#' {
+            end = i
+            break
+        }
+    }
+    if end == 0 { "/" } else { tail[0..end].clone() }
+}
+
+/// Whether `c` matches `(host, path, is_https)` at Unix timestamp `now_unix` per RFC 6265.
+pub fn cookie_matches(c: model.Cookie, host: str, path: str, is_https: bool, now_unix: i64) -> bool {
+    if c.name.is_empty() { return false }
+    if c.expires > 0 && now_unix > 0 && c.expires <= now_unix { return false }
+    if c.secure && !is_https { return false }
+    let req_host = model.ascii_lower(host.trim())
+    let raw_dom = model.ascii_lower(c.domain.trim())
+    if req_host.is_empty() || raw_dom.is_empty() { return false }
+    let starts_dot = raw_dom.starts_with(".")
+    let clean_dom = if starts_dot && raw_dom.len() > 1 {
+        raw_dom[1..raw_dom.len()].clone()
+    } else {
+        raw_dom.clone()
+    }
+    let domain_ok = if c.include_subdomains || starts_dot {
+        req_host == clean_dom || (req_host.len() > clean_dom.len() && req_host.ends_with(".$clean_dom"))
+    } else {
+        req_host == clean_dom
+    }
+    if !domain_ok { return false }
+    let c_path = if c.path.is_empty() { "/" } else { c.path }
+    let req_path = if path.is_empty() { "/" } else { path }
+    if req_path == c_path { return true }
+    if req_path.starts_with(c_path) {
+        if c_path.ends_with("/") { return true }
+        if req_path.len() > c_path.len() && req_path.byte(c_path.len()) == '/' {
+            return true
+        }
+    }
+    false
+}
+
+/// Build the `Cookie:` header value for `url` at Unix epoch seconds `now_unix`,
+/// ordering longer cookie paths first per RFC 6265 §5.4.
+pub fn cookie_header_for_url(jar: CookieJar, url: str, now_unix: i64) -> Option<str> {
+    if jar.cookies.is_empty() { return .None }
+    let scheme = model.extract_scheme(url)
+    let is_https = scheme == "https" || scheme == "wss"
+    let host = model.extract_host(url)
+    let path = extract_url_path(url)
+    let matched: Vec<model.Cookie> = []
+    for c in jar.cookies {
+        if cookie_matches(c, host, path, is_https, now_unix) {
+            matched.push(c.clone())
+        }
+    }
+    if matched.is_empty() { return .None }
+    // Sort by descending path length (insertion sort keeps relative order stable).
+    for i in 1..matched.len() {
+        let key = matched[i].clone()
+        let key_len = key.path.len()
+        let j = i
+        while j > 0 && matched[j - 1].path.len() < key_len {
+            matched[j] = matched[j - 1].clone()
+            j -= 1
+        }
+        matched[j] = move key
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..matched.len() {
+        if i > 0 { out.push_str("; ") }
+        out.push_str(matched[i].name)
+        out.push_byte('=')
+        out.push_str(matched[i].value)
+    }
+    .Some(out.to_str() ?? "")
+}
+
+/// Default directory path for a cookie's path attribute per RFC 6265 §5.1.4.
+priv fn default_cookie_path(req_path: str) -> str {
+    if req_path.is_empty() || !req_path.starts_with("/") { return "/" }
+    let last_slash: u64 = 0
+    for i in 0..req_path.len() {
+        if req_path.byte(i) == '/' { last_slash = i }
+    }
+    if last_slash == 0 { "/" } else { req_path[0..last_slash].clone() }
+}
+
+/// Parse a `Set-Cookie` response header value relative to `req_url`.
+/// Handles `Domain`, `Path`, `Secure`, and `Max-Age` (falls back to session cookie when `Expires` date is unparsed).
+pub fn parse_set_cookie(set_cookie_val: str, req_url: str, now_unix: i64) -> Option<model.Cookie> {
+    let parts = set_cookie_val.split(";")
+    if parts.is_empty() { return .None }
+    let first = parts[0].trim()
+    let eq = (try first.find("=")).ok() ?? return .None
+    if eq == 0 { return .None }
+    let name = first[0..eq].trim()
+    if name.is_empty() { return .None }
+    let value = first[(eq + 1)..first.len()].trim()
+    let host = model.extract_host(req_url)
+    let domain = host.clone()
+    let include_subdomains = false
+    let path = default_cookie_path(extract_url_path(req_url))
+    let secure = false
+    let expires: i64 = 0
+    for i in 1..parts.len() {
+        let attr = parts[i].trim()
+        if attr.is_empty() { continue }
+        let low_attr = model.ascii_lower(attr)
+        if low_attr == "secure" {
+            secure = true
+            continue
+        }
+        let a_eq = match (try attr.find("=")).ok() {
+            .Some(idx) => idx
+            .None => continue
+        }
+        let k = model.ascii_lower(attr[0..a_eq].trim())
+        let v = attr[(a_eq + 1)..attr.len()].trim()
+        if k == "domain" && !v.is_empty() {
+            let d_low = model.ascii_lower(v)
+            include_subdomains = true
+            domain = if d_low.starts_with(".") { d_low } else { ".$d_low" }
+        } else if k == "path" && v.starts_with("/") {
+            path = v
+        } else if k == "max-age" {
+            match (try std.num.parse_i64(v)).ok() {
+                .Some(secs) => {
+                    expires = if secs <= 0 { 1 } else { now_unix + secs }
+                },
+                .None => {},
+            }
+        }
+    }
+    if domain.is_empty() { return .None }
+    .Some(model.Cookie {
+        domain,
+        include_subdomains,
+        path,
+        secure,
+        expires,
+        name,
+        value,
+    })
+}
+
+priv fn cell_to_str(rows: bsqlite.RowSet, row: u64, col: u64) -> str {
+    match rows.cell(row, col) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s,
+            .None => "",
+        },
+        .None => "",
+    }
+}
+
+priv fn cell_to_i64(rows: bsqlite.RowSet, row: u64, col: u64) -> i64 {
+    match rows.cell(row, col) {
+        .Some(v) => v.as_i64() ?? 0,
+        .None => 0,
+    }
+}
+
+priv fn cell_blob_non_empty(rows: bsqlite.RowSet, row: u64, col: u64) -> bool {
+    match rows.cell(row, col) {
+        .Some(v) => match v.as_blob() {
+            .Some(b) => b.len() > 0,
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+/// Read Firefox `moz_cookies` table from an open `bsqlite.Database`.
+pub fn read_firefox_cookies_db(mut db: bsqlite.Database) -> CookieJar needs { std.sys.Fs } fails { model.AppError } {
+    let rows = db.query("SELECT host, isSecure, path, expiry, name, value FROM moz_cookies") catch {
+        e => fail model.parse_err("failed to query Firefox moz_cookies: ${bsqlite.error_text(e)}")
+    }
+    let jar = CookieJar.new()
+    for r in 0..rows.len() {
+        let host = cell_to_str(rows, r, 0)
+        let is_secure = cell_to_i64(rows, r, 1) != 0
+        let path_raw = cell_to_str(rows, r, 2)
+        let raw_exp = cell_to_i64(rows, r, 3)
+        // Newer Firefox builds can store expiry in milliseconds.
+        let expires = if raw_exp > 100_000_000_000 { raw_exp / 1000 } else { raw_exp }
+        let name = cell_to_str(rows, r, 4)
+        let value = cell_to_str(rows, r, 5)
+        if host.is_empty() || name.is_empty() { continue }
+        jar.add(model.Cookie {
+            domain: host.clone(),
+            include_subdomains: host.starts_with("."),
+            path: if path_raw.is_empty() { "/" } else { path_raw },
+            secure: is_secure,
+            expires,
+            name,
+            value,
+        })
+    }
+    jar
+}
+
+/// Convert Chromium `expires_utc` (microseconds since 1601-01-01 UTC) to Unix epoch seconds.
+pub fn chromium_expiry_to_unix(expires_utc: i64) -> i64 {
+    if expires_utc <= 0 { return 0 }
+    let secs = expires_utc / 1_000_000
+    let epoch_delta: i64 = 11_644_473_600
+    if secs <= epoch_delta { 0 } else { secs - epoch_delta }
+}
+
+/// Read Chromium/Chrome/Brave/Edge `cookies` table from an open `bsqlite.Database`.
+/// Returns `(jar, encrypted_skipped_count)` for unencrypted vs encrypted values.
+pub fn read_chromium_cookies_db(mut db: bsqlite.Database) -> (CookieJar, u64) needs { std.sys.Fs } fails { model.AppError } {
+    let rows = db.query("SELECT host_key, is_secure, path, expires_utc, name, value, encrypted_value FROM cookies") catch {
+        e => fail model.parse_err("failed to query Chromium cookies table: ${bsqlite.error_text(e)}")
+    }
+    let jar = CookieJar.new()
+    let encrypted_skipped: u64 = 0
+    for r in 0..rows.len() {
+        let host = cell_to_str(rows, r, 0)
+        let is_secure = cell_to_i64(rows, r, 1) != 0
+        let path_raw = cell_to_str(rows, r, 2)
+        let expires = chromium_expiry_to_unix(cell_to_i64(rows, r, 3))
+        let name = cell_to_str(rows, r, 4)
+        let value = cell_to_str(rows, r, 5)
+        let has_enc = cell_blob_non_empty(rows, r, 6)
+        if host.is_empty() || name.is_empty() { continue }
+        if value.is_empty() && has_enc {
+            encrypted_skipped += 1
+            continue
+        }
+        jar.add(model.Cookie {
+            domain: host.clone(),
+            include_subdomains: host.starts_with("."),
+            path: if path_raw.is_empty() { "/" } else { path_raw },
+            secure: is_secure,
+            expires,
+            name,
+            value,
+        })
+    }
+    (jar, encrypted_skipped)
+}
+
+/// Parse browser cookie spec `browser[:profile][+keyring]` into `(browser, profile)`.
+pub fn parse_browser_spec(spec: str) -> (str, str) {
+    let trimmed = spec.trim()
+    let no_keyring = match (try trimmed.find("+")).ok() {
+        .Some(i) => trimmed[0..i].clone()
+        .None => trimmed.clone()
+    }
+    match (try no_keyring.find(":")).ok() {
+        .Some(i) => (
+            model.ascii_lower(no_keyring[0..i].trim()),
+            no_keyring[(i + 1)..no_keyring.len()].trim(),
+        ),
+        .None => (model.ascii_lower(no_keyring.trim()), ""),
+    }
+}
+
+priv fn first_existing_file(candidates: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    for p in candidates {
+        match (try std.sys.Fs.exists(p)) {
+            .Ok(true) => return .Some(p.clone()),
+            _ => {},
+        }
+    }
+    .None
+}
+
+priv fn find_firefox_cookies_db(home: str, profile: str) -> Option<str> needs { std.sys.Fs } {
+    if !profile.is_empty() && profile.contains("/") {
+        let direct = if profile.ends_with(".sqlite") { profile.clone() } else { "$profile/cookies.sqlite" }
+        return first_existing_file([direct])
+    }
+    let root = "$home/.mozilla/firefox"
+    if !profile.is_empty() {
+        let direct = "$root/$profile/cookies.sqlite"
+        if first_existing_file([direct]) is .Some(found) {
+            return .Some(found)
+        }
+    }
+    let entries = (try std.sys.Fs.list(root)).ok() ?? return .None
+    let fallback: Option<str> = .None
+    for entry in entries {
+        let cand = "$root/${entry.name}/cookies.sqlite"
+        if !profile.is_empty() && !entry.name.contains(profile) {
+            continue
+        }
+        match (try std.sys.Fs.exists(cand)) {
+            .Ok(true) => {
+                if entry.name.ends_with(".default-release") {
+                    return .Some(cand)
+                }
+                if fallback is .None {
+                    fallback = .Some(cand)
+                }
+            },
+            _ => {},
+        }
+    }
+    fallback
+}
+
+priv fn find_chromium_cookies_db(browser: str, config_home: str, profile: str) -> Option<str> needs { std.sys.Fs } {
+    let base = match browser {
+        "chrome" => "$config_home/google-chrome",
+        "chromium" => "$config_home/chromium",
+        "brave" => "$config_home/BraveSoftware/Brave-Browser",
+        "edge" => "$config_home/microsoft-edge",
+        _ => return .None,
+    }
+    let prof = if profile.is_empty() { "Default" } else { profile }
+    if prof.contains("/") {
+        return first_existing_file(["$prof/Cookies", "$prof/Network/Cookies", prof.clone()])
+    }
+    first_existing_file([
+        "$base/$prof/Cookies",
+        "$base/$prof/Network/Cookies",
+    ])
+}
+
+/// Copy `db_path` (plus `-wal` and `-shm` sidecars if present) to a temp path and open with `bsqlite`.
+priv fn load_cookies_from_sqlite_path(db_path: str, is_firefox: bool) -> CookieJar needs { std.sys.Fs, std.sys.Env } fails { model.AppError } {
+    let exists = (try std.sys.Fs.exists(db_path)).ok() ?? false
+    if !exists {
+        fail model.config_err("browser cookie database not found: $db_path")
+    }
+    // Try opening directly first; if locked/busy, copy to a temp file and retry.
+    let copied = false
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? "/tmp"
+    let tmp_db = "$tmp_dir/bloodstream-cookies-copy.sqlite"
+    let tmp_wal = "$tmp_db-wal"
+    let tmp_shm = "$tmp_db-shm"
+    defer {
+        if copied {
+            let _ = try std.sys.Fs.remove(tmp_db)
+            let _ = try std.sys.Fs.remove(tmp_wal)
+            let _ = try std.sys.Fs.remove(tmp_shm)
+        }
+    }
+    let db = match (try bsqlite.Database.open(db_path)) {
+        .Ok(d) => move d,
+        .Err(first_err) => {
+            if !(first_err is .Busy) && !(first_err is .Io) {
+                fail model.config_err("cannot open cookie database $db_path: ${bsqlite.error_text(first_err)}")
+            }
+            let _ = std.sys.Fs.copy_file(db_path, tmp_db) catch {
+                e => fail model.io_err("cookie DB $db_path is locked and copy failed: ${std.text.show(e)}")
+            }
+            copied = true
+            let wal_src = "$db_path-wal"
+            if ((try std.sys.Fs.exists(wal_src)).ok() ?? false) {
+                match (try std.sys.Fs.copy_file(wal_src, tmp_wal)) {
+                    .Ok(_) => {},
+                    .Err(_) => {},
+                }
+            }
+            let shm_src = "$db_path-shm"
+            if ((try std.sys.Fs.exists(shm_src)).ok() ?? false) {
+                match (try std.sys.Fs.copy_file(shm_src, tmp_shm)) {
+                    .Ok(_) => {},
+                    .Err(_) => {},
+                }
+            }
+            bsqlite.Database.open(tmp_db) catch {
+                e => fail model.config_err("cannot open copied cookie database $db_path: ${bsqlite.error_text(e)}")
+            }
+        },
+    }
+    defer bsqlite.Database.close(move db)
+    if is_firefox {
+        return read_firefox_cookies_db(mut db)?
+    }
+    let (jar, encrypted_skipped) = read_chromium_cookies_db(mut db)?
+    if jar.is_empty() && encrypted_skipped > 0 {
+        fail model.config_err("found $encrypted_skipped encrypted Chromium cookies in $db_path; OS keyring decryption is not supported in Blood: export Netscape cookies.txt or use Firefox")
+    }
+    jar
+}
+
+/// Load cookies from a browser profile spec (`firefox`, `chrome`, `chromium`, `brave`, `edge`,
+/// optionally `:profile`), or a direct path to a `.sqlite` database.
+pub fn load_browser_cookies(spec: str) -> CookieJar needs { std.sys.Fs, std.sys.Env } fails { model.AppError } {
+    let trimmed = spec.trim()
+    if trimmed.is_empty() {
+        fail model.config_err("empty --cookies-from-browser specification")
+    }
+    if trimmed.contains("/") || trimmed.ends_with(".sqlite") {
+        let is_ff = !model.ascii_lower(trimmed).ends_with("/cookies")
+        return load_cookies_from_sqlite_path(trimmed, is_ff)?
+    }
+    let (browser, profile) = parse_browser_spec(trimmed)
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() {
+        fail model.config_err("HOME is not set; cannot locate browser profile for '$browser'")
+    }
+    let config_home = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    if browser == "firefox" || browser == "librewolf" || browser == "zen" {
+        let db_path = find_firefox_cookies_db(home, profile) ?? fail model.config_err("Firefox cookies.sqlite not found under $home/.mozilla/firefox")
+        return load_cookies_from_sqlite_path(db_path, true)?
+    }
+    if browser == "chrome" || browser == "chromium" || browser == "brave" || browser == "edge" {
+        let db_path = find_chromium_cookies_db(browser, config_home, profile) ?? fail model.config_err("Chromium cookies database not found for '$browser' (profile '${if profile.is_empty() { "Default" } else { profile }}')")
+        return load_cookies_from_sqlite_path(db_path, false)?
+    }
+    fail model.config_err("unsupported browser '$browser' (supported: firefox, chrome, chromium, brave, edge)")
+}

@@ -1,0 +1,92 @@
+namespace extract_core
+
+/// Validate that a plugin path refers strictly to a local filesystem executable
+/// (never a URL, remote repository, or string with control characters).
+pub fn validate_local_plugin_path(raw: str) -> str fails { model.AppError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        fail model.config_err("plugin path is empty")
+    }
+    if trimmed.len() > 1024 {
+        fail model.config_err("plugin path exceeds maximum length")
+    }
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b < 0x20u8 || b == 0x7fu8 {
+            fail model.config_err("plugin path contains control characters")
+        }
+    }
+    let low = model.ascii_lower(trimmed)
+    if low.contains("://") || low.starts_with("data:") || low.starts_with("javascript:") {
+        fail model.config_err("remote plugin URLs are forbidden; pass a local executable path")
+    }
+    trimmed.clone()
+}
+
+/// Execute a user-supplied local plugin binary (`<plugin> --extract <url>`) directly
+/// without a shell, parse its stdout JSON as `model.MediaInfo`, and reject DRM or
+/// non-HTTP(S) format URLs.
+pub fn run_local_plugin(plugin_path: str, url: str) -> model.MediaInfo needs { std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    let clean_path = validate_local_plugin_path(plugin_path)?
+    let clean_url = url.trim()
+    let scheme = model.extract_scheme(clean_url)
+    if scheme != "http" && scheme != "https" {
+        fail model.invalid_url_err("unsupported URL scheme for plugin: $clean_url")
+    }
+    let exists = (try std.sys.Fs.exists(clean_path)).ok() ?? false
+    if !exists {
+        fail model.config_err("local plugin not found: $clean_path")
+    }
+    let cmd = std.sys.command(clean_path)
+    std.sys.arg(mut cmd, "--extract")
+    std.sys.arg(mut cmd, clean_url)
+    std.sys.timeout(mut cmd, 15_000_000_000)
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { kind, path } => {
+            let _ = path
+            fail model.process_err("failed to execute local plugin '$clean_path': ${kind.message()}")
+        }
+        std.sys.Nonzero { output } => {
+            let detail = output.stderr.trim()
+            if output.timed_out {
+                fail model.process_err("local plugin timed out after 15s")
+            }
+            if detail.is_empty() {
+                fail model.extractor_err("local plugin exited with non-zero status")
+            }
+            fail model.extractor_err("local plugin failed: $detail")
+        }
+    }
+    let decoded: model.MediaInfo = std.json.decode<model.MediaInfo>(out.stdout.trim()) catch {
+        std.json.Bad { .. } => fail model.parse_err("local plugin returned invalid MediaInfo JSON")
+    }
+    let safe_formats: Vec<model.Format> = []
+    for fmt in decoded.formats {
+        if fmt.is_drm { continue }
+        let f_scheme = model.extract_scheme(fmt.url)
+        if f_scheme == "http" || f_scheme == "https" {
+            safe_formats.push(fmt.clone())
+        }
+    }
+    let info = decoded.clone()
+    info.formats = safe_formats
+    if !info.url.is_empty() {
+        let top_scheme = model.extract_scheme(info.url)
+        if top_scheme != "http" && top_scheme != "https" {
+            info.url = ""
+        }
+    }
+    if info.formats.is_empty() && info.url.is_empty() {
+        fail model.extractor_err("local plugin returned no usable HTTP/HTTPS formats")
+    }
+    if info.extractor.is_empty() {
+        info.extractor = "plugin"
+    }
+    if info.extractor_key.is_empty() {
+        info.extractor_key = "LocalPlugin"
+    }
+    if info.webpage_url.is_empty() {
+        info.webpage_url = clean_url.clone()
+    }
+    info
+}

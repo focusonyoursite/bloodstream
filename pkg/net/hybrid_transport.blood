@@ -1,0 +1,267 @@
+namespace net
+
+/// Shared configuration for `BloodLayer`, `CurlLayer`, `HybridLayer`, `execute_request`, and `download_file`.
+pub struct NetConfig {
+    pub default_headers: Vec<model.Header> = []
+    pub user_agent: str = model.DEFAULT_USER_AGENT
+    pub proxy: str = ""
+    pub backend: model.HttpBackend = .Auto
+    pub cookie_jar: CookieJar = CookieJar.new()
+    pub allow_http: bool = true
+    pub allow_private_ips: bool = false
+    pub curl_path: str = DEFAULT_CURL_PATH
+    pub tmp_dir: str = "/tmp"
+}
+
+/// Default `NetConfig` (auto backend, hybrid Blood-first with curl fallback, browser User-Agent).
+pub fn NetConfig.default() -> NetConfig {
+    NetConfig {}
+}
+
+/// Return a copy of `config` with `proxy` updated.
+pub fn NetConfig.with_proxy(move config: NetConfig, proxy: str) -> NetConfig {
+    let out = config
+    out.proxy = proxy.clone()
+    out
+}
+
+/// Return a copy of `config` with `user_agent` updated.
+pub fn NetConfig.with_user_agent(move config: NetConfig, user_agent: str) -> NetConfig {
+    let out = config
+    out.user_agent = user_agent.clone()
+    out
+}
+
+/// Return a copy of `config` with `allow_private_ips` updated.
+pub fn NetConfig.with_allow_private_ips(move config: NetConfig, allow_private_ips: bool) -> NetConfig {
+    let out = config
+    out.allow_private_ips = allow_private_ips
+    out
+}
+
+/// Return a copy of `config` with `backend` updated.
+pub fn NetConfig.with_backend(move config: NetConfig, backend: model.HttpBackend) -> NetConfig {
+    let out = config
+    out.backend = backend
+    out
+}
+
+/// Return a copy of `config` with `cookie_jar` replaced.
+pub fn NetConfig.with_cookie_jar(move config: NetConfig, move jar: CookieJar) -> NetConfig {
+    let out = config
+    out.cookie_jar = jar
+    out
+}
+
+/// Return a copy of `config` with `curl_path` updated.
+pub fn NetConfig.with_curl_path(move config: NetConfig, curl_path: str) -> NetConfig {
+    let out = config
+    out.curl_path = curl_path.clone()
+    out
+}
+
+/// Return a copy of `config` with `tmp_dir` updated.
+pub fn NetConfig.with_tmp_dir(move config: NetConfig, tmp_dir: str) -> NetConfig {
+    let out = config
+    out.tmp_dir = tmp_dir.clone()
+    out
+}
+
+/// Whether `HybridLayer` / `execute_request` should route directly to `curl` instead of trying Blood first.
+pub fn should_use_curl_first(config: NetConfig, req: model.HttpRequest) -> bool {
+    if req.backend is .Curl { return true }
+    if req.backend is .Blood { return false }
+    if config.backend is .Curl { return true }
+    if !req.proxy.is_empty() || !config.proxy.is_empty() { return true }
+    false
+}
+
+/// Whether a failed Blood transport call should transparently retry on `curl`.
+pub fn should_fallback_to_curl(config: NetConfig, req: model.HttpRequest, err: model.AppError) -> bool {
+    if req.backend is .Blood || config.backend is .Blood { return false }
+    err.kind is .TlsFallbackNeeded
+}
+
+/// Detect Cloudflare / WAF / bot-challenge responses that should trigger curl fallback.
+pub fn is_bot_challenge(status: u16, headers: Vec<model.Header>, body: [u8]) -> bool {
+    match model.header_get(headers, "cf-mitigated") {
+        .Some(v) => {
+            if model.ascii_lower(v).contains("challenge") {
+                return true
+            }
+        },
+        .None => {},
+    }
+    if status != 403 && status != 503 && status != 429 {
+        return false
+    }
+    let server = model.ascii_lower(model.header_get(headers, "server") ?? "")
+    let is_cf = server.contains("cloudflare")
+    let has_cf_ray = model.header_get(headers, "cf-ray") is .Some(_)
+    if is_cf && has_cf_ray && body.is_empty() {
+        return false
+    }
+    let sample_len = std.num.min<u64>(body.len(), 16_384)
+    let text = if sample_len == 0 {
+        ""
+    } else {
+        model.ascii_lower(std.text.from_utf8_slice(body[0..sample_len]) ?? "")
+    }
+    if is_cf && (text.contains("attention required")
+        || text.contains("__cf_chl_")
+        || text.contains("cf-browser-verification")
+        || text.contains("just a moment")
+        || text.contains("checking your browser")
+        || text.contains("challenge-platform")) {
+        return true
+    }
+    if text.contains("<title>attention required!")
+        || text.contains("__cf_chl_opt")
+        || text.contains("cf-turnstile")
+        || text.contains("captcha-delivery.com") {
+        return true
+    }
+    if text.contains("access denied") && (text.contains("errors.edgesuite.net") || server.contains("akamaighost")) {
+        return true
+    }
+    false
+}
+
+/// Execute an HTTP request via hybrid Blood-first + transparent curl fallback routing.
+/// Safe inside `shareable` service layers (uses `cfg.tmp_dir` instead of reading `std.sys.Env`).
+priv fn execute_request_in(
+    config: NetConfig,
+    req: model.HttpRequest,
+    tmp_dir: str,
+) -> model.HttpResponse
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
+    fails { model.AppError } {
+    if should_use_curl_first(config, req) {
+        return curl_send_in(config, req, tmp_dir)?
+    }
+    match (try blood_send(config, req)) {
+        .Ok(resp) => move resp,
+        .Err(err) => {
+            if should_fallback_to_curl(config, req, err) {
+                return curl_send_in(config, req, tmp_dir)?
+            }
+            fail err
+        },
+    }
+}
+
+/// Execute an HTTP request via hybrid Blood-first + transparent curl fallback routing.
+pub fn execute_request(
+    config: NetConfig,
+    req: model.HttpRequest,
+) -> model.HttpResponse
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env }
+    fails { model.AppError } {
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
+    execute_request_in(config, req, tmp_dir)?
+}
+
+/// Stream a download to `dest` via hybrid Blood-first + transparent curl fallback routing.
+/// Safe inside `shareable` service layers (uses `config.tmp_dir` instead of reading `std.sys.Env`).
+priv fn download_file_in(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest: str,
+    resume_offset: u64,
+    tmp_dir: str,
+) -> u64
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs }
+    fails { model.AppError } {
+    if should_use_curl_first(config, req) {
+        return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
+    }
+    match (try blood_download_to_file(config, req, dest, resume_offset)) {
+        .Ok(n) => n,
+        .Err(err) => {
+            if should_fallback_to_curl(config, req, err) {
+                return curl_download_to_file_in(config, req, dest, resume_offset, tmp_dir)?
+            }
+            fail err
+        },
+    }
+}
+
+/// Stream a download to `dest` via hybrid Blood-first + transparent curl fallback routing.
+/// Returns bytes written in this transfer.
+pub fn download_file(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest: str,
+    resume_offset: u64,
+) -> u64
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env }
+    fails { model.AppError } {
+    let tmp_dir = std.sys.Env.var("TMPDIR") ?? config.tmp_dir
+    download_file_in(config, req, dest, resume_offset, tmp_dir)?
+}
+
+priv fn clone_as_head(req: model.HttpRequest) -> model.HttpRequest {
+    let out = model.HttpRequest {
+        url: req.url.clone(),
+        method: .Head,
+        headers: [],
+        body: [],
+        timeout_ms: req.timeout_ms,
+        max_redirects: req.max_redirects,
+        range_start: req.range_start,
+        range_end: req.range_end,
+        backend: req.backend,
+        proxy: req.proxy.clone(),
+        allow_http: req.allow_http,
+        allow_private_ips: req.allow_private_ips,
+        max_response_bytes: req.max_response_bytes,
+    }
+    for h in req.headers {
+        out.headers.push(h.clone())
+    }
+    out
+}
+
+/// Blood `layer` implementing `model.HttpTransport` with Blood-first + automatic curl fallback.
+/// Uses `config.tmp_dir` for curl temp files so the layer stays `shareable` (no `std.sys.Env` dependency).
+pub layer HybridLayer(config: NetConfig): model.HttpTransport
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        execute_request_in(config, req, config.tmp_dir)?
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        execute_request_in(config, clone_as_head(req), config.tmp_dir)?
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        download_file_in(config, req, dest_path, resume_offset, config.tmp_dir)?
+    }
+}
+
+/// Blood `layer` implementing `model.HttpTransport` using pure Blood `http.Client.Reactor` only.
+pub layer BloodLayer(config: NetConfig): model.HttpTransport
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Fs } {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        blood_send(config, req)?
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        blood_send(config, clone_as_head(req))?
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        blood_download_to_file(config, req, dest_path, resume_offset)?
+    }
+}
+
+/// Blood `layer` implementing `model.HttpTransport` using `/usr/bin/curl` only.
+/// Uses `config.tmp_dir` for curl temp files so the layer stays `shareable` (no `std.sys.Env` dependency).
+pub layer CurlLayer(config: NetConfig): model.HttpTransport
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock } {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        curl_send_in(config, req, config.tmp_dir)?
+    }
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        curl_send_in(config, clone_as_head(req), config.tmp_dir)?
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        curl_download_to_file_in(config, req, dest_path, resume_offset, config.tmp_dir)?
+    }
+}

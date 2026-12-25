@@ -1,0 +1,480 @@
+namespace cli
+
+priv fn sample_info() -> model.MediaInfo {
+    let info = model.MediaInfo.empty("bsDemo01", "Test: Video/Title? 2026", "https://example.com/watch?v=bsDemo01")
+    info.uploader = "Channel: One"
+    info.uploader_id = "ch1"
+    info.channel = "Main Channel"
+    info.channel_id = "UC123"
+    info.upload_date = "20261225"
+    info.duration = 125.0
+    info.view_count = 42000
+    info.like_count = 1337
+    info.extractor = "generic"
+    info.extractor_key = "Generic"
+    info.ext = "mp4"
+    info.formats = [
+        model.Format {
+            format_id: "18",
+            url: "https://cdn.example.com/18.mp4",
+            ext: "mp4",
+            protocol: .Https,
+            vcodec: "avc1.42001E",
+            acodec: "mp4a.40.2",
+            width: 640,
+            height: 360,
+            fps: 30.0,
+            tbr: 500.0,
+            vbr: 400.0,
+            abr: 96.0,
+            asr: 44100,
+            filesize: 5000000,
+            format_note: "360p",
+            has_video: true,
+            has_audio: true,
+        },
+        model.Format {
+            format_id: "137",
+            url: "https://cdn.example.com/137.mp4",
+            ext: "mp4",
+            protocol: .Https,
+            vcodec: "avc1.640028",
+            acodec: "none",
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            tbr: 4000.0,
+            vbr: 4000.0,
+            filesize: 40000000,
+            format_note: "1080p dash",
+            has_video: true,
+            has_audio: false,
+        },
+        model.Format {
+            format_id: "299",
+            url: "https://cdn.example.com/299.mp4",
+            ext: "mp4",
+            protocol: .Https,
+            vcodec: "avc1.64002a",
+            acodec: "none",
+            width: 1920,
+            height: 1080,
+            fps: 60.0,
+            tbr: 6000.0,
+            vbr: 6000.0,
+            filesize: 60000000,
+            format_note: "1080p60 dash",
+            has_video: true,
+            has_audio: false,
+        },
+        model.Format {
+            format_id: "248",
+            url: "https://cdn.example.com/248.webm",
+            ext: "webm",
+            protocol: .Https,
+            vcodec: "vp9",
+            acodec: "none",
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            tbr: 2500.0,
+            vbr: 2500.0,
+            filesize: 25000000,
+            format_note: "1080p webm",
+            has_video: true,
+            has_audio: false,
+        },
+        model.Format {
+            format_id: "313",
+            url: "https://cdn.example.com/313.webm",
+            ext: "webm",
+            protocol: .Https,
+            vcodec: "vp9",
+            acodec: "none",
+            width: 3840,
+            height: 2160,
+            fps: 30.0,
+            tbr: 15000.0,
+            vbr: 15000.0,
+            filesize: 150000000,
+            format_note: "2160p",
+            has_video: true,
+            has_audio: false,
+        },
+        model.Format {
+            format_id: "999",
+            url: "https://cdn.example.com/999-drm.mp4",
+            ext: "mp4",
+            protocol: .Dash,
+            vcodec: "av01",
+            acodec: "none",
+            width: 3840,
+            height: 2160,
+            fps: 60.0,
+            tbr: 25000.0,
+            vbr: 25000.0,
+            filesize: 250000000,
+            format_note: "DRM 4k",
+            has_video: true,
+            has_audio: false,
+            is_drm: true,
+        },
+        model.Format {
+            format_id: "140",
+            url: "https://cdn.example.com/140.m4a",
+            ext: "m4a",
+            protocol: .Https,
+            vcodec: "none",
+            acodec: "mp4a.40.2",
+            abr: 128.0,
+            tbr: 128.0,
+            asr: 44100,
+            filesize: 2000000,
+            language: "en",
+            format_note: "medium",
+            has_video: false,
+            has_audio: true,
+        },
+        model.Format {
+            format_id: "251",
+            url: "https://cdn.example.com/251.webm",
+            ext: "webm",
+            protocol: .Https,
+            vcodec: "none",
+            acodec: "opus",
+            abr: 160.0,
+            tbr: 160.0,
+            asr: 48000,
+            filesize_approx: 2400000,
+            language: "en",
+            format_note: "high",
+            has_video: false,
+            has_audio: true,
+        },
+    ]
+    info
+}
+
+test "parse_args handles short, combined, long, equals, and end-of-options" {
+    let opts = parse_args([
+        "-jF",
+        "-N8",
+        "-S", "res,fps",
+        "-o", "%(title)s.%(ext)s",
+        "-P", "temp:/tmp/bs",
+        "-P", "home:/srv/media",
+        "--http-backend=curl",
+        "--limit-rate", "2M",
+        "--http-chunk-size=10M",
+        "--add-header", "X-Test: one:two",
+        "--sub-langs", "en,nl",
+        "--plugin", "./local-plugin",
+        "--allow-private-ips",
+        "--no-continue",
+        "--retries", "infinite",
+        "--no-playlist",
+        "--force-overwrites",
+        "--",
+        "-not-a-flag",
+        "https://example.com/watch?v=1",
+    ])?
+    assert opts.dump_json
+    assert opts.list_formats
+    assert opts.concurrent_fragments == 8
+    assert opts.format_sort.len() == 2
+    assert opts.format_sort[0] == "res"
+    assert opts.format_sort[1] == "fps"
+    assert opts.output_template == "%(title)s.%(ext)s"
+    assert opts.paths_temp == "/tmp/bs"
+    assert opts.paths_home == "/srv/media"
+    assert opts.http_backend == .Curl
+    assert opts.limit_rate == 2097152
+    assert opts.http_chunk_size == 10485760
+    assert model.header_get(opts.extra_headers, "x-test") == .Some("one:two")
+    assert opts.sub_langs.len() == 2
+    assert opts.sub_langs[0] == "en"
+    assert opts.sub_langs[1] == "nl"
+    assert opts.plugin_path == "./local-plugin"
+    assert opts.allow_private_ips
+    assert !opts.continue_dl
+    assert opts.retries == std.u64.MAX
+    assert opts.no_playlist
+    assert !opts.yes_playlist
+    assert opts.force_overwrites
+    assert !opts.no_overwrites
+    assert opts.urls.len() == 2
+    assert opts.urls[0] == "-not-a-flag"
+    assert opts.urls[1] == "https://example.com/watch?v=1"
+}
+
+test "parse_args covers remaining major flags and errors" {
+    let opts = parse_args([
+        "-hqvxJgesc",
+        "--version",
+        "--no-progress",
+        "--no-color",
+        "--audio-format", "OPUS",
+        "--audio-quality", "0",
+        "--merge-output-format", "MKV",
+        "--remux-video", "mp4",
+        "--recode-video", "webm",
+        "--get-id",
+        "--get-filename",
+        "--print", "title",
+        "--skip-download",
+        "--connections", "12",
+        "--cookies", "cookies.txt",
+        "--cookies-from-browser", "firefox",
+        "--proxy", "http://127.0.0.1:8888",
+        "--user-agent", "BloodBot/1.0",
+        "--referer", "https://example.com/",
+        "--yes-playlist",
+        "--playlist-items", "1,3-5",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-format", "srt",
+        "--embed-subs",
+        "--embed-thumbnail",
+        "--embed-metadata",
+        "--embed-chapters",
+        "--write-thumbnail",
+        "--write-info-json",
+        "--no-overwrites",
+    ])?
+    assert opts.show_help
+    assert opts.show_version
+    assert opts.quiet
+    assert opts.verbose
+    assert opts.extract_audio
+    assert opts.dump_single_json
+    assert opts.get_url
+    assert opts.get_title
+    assert opts.get_id
+    assert opts.get_filename
+    assert opts.simulate
+    assert opts.skip_download
+    assert opts.continue_dl
+    assert opts.no_progress
+    assert opts.no_color
+    assert opts.audio_format == "opus"
+    assert opts.audio_quality == "0"
+    assert opts.merge_output_format == "mkv"
+    assert opts.remux_video == "mp4"
+    assert opts.recode_video == "webm"
+    assert opts.print_templates.len() == 1
+    assert opts.http_connections == 12
+    assert opts.cookies_file == "cookies.txt"
+    assert opts.cookies_from_browser == "firefox"
+    assert opts.proxy == "http://127.0.0.1:8888"
+    assert opts.user_agent == "BloodBot/1.0"
+    assert opts.referer == "https://example.com/"
+    assert opts.yes_playlist
+    assert !opts.no_playlist
+    assert opts.playlist_items == "1,3-5"
+    assert opts.write_subs
+    assert opts.write_auto_subs
+    assert opts.sub_format == "srt"
+    assert opts.embed_subs
+    assert opts.embed_thumbnail
+    assert opts.embed_metadata
+    assert opts.embed_chapters
+    assert opts.write_thumbnail
+    assert opts.write_info_json
+    assert opts.no_overwrites
+    assert !opts.force_overwrites
+
+    let bad = try parse_args(["--unknown-flag"])
+    assert bad.is_err()
+    let missing = try parse_args(["-o"])
+    assert missing.is_err()
+    let bad_backend = try parse_args(["--http-backend", "bogus"])
+    assert bad_backend.is_err()
+}
+
+test "parse_config_text and load_config_args" {
+    let cfg = "# sample config\n-o \"%(uploader)s/%(title)s [%(id)s].%(ext)s\"\n--add-header 'Referer: https://example.com' # inline comment\n-N 4 --no-color\n"
+    let toks = parse_config_text(cfg)
+    assert toks.len() == 7
+    assert toks[0] == "-o"
+    assert toks[1] == "%(uploader)s/%(title)s [%(id)s].%(ext)s"
+    assert toks[2] == "--add-header"
+    assert toks[3] == "Referer: https://example.com"
+    assert toks[4] == "-N"
+    assert toks[5] == "4"
+    assert toks[6] == "--no-color"
+}
+
+test "parse_config_text token count with inline comment" {
+    let toks = parse_config_text("# comment\n-o \"%(title)s.%(ext)s\" --add-header 'X-A: 1 2' # trailing\n-q\n")
+    assert toks.len() == 5
+    assert toks[0] == "-o"
+    assert toks[1] == "%(title)s.%(ext)s"
+    assert toks[2] == "--add-header"
+    assert toks[3] == "X-A: 1 2"
+    assert toks[4] == "-q"
+}
+
+test "load_config_args reads XDG config in MemFs" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Fs.make_dir_all("/cfg/bloodstream")?
+        std.sys.write_text("/cfg/bloodstream/config", "-q\n-N 6\n")?
+        let args = load_config_args()
+        assert args.len() == 3
+        assert args[0] == "-q"
+        assert args[1] == "-N"
+        assert args[2] == "6"
+    }
+}
+
+test "parse_playlist_items and help_text" {
+    let items = parse_playlist_items("1,3-5,7,20", 8)
+    assert items.len() == 5
+    assert items[0] == 1
+    assert items[1] == 3
+    assert items[2] == 4
+    assert items[3] == 5
+    assert items[4] == 7
+    let rev = parse_playlist_items("4-2", 6)
+    assert rev.len() == 3
+    assert rev[0] == 4
+    assert rev[1] == 3
+    assert rev[2] == 2
+    assert parse_playlist_items("1-3", 0).is_empty()
+    let help = help_text()
+    assert help.contains("--format")
+    assert help.contains("--http-backend")
+}
+
+test "select_formats handles complex selectors, fallbacks, sorting, and DRM" {
+    let info = sample_info()
+
+    // Default skips DRM format 999 and picks 313 + 251
+    let def = select_formats(info, "", [], "")?
+    assert def.primary.format_id == "313"
+    assert def.needs_merge
+    match def.audio {
+        .Some(a) => assert a.format_id == "251"
+        .None => fail model.format_not_found_err("expected audio track")
+    }
+
+    // Complex selector: <=1080p mp4 + bestaudio
+    let sel = select_formats(info, "bv*[height<=1080][ext=mp4]+ba/b", [], "")?
+    assert sel.primary.format_id == "299"
+    assert sel.needs_merge
+    assert sel.ext == "mkv"
+    match sel.audio {
+        .Some(a) => assert a.format_id == "251"
+        .None => fail model.format_not_found_err("expected audio track")
+    }
+
+    // Filter filesize + format_note substring + explicit merge ext
+    let sel2 = select_formats(info, "bv[height<=1080][filesize<50M][format_note*=dash]+ba[ext=m4a]/b", [], "mp4")?
+    assert sel2.primary.format_id == "137"
+    assert sel2.ext == "mp4"
+    match sel2.audio {
+        .Some(a) => assert a.format_id == "140"
+        .None => fail model.format_not_found_err("expected 140")
+    }
+
+    // Explicit format IDs including merge 137+140
+    let explicit = select_formats(info, "137+140", [], "")?
+    assert explicit.primary.format_id == "137"
+    assert explicit.ext == "mp4"
+    assert explicit.needs_merge
+
+    // DRM strictly excluded, even when targeted by explicit format_id
+    let drm_only = try select_formats(info, "bv[height>=2160][ext=mp4]", [], "")
+    assert drm_only.is_err()
+    let no_drm = select_formats(info, "bv[height>=2160][ext=mp4]/b", [], "")?
+    assert no_drm.primary.format_id == "313"
+    let drm_explicit = try select_formats(info, "999", [], "")
+    assert drm_explicit.is_err()
+
+    // Ascending sort with +size picks smallest matching format
+    let small = select_formats(info, "bv[height=1080]", ["+size"], "")?
+    assert small.primary.format_id == "248"
+
+    // Sort by ext prefers mp4 over webm at 1080p
+    let mp4_pref = select_formats(info, "bv[height=1080]", ["ext", "+fps"], "")?
+    assert mp4_pref.primary.format_id == "137"
+
+    // select_formats_for_opts defaults to bestaudio/best when extract_audio is true
+    let audio_opts = model.DownloadOptions.default()
+    audio_opts.extract_audio = true
+    let aud = select_formats_for_opts(info, audio_opts)?
+    assert aud.primary.format_id == "251"
+    assert !aud.needs_merge
+
+    // Filters: protocol, language, vcodec!=none, acodec!=none, fps>=60
+    let flt_sel = select_formats(info, "bv[fps>=60][vcodec!=none][protocol=https]+ba[language=en][acodec!=none]", [], "")?
+    assert flt_sel.primary.format_id == "299"
+    assert flt_sel.needs_merge
+
+    // Worst selector
+    let w = select_formats(info, "worstvideo", [], "")?
+    assert w.primary.format_id == "248"
+
+    // Unmatched selector returns error
+    let miss = try select_formats(info, "bv[height>=9999]", [], "")
+    assert miss.is_err()
+}
+
+test "expand_template and resolve_output_path handle padding, fallbacks, and sanitization" {
+    let info = sample_info()
+    info.uploader = ""
+    let fmt = info.formats[1].clone()
+    let expanded = expand_template(
+        "%(uploader|Unknown: User)s/%(playlist_index)02d - %(title)s [%(id)s] %(resolution)s %(duration_string)s.%(ext)s",
+        info,
+        fmt,
+        "mkv",
+        3,
+    )
+    assert expanded == "Unknown_ User/03 - Test_ Video_Title_ 2026 [bsDemo01] 1920x1080 02_05.mkv"
+
+    let opts = model.DownloadOptions.default()
+    opts.paths_home = "/downloads/"
+    opts.output_template = "%(channel)s/%(playlist_index)03d-%(view_count)d.%(ext)s"
+    let full = resolve_output_path(opts, info, fmt, "", 7)
+    assert full == "/downloads/Main Channel/007-42000.mp4"
+
+    let abs_opts = model.DownloadOptions.default()
+    abs_opts.paths_home = "/downloads"
+    abs_opts.output_template = "/var/media/%(id)s.%(ext)s"
+    assert resolve_output_path(abs_opts, info, fmt, "", 0) == "/var/media/bsDemo01.mp4"
+}
+
+test "format_table, format_json, and print_lines produce expected output" {
+    let info = sample_info()
+    let table = format_table(info)
+    assert table.contains("ID")
+    assert table.contains("RESOLUTION")
+    assert table.contains("MORE INFO")
+    assert table.contains("137")
+    assert table.contains("1920x1080")
+    assert table.contains("DRM")
+    assert table.contains("~2.3MiB")
+
+    let json = format_json(info)
+    assert json.contains("\"bsDemo01\"")
+    assert json.contains("\"formats\"")
+
+    let sel = select_formats(info, "137+140", [], "")?
+    let opts = model.DownloadOptions.default()
+    opts.get_title = true
+    opts.get_id = true
+    opts.get_url = true
+    opts.get_filename = true
+    opts.print_templates = ["%(format_id)s:%(ext)s", "url"]
+    let printed = print_lines(info, sel, opts)
+    let lines = printed.split("\n")
+    assert lines.len() == 7
+    assert lines[0] == "Test: Video/Title? 2026"
+    assert lines[1] == "bsDemo01"
+    assert lines[2] == "https://cdn.example.com/137.mp4"
+    assert lines[3] == "https://cdn.example.com/140.m4a"
+    assert lines[4].ends_with(".mp4")
+    assert lines[5] == "137:mp4"
+    assert lines[6] == "https://cdn.example.com/137.mp4"
+}

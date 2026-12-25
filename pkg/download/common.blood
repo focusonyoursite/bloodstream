@@ -1,0 +1,253 @@
+namespace download
+
+priv fn io_to_app_err(e: std.sys.IoError, ctx: str) -> model.AppError {
+    model.io_err("$ctx: ${e.path}")
+}
+
+priv fn clamp_concurrency(n: u64, fallback: u64) -> u64 {
+    if n > 0 {
+        n
+    } else if fallback > 0 {
+        fallback
+    } else {
+        1u64
+    }
+}
+
+priv fn merge_headers(base: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<model.Header> {
+    let out: Vec<model.Header> = []
+    for h in base {
+        model.header_set(mut out, h.name, h.value)
+    }
+    if !opts.user_agent.is_empty() {
+        model.header_set(mut out, "User-Agent", opts.user_agent)
+    }
+    if !opts.referer.is_empty() {
+        model.header_set(mut out, "Referer", opts.referer)
+    }
+    for h in opts.extra_headers {
+        model.header_set(mut out, h.name, h.value)
+    }
+    out
+}
+
+priv fn clone_headers(headers: Vec<model.Header>) -> Vec<model.Header> {
+    let out: Vec<model.Header> = Vec.with_capacity(headers.len())
+    for h in headers {
+        out.push(model.header(h.name, h.value))
+    }
+    out
+}
+
+priv fn make_request(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions) -> model.HttpRequest {
+    model.HttpRequest {
+        url: url.clone(),
+        method: .Get,
+        headers: clone_headers(headers),
+        backend: opts.http_backend,
+        proxy: opts.proxy.clone(),
+    }
+}
+
+priv fn is_retryable_status(status: u16) -> bool {
+    status == 408 || status == 429 || (status >= 500 && status <= 599)
+}
+
+priv fn is_retryable_err(err: model.AppError) -> bool {
+    match err.kind {
+        .Network => true
+        .HttpStatus => is_retryable_status(err.status)
+        .Download => true
+        _ => false
+    }
+}
+
+priv fn retry_sleep(attempt: u64) needs { std.tasks.Tasks } fails { model.AppError } {
+    if attempt == 0 {
+        return
+    }
+    let delay_ms: i64 = if attempt >= 6 { 1600 } else { (50u64 << (attempt - 1)).to_i64() }
+    std.tasks.sleep(std.time.millis(delay_ms)) catch {
+        std.tasks.Cancelled { .. } => fail model.cancelled_err("download cancelled")
+    }
+}
+
+priv fn send_with_retries(req: model.HttpRequest, retries: u64) -> model.HttpResponse needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
+    let max_attempts = retries + 1
+    let last_err = model.network_err("request failed")
+    for attempt in 0u64..max_attempts {
+        if attempt > 0 {
+            retry_sleep(attempt)?
+        }
+        let cloned = model.HttpRequest {
+            url: req.url.clone(),
+            method: req.method,
+            headers: clone_headers(req.headers),
+            body: req.body.clone(),
+            timeout_ms: req.timeout_ms,
+            max_redirects: req.max_redirects,
+            range_start: req.range_start,
+            range_end: req.range_end,
+            backend: req.backend,
+            proxy: req.proxy.clone(),
+            allow_http: req.allow_http,
+            allow_private_ips: req.allow_private_ips,
+            max_response_bytes: req.max_response_bytes,
+        }
+        let res = try model.HttpTransport.send(cloned)
+        match res {
+            .Ok(resp) => {
+                if resp.is_ok() {
+                    return resp
+                }
+                let err = model.http_status_err(resp.status, "GET ${req.url}")
+                if !is_retryable_status(resp.status) || attempt + 1 >= max_attempts {
+                    fail err
+                }
+                last_err = err
+            }
+            .Err(err) => {
+                if !is_retryable_err(err) || attempt + 1 >= max_attempts {
+                    fail err
+                }
+                last_err = err
+            }
+        }
+    }
+    fail last_err
+}
+
+priv fn calc_speed_bps(bytes: u64, start_ns: u64, now_ns: u64) -> f64 {
+    if bytes == 0 || now_ns <= start_ns {
+        return 0.0
+    }
+    let elapsed_s = (now_ns - start_ns).to_f64() / 1000000000.0
+    if elapsed_s <= 0.0 {
+        return 0.0
+    }
+    bytes.to_f64() / elapsed_s
+}
+
+priv fn throttle_rate(bytes_so_far: u64, start_ns: u64, limit_rate: u64) needs { std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    if limit_rate == 0 || bytes_so_far == 0 {
+        return
+    }
+    let now_ns = std.sys.Clock.now()
+    let elapsed_ns = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
+    let expected_ns = (bytes_so_far.to_f64() / limit_rate.to_f64() * 1000000000.0).to_u64()
+    if expected_ns > elapsed_ns {
+        let wait_ns = expected_ns - elapsed_ns
+        std.tasks.sleep(std.time.nanos(wait_ns)) catch {
+            std.tasks.Cancelled { .. } => fail model.cancelled_err("download cancelled")
+        }
+    }
+}
+
+priv fn file_size_if_exists(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let exists = (try std.sys.Fs.exists(path)).ok() ?? false
+    if !exists {
+        return .None
+    }
+    let st = (try std.sys.Fs.stat(path)).ok() ?? return .None
+    if st.kind is .File {
+        .Some(st.len)
+    } else {
+        .None
+    }
+}
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+}
+
+priv fn write_file_bytes(path: str, data: Vec<u8>) needs { std.sys.Fs } fails { model.AppError } {
+    std.sys.Fs.write(path, data) catch {
+        e => fail io_to_app_err(e, "write failed")
+    }
+}
+
+priv fn append_file_bytes(path: str, data: [u8]) needs { std.sys.Fs } fails { model.AppError } {
+    let fd = std.sys.Fs.open(path, .Append) catch {
+        e => fail io_to_app_err(e, "open append failed")
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, data) catch {
+        e => fail io_to_app_err(e, "append write failed")
+    }
+}
+
+priv fn concat_files(parts: Vec<str>, dest_path: str) -> u64 needs { std.sys.Fs } fails { model.AppError } {
+    let tmp_path = "${dest_path}.assembling"
+    let out_fd = std.sys.Fs.open(tmp_path, .Truncate) catch {
+        e => fail io_to_app_err(e, "create output failed")
+    }
+    defer std.sys.Fs.close_quiet(move out_fd)
+    let buf = std.bytes.Bytes.with_capacity(65536)
+    let total: u64 = 0
+    for part in parts {
+        let in_fd = std.sys.Fs.open(part, .Read) catch {
+            e => fail io_to_app_err(e, "open part failed")
+        }
+        defer std.sys.Fs.close_quiet(move in_fd)
+        loop {
+            buf.clear()
+            let n = std.sys.Fs.read_some(in_fd, mut buf) catch {
+                e => fail io_to_app_err(e, "read part failed")
+            }
+            if n == 0 {
+                break
+            }
+            std.sys.Fs.write_all(out_fd, buf.view_of()) catch {
+                e => fail io_to_app_err(e, "write output failed")
+            }
+            total += n
+        }
+    }
+    std.sys.Fs.rename(tmp_path, dest_path) catch {
+        e => fail io_to_app_err(e, "rename output failed")
+    }
+    total
+}
+
+priv fn parse_content_range_total(header_val: str) -> Option<u64> {
+    let slash_idx = (try header_val.find("/")).ok() ?? return .None
+    let tail: view str = header_val[(slash_idx + 1)..header_val.len()]
+    let trimmed = tail.trim()
+    if trimmed.is_empty() || trimmed == "*" {
+        return .None
+    }
+    (try std.num.parse_u64(trimmed)).ok()
+}
+
+priv fn hex_nibble(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+priv fn parse_hex_bytes(raw: str) -> Option<Vec<u8>> {
+    let s = raw.trim()
+    let body: view str = if s.starts_with("0x") || s.starts_with("0X") {
+        s[2..s.len()]
+    } else {
+        s[0..s.len()]
+    }
+    if body.is_empty() {
+        return .None
+    }
+    let out: Vec<u8> = Vec.with_capacity((body.len() + 1) / 2)
+    let i: u64 = 0
+    if (body.len() % 2) == 1 {
+        let lo = hex_nibble(body.byte(0)) ?? return .None
+        out.push(lo)
+        i = 1
+    }
+    while i + 1 < body.len() {
+        let hi = hex_nibble(body.byte(i)) ?? return .None
+        let lo = hex_nibble(body.byte(i + 1)) ?? return .None
+        out.push((hi << 4) | lo)
+        i += 2
+    }
+    .Some(out)
+}

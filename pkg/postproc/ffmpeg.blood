@@ -1,0 +1,814 @@
+namespace postproc
+
+/// Return lowercase file extension without leading dot, or `""` if none.
+priv fn path_ext(path: str) -> str from {} {
+    let slash_idx = 0u64
+    let has_slash = false
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == '/' || c == '\\' {
+            slash_idx = i
+            has_slash = true
+        }
+    }
+    let start = if has_slash { slash_idx + 1 } else { 0u64 }
+    let dot_idx = 0u64
+    let has_dot = false
+    for i in start..path.len() {
+        if path.byte(i) == '.' {
+            dot_idx = i
+            has_dot = true
+        }
+    }
+    if !has_dot || dot_idx == start || dot_idx + 1 >= path.len() {
+        return ""
+    }
+    model.ascii_lower(path[(dot_idx + 1)..path.len()].clone())
+}
+
+/// Return path without its final file extension (preserves directory prefix).
+priv fn path_stem(path: str) -> str from {} {
+    let slash_idx = 0u64
+    let has_slash = false
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == '/' || c == '\\' {
+            slash_idx = i
+            has_slash = true
+        }
+    }
+    let start = if has_slash { slash_idx + 1 } else { 0u64 }
+    let dot_idx = 0u64
+    let has_dot = false
+    for i in start..path.len() {
+        if path.byte(i) == '.' {
+            dot_idx = i
+            has_dot = true
+        }
+    }
+    if !has_dot || dot_idx == start {
+        return path.clone()
+    }
+    path[0..dot_idx].clone()
+}
+
+/// Normalize a container or format extension (trimmed, lowercase, no leading dot).
+priv fn normalize_ext(raw: str) -> str from {} {
+    let t = model.ascii_lower(raw.trim())
+    if t.starts_with(".") && t.len() > 1 {
+        t[1..t.len()].clone()
+    } else {
+        t
+    }
+}
+
+/// Replace the extension on `path` with `ext` (normalized).
+priv fn replace_ext(path: str, ext: str) -> str {
+    let stem = path_stem(path)
+    let e = normalize_ext(ext)
+    if e.is_empty() { stem } else { "$stem.$e" }
+}
+
+priv fn is_mp4_family(ext: str) -> bool {
+    let e = normalize_ext(ext)
+    e == "mp4" || e == "m4a" || e == "m4v" || e == "mov"
+}
+
+priv fn fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.exists(path)).ok() ?? false
+}
+
+priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
+    if path.is_empty() || !fs_exists(path) {
+        return false
+    }
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn find_binary(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    match std.sys.Env.var("PATH") {
+        .Some(path_env) => {
+            let dirs = std.path.split_paths(path_env)
+            for d in dirs {
+                if d.is_empty() { continue }
+                let candidate = std.path.join_in(flavor, d, name)
+                if fs_exists(candidate) {
+                    return .Some(candidate)
+                }
+            }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("HOME") {
+        .Some(home) => {
+            if !home.is_empty() {
+                let local_bin = std.path.join_in(flavor, std.path.join_in(flavor, home, ".local/bin"), name)
+                if fs_exists(local_bin) {
+                    return .Some(local_bin)
+                }
+            }
+        }
+        .None => {}
+    }
+    let fallbacks: Vec<str> = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+    for dir in fallbacks {
+        let candidate = std.path.join_in(flavor, dir, name)
+        if fs_exists(candidate) {
+            return .Some(candidate)
+        }
+    }
+    .None
+}
+
+/// Locate the `ffmpeg` binary via `PATH` and common user/system locations.
+pub fn find_ffmpeg() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    find_binary("ffmpeg")
+}
+
+/// Locate the `ffprobe` binary via `PATH` and common user/system locations.
+pub fn find_ffprobe() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    find_binary("ffprobe")
+}
+
+priv fn is_none_codec(codec: str) -> bool {
+    let c = model.ascii_lower(codec.trim())
+    c.is_empty() || c == "none" || c == "unknown"
+}
+
+/// Choose the best merge container: explicit `requested` if set, else `mp4`
+/// for h264/av1/hevc + aac/m4a, `webm` for vp9/av1 + opus/vorbis, otherwise `mkv`.
+pub fn choose_merge_container(video: model.Format, audio: model.Format, requested: str) -> str {
+    let req = normalize_ext(requested)
+    if !req.is_empty() {
+        return req
+    }
+    let vc = model.ascii_lower(video.vcodec.trim())
+    let ac = model.ascii_lower(audio.acodec.trim())
+    let ve = normalize_ext(video.ext)
+    let ae = normalize_ext(audio.ext)
+
+    let v_h264 = vc.starts_with("avc") || vc.starts_with("h264") || vc.starts_with("h.264") || vc == "x264"
+    let v_av1 = vc.starts_with("av01") || vc.starts_with("av1")
+    let v_hevc = vc.starts_with("hev") || vc.starts_with("hvc") || vc.starts_with("h265") || vc.starts_with("h.265")
+    let v_vp9 = vc.starts_with("vp9") || vc.starts_with("vp09") || vc.starts_with("vp8")
+
+    if is_none_codec(vc) {
+        if ve == "mp4" || ve == "m4v" { v_h264 = true }
+        if ve == "webm" { v_vp9 = true }
+    }
+
+    let a_aac = ac.starts_with("mp4a") || ac.starts_with("aac")
+    let a_webm = ac.starts_with("opus") || ac.starts_with("vorbis")
+
+    if is_none_codec(ac) {
+        if ae == "m4a" || ae == "aac" || ae == "mp4" { a_aac = true }
+        if ae == "opus" || ae == "ogg" || ae == "vorbis" || ae == "webm" { a_webm = true }
+    }
+
+    if (v_h264 || v_av1 || v_hevc) && a_aac {
+        return "mp4"
+    }
+    if (v_vp9 || v_av1) && a_webm {
+        return "webm"
+    }
+    "mkv"
+}
+
+/// Build FFmpeg args to mux separate video and audio streams with zero re-encoding.
+pub fn build_merge_args(video_path: str, audio_path: str, out_path: str, container: str) -> Vec<str> {
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        video_path.clone(),
+        "-i",
+        audio_path.clone(),
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c",
+        "copy",
+    ]
+    if is_mp4_family(container) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn is_ascii_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_default_audio_quality(raw: str) -> bool {
+    let q = model.ascii_lower(raw.trim())
+    q.is_empty() || q == "5" || q == "best" || q == "default"
+}
+
+/// Parse audio quality into `(is_bitrate, value_str)`. Bitrates look like `"192k"`.
+priv fn parse_audio_quality(raw: str) -> (bool, str) {
+    let q = model.ascii_lower(raw.trim())
+    if q.is_empty() || q == "best" || q == "default" {
+        return (false, "5")
+    }
+    if q.ends_with("kbps") && q.len() > 4 {
+        let num = q[0..(q.len() - 4)].trim()
+        if is_ascii_digits(num) {
+            return (true, "${num}k")
+        }
+    }
+    if q.ends_with("k") && q.len() > 1 {
+        let num = q[0..(q.len() - 1)].trim()
+        if is_ascii_digits(num) {
+            return (true, "${num}k")
+        }
+    }
+    if is_ascii_digits(q) {
+        let n = std.num.parse_u64(q) ?? 5u64
+        if n > 10 {
+            return (true, "${n}k")
+        }
+        return (false, "$n")
+    }
+    (false, "5")
+}
+
+priv fn vbr_to_bitrate(vbr_str: str) -> str {
+    let q = std.num.parse_u64(vbr_str) ?? 5u64
+    if q == 0 { return "256k" }
+    if q == 1 { return "224k" }
+    if q == 2 { return "192k" }
+    if q == 3 { return "160k" }
+    if q == 4 { return "144k" }
+    if q == 5 { return "128k" }
+    if q == 6 { return "112k" }
+    if q == 7 { return "96k" }
+    if q == 8 { return "80k" }
+    if q == 9 { return "64k" }
+    "48k"
+}
+
+priv fn source_matches_audio_format(src_ext: str, fmt: str) -> bool {
+    if fmt == "best" { return true }
+    if src_ext.is_empty() { return false }
+    if src_ext == fmt { return true }
+    if (src_ext == "ogg" || src_ext == "oga") && fmt == "vorbis" { return true }
+    if src_ext == "vorbis" && fmt == "ogg" { return true }
+    false
+}
+
+/// Build FFmpeg args for audio extraction (`mp3`, `m4a`, `opus`, `flac`, `wav`, `aac`, `vorbis`, `best`).
+pub fn build_extract_audio_args(in_path: str, out_path: str, audio_format: str, audio_quality: str) -> Vec<str> {
+    let fmt = normalize_ext(audio_format)
+    let target = if fmt.is_empty() { "best" } else { fmt }
+    let src_ext = path_ext(in_path)
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+        "-vn",
+    ]
+    if target == "best" || (source_matches_audio_format(src_ext, target) && is_default_audio_quality(audio_quality)) {
+        args.push("-c:a")
+        args.push("copy")
+        if is_mp4_family(path_ext(out_path)) || target == "m4a" {
+            args.push("-movflags")
+            args.push("+faststart")
+        }
+        args.push(out_path.clone())
+        return args
+    }
+    let (is_bitrate, qval) = parse_audio_quality(audio_quality)
+    if target == "mp3" {
+        args.push("-c:a")
+        args.push("libmp3lame")
+        if is_bitrate {
+            args.push("-b:a")
+            args.push(qval)
+        } else {
+            args.push("-q:a")
+            args.push(qval)
+        }
+    } else if target == "m4a" || target == "aac" {
+        args.push("-c:a")
+        args.push("aac")
+        args.push("-b:a")
+        args.push(if is_bitrate { qval } else { vbr_to_bitrate(qval) })
+        if target == "m4a" {
+            args.push("-movflags")
+            args.push("+faststart")
+        }
+    } else if target == "opus" {
+        args.push("-c:a")
+        args.push("libopus")
+        args.push("-b:a")
+        args.push(if is_bitrate { qval } else { vbr_to_bitrate(qval) })
+    } else if target == "flac" {
+        args.push("-c:a")
+        args.push("flac")
+    } else if target == "wav" {
+        args.push("-c:a")
+        args.push("pcm_s16le")
+    } else if target == "vorbis" || target == "ogg" {
+        args.push("-c:a")
+        args.push("libvorbis")
+        if is_bitrate {
+            args.push("-b:a")
+            args.push(qval)
+        } else {
+            let n = std.num.parse_u64(qval) ?? 5u64
+            let inv = if n >= 10 { 0u64 } else { 10u64 - n }
+            args.push("-q:a")
+            args.push("$inv")
+        }
+    } else {
+        args.push("-c:a")
+        args.push("copy")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+/// Build FFmpeg args to remux streams into `target_ext` without re-encoding.
+pub fn build_remux_args(in_path: str, out_path: str, target_ext: str) -> Vec<str> {
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+        "-map",
+        "0",
+        "-c",
+        "copy",
+    ]
+    if is_mp4_family(target_ext) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+/// Build FFmpeg args to re-encode video and audio into `target_ext`.
+pub fn build_recode_args(in_path: str, out_path: str, target_ext: str) -> Vec<str> {
+    let ext = normalize_ext(target_ext)
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+    ]
+    if ext == "webm" {
+        args.push("-c:v")
+        args.push("libvpx-vp9")
+        args.push("-crf")
+        args.push("30")
+        args.push("-b:v")
+        args.push("0")
+        args.push("-c:a")
+        args.push("libopus")
+        args.push("-b:a")
+        args.push("128k")
+    } else if ext == "avi" {
+        args.push("-c:v")
+        args.push("mpeg4")
+        args.push("-q:v")
+        args.push("4")
+        args.push("-c:a")
+        args.push("libmp3lame")
+        args.push("-q:a")
+        args.push("4")
+    } else if ext == "flv" {
+        args.push("-c:v")
+        args.push("libx264")
+        args.push("-c:a")
+        args.push("aac")
+        args.push("-b:a")
+        args.push("128k")
+    } else {
+        args.push("-c:v")
+        args.push("libx264")
+        args.push("-preset")
+        args.push("medium")
+        args.push("-crf")
+        args.push("23")
+        args.push("-c:a")
+        args.push("aac")
+        args.push("-b:a")
+        args.push("192k")
+    }
+    if is_mp4_family(ext) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn escape_ffmetadata(s: str) -> str from {} {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '\r' {
+            continue
+        }
+        if c == '\\' || c == '=' || c == ';' || c == '#' || c == '\n' {
+            b.push_byte('\\')
+        }
+        b.push_byte(c)
+    }
+    b.to_str() ?? s.clone()
+}
+
+priv fn format_ffmetadata_date(raw: str) -> str from {} {
+    let d = raw.trim()
+    if d.len() == 8 && is_ascii_digits(d) {
+        "${d[0..4]}-${d[4..6]}-${d[6..8]}"
+    } else {
+        d
+    }
+}
+
+priv fn round_ms(secs: f64) -> u64 {
+    if secs <= 0.0 { return 0u64 }
+    (secs * 1000.0 + 0.5).to_u64()
+}
+
+/// Generate an `;FFMETADATA1` document containing media tags and millisecond chapters.
+pub fn build_metadata_file(info: model.MediaInfo, chapters: Vec<model.Chapter>) -> str {
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_str(";FFMETADATA1\n")
+    if !info.title.is_empty() {
+        out.push_str("title=")
+        out.push_str(escape_ffmetadata(info.title))
+        out.push_byte('\n')
+    }
+    let artist = if !info.uploader.is_empty() { info.uploader.clone() } else { info.channel.clone() }
+    if !artist.is_empty() {
+        out.push_str("artist=")
+        out.push_str(escape_ffmetadata(artist))
+        out.push_byte('\n')
+    }
+    if !info.channel.is_empty() && info.channel != artist {
+        out.push_str("album_artist=")
+        out.push_str(escape_ffmetadata(info.channel))
+        out.push_byte('\n')
+    }
+    if !info.description.is_empty() {
+        out.push_str("comment=")
+        out.push_str(escape_ffmetadata(info.description))
+        out.push_byte('\n')
+    }
+    if !info.webpage_url.is_empty() {
+        out.push_str("purl=")
+        out.push_str(escape_ffmetadata(info.webpage_url))
+        out.push_byte('\n')
+    }
+    if !info.upload_date.is_empty() {
+        out.push_str("date=")
+        out.push_str(escape_ffmetadata(format_ffmetadata_date(info.upload_date)))
+        out.push_byte('\n')
+    }
+    for ch in chapters {
+        if ch.end_time <= ch.start_time && ch.start_time < 0.0 {
+            continue
+        }
+        let start_ms = round_ms(ch.start_time)
+        let raw_end_ms = round_ms(ch.end_time)
+        let end_ms = if raw_end_ms > start_ms { raw_end_ms } else { start_ms + 1 }
+        out.push_str("\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=")
+        out.push_u64(start_ms)
+        out.push_str("\nEND=")
+        out.push_u64(end_ms)
+        out.push_str("\ntitle=")
+        out.push_str(escape_ffmetadata(ch.title))
+        out.push_byte('\n')
+    }
+    out.to_str() ?? ";FFMETADATA1\n"
+}
+
+/// Build FFmpeg args to apply an `;FFMETADATA1` file (tags and chapters) with stream copy.
+pub fn build_embed_metadata_args(in_path: str, meta_path: str, out_path: str) -> Vec<str> {
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+        "-i",
+        meta_path.clone(),
+        "-map",
+        "0",
+        "-map_metadata",
+        "1",
+        "-map_chapters",
+        "1",
+        "-c",
+        "copy",
+    ]
+    if is_mp4_family(path_ext(out_path)) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn image_mime_for_path(path: str) -> str {
+    let ext = path_ext(path)
+    if ext == "png" { return "image/png" }
+    if ext == "webp" { return "image/webp" }
+    "image/jpeg"
+}
+
+/// Build FFmpeg args to attach a cover thumbnail for `mp4`/`m4a`/`mp3`/`mkv`/`flac`.
+pub fn build_embed_thumbnail_args(in_path: str, thumb_path: str, out_path: str, ext: str) -> Vec<str> {
+    let e = normalize_ext(ext)
+    if e == "mkv" {
+        let mime = image_mime_for_path(thumb_path)
+        return [
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            in_path.clone(),
+            "-c",
+            "copy",
+            "-attach",
+            thumb_path.clone(),
+            "-metadata:s:t",
+            "mimetype=$mime",
+            out_path.clone(),
+        ]
+    }
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+        "-i",
+        thumb_path.clone(),
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-c",
+        "copy",
+    ]
+    if e == "mp3" {
+        args.push("-id3v2_version")
+        args.push("3")
+        args.push("-metadata:s:v")
+        args.push("title=Album cover")
+        args.push("-metadata:s:v")
+        args.push("comment=Cover (front)")
+        args.push("-disposition:v:0")
+        args.push("attached_pic")
+    } else if e == "m4a" || e == "flac" {
+        args.push("-disposition:v:0")
+        args.push("attached_pic")
+    } else {
+        args.push("-disposition:v:1")
+        args.push("attached_pic")
+    }
+    if is_mp4_family(e) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn all_copyable_mkv_subs(sub_paths: Vec<str>) -> bool {
+    if sub_paths.is_empty() { return false }
+    for p in sub_paths {
+        let e = path_ext(p)
+        if e != "srt" && e != "ass" && e != "ssa" && e != "sup" {
+            return false
+        }
+    }
+    true
+}
+
+/// Build FFmpeg args to mux subtitle files (`mov_text` for mp4, `copy`/`srt` for mkv, `webvtt` for webm).
+pub fn build_embed_subs_args(in_path: str, sub_paths: Vec<str>, sub_langs: Vec<str>, out_path: str, ext: str) -> Vec<str> {
+    let e = normalize_ext(ext)
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+    ]
+    for sp in sub_paths {
+        args.push("-i")
+        args.push(sp.clone())
+    }
+    args.push("-map")
+    args.push("0")
+    for i in 0..sub_paths.len() {
+        args.push("-map")
+        args.push("${i + 1}:0")
+    }
+    args.push("-c")
+    args.push("copy")
+    if is_mp4_family(e) {
+        args.push("-c:s")
+        args.push("mov_text")
+    } else if e == "mkv" {
+        args.push("-c:s")
+        args.push(if all_copyable_mkv_subs(sub_paths) { "copy" } else { "srt" })
+    } else if e == "webm" {
+        args.push("-c:s")
+        args.push("webvtt")
+    }
+    let meta_count = if sub_langs.len() < sub_paths.len() { sub_langs.len() } else { sub_paths.len() }
+    for i in 0..meta_count {
+        if !sub_langs[i].is_empty() {
+            args.push("-metadata:s:s:$i")
+            args.push("language=${sub_langs[i]}")
+        }
+    }
+    if is_mp4_family(e) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn format_secs_ms(secs: f64) -> str {
+    let ms = round_ms(secs)
+    let whole = ms / 1000
+    let frac = ms % 1000
+    let frac_str = if frac < 10 {
+        "00$frac"
+    } else if frac < 100 {
+        "0$frac"
+    } else {
+        "$frac"
+    }
+    "$whole.$frac_str"
+}
+
+/// Build FFmpeg args to keep only `keep_ranges` via `filter_complex` trim/atrim/concat.
+pub fn build_cut_segments_args(in_path: str, keep_ranges: Vec<(f64, f64)>, out_path: str) -> Vec<str> {
+    let valid: Vec<(f64, f64)> = []
+    for r in keep_ranges {
+        let (s, e) = r
+        if e > s && e > 0.0 {
+            let cs = if s < 0.0 { 0.0 } else { s }
+            valid.push((cs, e))
+        }
+    }
+    if valid.is_empty() {
+        return build_remux_args(in_path, out_path, path_ext(out_path))
+    }
+    let filter = std.bytes.Bytes.with_capacity(valid.len() * 128)
+    for i in 0..valid.len() {
+        let (s, e) = valid[i]
+        let s_str = format_secs_ms(s)
+        let e_str = format_secs_ms(e)
+        filter.push_str("[0:v]trim=start=$s_str:end=$e_str,setpts=PTS-STARTPTS[v$i];")
+        filter.push_str("[0:a]atrim=start=$s_str:end=$e_str,asetpts=PTS-STARTPTS[a$i];")
+    }
+    for i in 0..valid.len() {
+        filter.push_str("[v$i][a$i]")
+    }
+    filter.push_str("concat=n=")
+    filter.push_u64(valid.len())
+    filter.push_str(":v=1:a=1[outv][outa]")
+    let filter_str = filter.to_str() ?? ""
+    let args: Vec<str> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        in_path.clone(),
+        "-filter_complex",
+        filter_str,
+        "-map",
+        "[outv]",
+        "-map",
+        "[outa]",
+    ]
+    if is_mp4_family(path_ext(out_path)) {
+        args.push("-movflags")
+        args.push("+faststart")
+    }
+    args.push(out_path.clone())
+    args
+}
+
+priv fn run_ffmpeg(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    let bin = find_ffmpeg() ?? fail model.process_err("ffmpeg not found in PATH or common install locations")
+    let cmd = std.sys.command(bin)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    let _out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.Nonzero { output } => {
+            let msg = output.stderr.trim()
+            if msg.is_empty() {
+                fail model.process_err("ffmpeg exited with non-zero status")
+            } else {
+                fail model.process_err("ffmpeg failed: $msg")
+            }
+        }
+        std.sys.IoError { path, .. } => fail model.process_err("failed to execute ffmpeg ($path)")
+    }
+}
+
+/// Merge separate video and audio files into `out_path` using stream copy.
+pub fn merge_streams(video_path: str, audio_path: str, out_path: str, container: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_merge_args(video_path, audio_path, out_path, container))?
+    out_path.clone()
+}
+
+/// Extract (and optionally transcode) audio from `in_path` to `out_path`.
+pub fn extract_audio(in_path: str, out_path: str, audio_format: str, audio_quality: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_extract_audio_args(in_path, out_path, audio_format, audio_quality))?
+    out_path.clone()
+}
+
+/// Remux `in_path` into `target_ext` at `out_path` without re-encoding.
+pub fn remux_video(in_path: str, out_path: str, target_ext: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_remux_args(in_path, out_path, target_ext))?
+    out_path.clone()
+}
+
+/// Re-encode `in_path` into `target_ext` at `out_path`.
+pub fn recode_video(in_path: str, out_path: str, target_ext: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_recode_args(in_path, out_path, target_ext))?
+    out_path.clone()
+}
+
+/// Embed metadata tags and chapters into `out_path` via a temporary `;FFMETADATA1` file.
+pub fn embed_metadata_and_chapters(in_path: str, info: model.MediaInfo, chapters: Vec<model.Chapter>, out_path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    let meta_path = "$out_path.ffmeta"
+    let content = build_metadata_file(info, chapters)
+    std.sys.write_text(meta_path, content) catch {
+        std.sys.IoError { path, .. } => fail model.io_err("failed to write metadata file $path")
+    }
+    try {
+        run_ffmpeg(build_embed_metadata_args(in_path, meta_path, out_path))?
+    } catch {
+        e => {
+            remove_quiet(meta_path)
+            fail e
+        }
+    }
+    remove_quiet(meta_path)
+    out_path.clone()
+}
+
+/// Attach a thumbnail image to `in_path` and write the result to `out_path`.
+pub fn embed_thumbnail(in_path: str, thumb_path: str, out_path: str, ext: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_embed_thumbnail_args(in_path, thumb_path, out_path, ext))?
+    out_path.clone()
+}
+
+/// Mux subtitle tracks into `in_path` and write the result to `out_path`.
+pub fn embed_subtitles(in_path: str, sub_paths: Vec<str>, sub_langs: Vec<str>, out_path: str, ext: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    if sub_paths.is_empty() {
+        return in_path.clone()
+    }
+    run_ffmpeg(build_embed_subs_args(in_path, sub_paths, sub_langs, out_path, ext))?
+    out_path.clone()
+}
+
+/// Cut out unwanted sections by keeping only `keep_ranges` via FFmpeg filter graph.
+pub fn cut_segments(in_path: str, keep_ranges: Vec<(f64, f64)>, out_path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_cut_segments_args(in_path, keep_ranges, out_path))?
+    out_path.clone()
+}

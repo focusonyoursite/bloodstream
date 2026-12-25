@@ -1,0 +1,122 @@
+# Bloodstream Design Specification
+
+Visual identity, typography, motion, themes, localization, asset paths, and local API contract for Bloodstream across website, docs portal, GUI/PWA, browser extension, and repository visuals.
+
+## 1. Visual Direction
+
+Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember accent, analog SVG displacement stamps, condensed display wordmark, monospace technical body, and wide asymmetric 2-column bands. Direct, concise copy with zero decorative clutter. Independent visual identity (not affiliated with Anomaly / `blood-lang.org`).
+
+## 2. Color Tokens
+
+### Dark Theme (Default: `data-theme="dark"`)
+
+| Token | Value | Purpose |
+|---|---|---|
+| `--bg` | `#07080b` | Page canvas |
+| `--bg-elevated` | `#0e1015` | Raised panels, windows, code stages |
+| `--bg-subtle` | `#151820` | Active rows, inputs, hover tint |
+| `--border` | `#222630` | Hairline rules and table dividers |
+| `--border-strong` | `#373d4c` | Active borders and focus rings |
+| `--fg` | `#f3f5f8` | Primary ink text |
+| `--fg-muted` | `#9ea5b3` | Secondary prose and labels (WCAG AA on `#07080b`) |
+| `--fg-dim` | `#868fa0` | Comments and tertiary markers (WCAG AA >= 5.4:1) |
+| `--accent` | `#f04862` | Bloodstream crimson primary accent (WCAG AA >= 4.9:1) |
+| `--accent-2` | `#ff6b4a` | Ember secondary accent |
+| `--accent-hover` | `#ff617a` | Hover and active crimson |
+| `--accent-soft` | `rgba(240, 72, 98, 0.14)` | Selected row / highlight wash |
+| `--accent-ink` | `#07080b` | Text on solid crimson stamp fill |
+| `--lit` | `#e5c687` | Warm gold string/number literals |
+| `--ok` | `#6cc08b` | Connected / completed status |
+| `--warn` | `#e0a856` | Degraded / caution status |
+
+### Light Theme (`data-theme="light"`)
+
+| Token | Value | Purpose |
+|---|---|---|
+| `--bg` | `#f4f5f7` | Cool archival light surface |
+| `--bg-elevated` | `#ffffff` | Raised cards, windows, inputs |
+| `--bg-subtle` | `#e9ecf1` | Secondary bands and hover tint |
+| `--border` | `#d0d5df` | Hairline rules |
+| `--border-strong` | `#949dad` | Active borders and focus rings |
+| `--fg` | `#0c0e14` | Primary deep ink text |
+| `--fg-muted` | `#4d5463` | Secondary prose (WCAG AA >= 4.5:1) |
+| `--fg-dim` | `#565e6f` | Comments and tertiary markers (WCAG AA >= 5.5:1) |
+| `--accent` | `#c41834` | Deep crimson accent (WCAG AA >= 5.0:1 on light surfaces) |
+| `--accent-2` | `#b33c1e` | Warm ember secondary accent (WCAG AA >= 4.9:1) |
+| `--accent-hover` | `#a6112a` | Hover and active crimson |
+| `--accent-soft` | `rgba(196, 24, 52, 0.10)` | Highlight wash |
+| `--accent-ink` | `#f4f5f7` | Text on solid crimson stamp fill |
+| `--lit` | `#7a5710` | Warm bronze string/number literals |
+| `--ok` | `#1d6f42` | Connected / completed status |
+| `--warn` | `#8f5b0c` | Degraded / caution status |
+
+## 3. Typography (2-Font System + CJK Fallback)
+
+- `--font-display`: `'Anton', Impact, 'Arial Narrow Bold', sans-serif` (brand wordmark, hero `<h1>`, major display numerals; tight tracking `-0.02em`, line-height `0.94`, uppercase).
+- `--font-mono`: `'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace` (UI, prose, code, tables; `font-variant-numeric: tabular-nums`).
+- **3-size body scale** below hero:
+  - `--text-h2`: `clamp(1.35rem, 2.2vw, 1.75rem)`
+  - `--text-body`: `0.9375rem` (15px, body prose max `65ch`)
+  - `--text-sm`: `0.8125rem` (13px minimum above the fold)
+- Self-hosted `.woff2` fonts under `site/assets/fonts/` (`anton-400.woff2` + `ibm-plex-mono-{400,500,600,700}.woff2`) with zero external font or CDN requests. SIL OFL 1.1 attribution recorded in `NOTICE`.
+
+## 4. Signature Ink & Motion Language
+
+- **SVG Filters (`#bs-ink` and `#bs-stamp-ink`):** Subtle `feTurbulence` + `feDisplacementMap` applied to the wordmark and crimson stamp marks (`<mark class="bs-stamp">`).
+- **Paper/Ink Grain Overlay (`.bs-ink-grain`):** Low-opacity SVG fractal noise overlay, `pointer-events: none`.
+- **Asymmetric Band Grid (`.bs-band`):** `260px minmax(0, 1fr)` desktop rail + wide interactive stage; collapses to 1 column at `<= 820px`.
+- **Syntax Token Classes:** `.tk-k` (crimson), `.tk-t` (muted stone), `.tk-f` (foreground ink), `.tk-s` / `.tk-n` (gold/bronze literal), `.tk-p` / `.tk-c` (dim punctuation/comment).
+- **Motion:** Brisk `160ms-240ms` `cubic-bezier(0.22, 1, 0.36, 1)` transitions on explicit properties (`transform`, `opacity`, `background-color`, `border-color`, `color`, `width`). Never `transition: all`. Always honor `@media (prefers-reduced-motion: reduce)`.
+
+## 5. Copy & Hygiene Rules
+
+- Direct, benefit-led, concise technical copy.
+- No eyebrow/kicker labels above headings.
+- No decorative chips, pills, or tags above headings or inside cards.
+- No fake `"LIVE"` / `"SCROLL"` telemetry or decorative `01`/`02` heading prefixes.
+- No nested card-in-card borders; separate sections with whitespace and `1px` rules.
+- No em-dashes or spaced en-dashes in generated prose.
+- Neutral benchmark labels only: `Python CLI baseline`, `Single-stream HTTP`, `Sequential HLS`.
+- Zero references to internal design prompts, conversations, or unrelated external tools.
+
+## 6. Localization (3 Languages)
+
+- `en`: English (default)
+- `nl`: Nederlands
+- `zh`: 简体中文
+- Persisted via `localStorage` key `bloodstream.lang` and `?lang=en|nl|zh` query override.
+- Theme persisted via `localStorage` key `bloodstream.theme` (`dark` default, respects `prefers-color-scheme` only if unset? Default `dark` for brand fidelity, toggleable immediately to `light`).
+
+## 7. Canonical Asset & File Map
+
+| Path | Owner | Purpose |
+|---|---|---|
+| `site/assets/tokens.css` | Shared (frozen) | Theme tokens, typography, `.bs-band`, `.bs-header`, `.bs-btn`, `.bs-segmented`, `.bs-table`, `.tk-*` |
+| `site/assets/theme-lang.js` | Shared (frozen) | Zero-flash theme & EN/NL/ZH state manager |
+| `site/assets/fonts/*.woff2` | Static assets | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
+| `site/webgl-scenes.js` | Homepage WebGL2 | GLSL 300 es hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
+| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Ink-bleed crimson/white wordmark (dark bg) |
+| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Ink-bleed crimson/ink wordmark (light bg) |
+| `site/assets/brand/mark.svg` | `brand-assets` | Standalone Bloodstream drop+stream emblem |
+| `site/assets/icons/favicon.svg` | `brand-assets` | Vector favicon |
+| `site/assets/icons/icon-{16,32,48,128,180,192,512}.png` | `brand-assets` | Rasterized app/PWA/extension icon set |
+| `site/assets/icons/icon-maskable-512.png` | `brand-assets` | Maskable PWA icon |
+| `site/assets/icons/og-card.png` | `brand-assets` | Social card (`1200x630`) |
+| `docs/assets/{bloodstream,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light animated SVG explainers |
+| `docs/assets/{mark,favicon}.svg`, `docs/assets/og-card.png` | `brand-assets` | Repo visual copies |
+
+## 8. Local Server API Contract (`bloodstream serve`)
+
+Default bind: `http://127.0.0.1:7474`. CORS is strictly limited to loopback (`127.0.0.1`, `localhost`) and browser-extension origins (`403 origin_forbidden` otherwise; never `*`). `output_template` rejects traversal/path separators (`400 invalid_template`). Private/loopback target URLs are blocked unless `--allow-private-ips` is set (`400 private_host_blocked`).
+
+| Method & Path | Request Body | Response JSON |
+|---|---|---|
+| `GET /api/health` | none | `{"status":"ok","version":"0.1.0","engine":"blood","port":7474}` |
+| `POST /api/inspect` | `{"url":"https://..."}` | `model.MediaInfo` JSON |
+| `POST /api/download` | `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` | `{"job_id":"job-1","status":"running"}` |
+| `GET /api/jobs` | none | `{"jobs":[{"id":"...","url":"...","status":"running\|done\|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}` |
+| `GET /api/jobs/{id}` | none | Single job object or `404` |
+| `DELETE /api/jobs/{id}` | none | `{"deleted":true}` or `404` |
+| `POST /api/benchmark` | `{"size_mib":16,"connections":8,"mode":"range"}` | `{"parallel_mib_s":...,"baseline_mib_s":...,"speedup":...,"verified_bytes":16777216}` |
+| `GET /api/bench-payload/{size}` | none | Ephemeral loopback payload supporting `HEAD` and `Range: bytes=...` (`206`) |
+| `GET /`, `GET /app/*`, `GET /docs/*`, `GET /assets/*`, `GET /webgl-scenes.js` | none | Static files from `--web-dir` (default `site`) with strict path-traversal rejection |

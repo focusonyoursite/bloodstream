@@ -1,0 +1,18 @@
+/// Hybrid HTTP/HTTPS networking package for `bloodstream`.
+///
+/// Provides:
+/// - HTTP `Content-Encoding` decompression (`gzip`, `deflate`, `br`, `zstd`, `identity`)
+/// - Netscape `cookies.txt` parsing/serialization, RFC 6265 matching, and browser SQLite cookie reading (`bsqlite`)
+/// - Pure Blood HTTP client transport (`blood_send`, `blood_download_to_file`, `BloodLayer`) over `http.Client.Reactor`
+/// - `/usr/bin/curl` fallback transport (`curl_send`, `curl_download_to_file`, `CurlLayer`) for TLS 1.2, proxies, and impersonation
+/// - Hybrid transport (`HybridLayer`, `execute_request`, `download_file`) implementing `model.HttpTransport`
+namespace net
+
+/// Default `Accept-Encoding` header sent for non-streaming Blood/curl requests.
+pub const DEFAULT_ACCEPT_ENCODING: str = "gzip, deflate, br, zstd"
+
+/// Default path to the system `curl` executable.
+pub const DEFAULT_CURL_PATH: str = "/usr/bin/curl"
+
+/// Safety cap for decompressed HTTP response bodies (128 MiB).
+pub const DEFAULT_MAX_DECOMPRESSED_BYTES: u64 = 134_217_728

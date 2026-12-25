@@ -1,0 +1,26 @@
+{
+  "extName": {
+    "message": "Bloodstream",
+    "description": "Extension display name"
+  },
+  "extDescription": {
+    "message": "Detect video, audio, HLS, and DASH streams on the current tab and send them to your local Bloodstream daemon.",
+    "description": "Extension description shown in browser extension management"
+  },
+  "actionTitle": {
+    "message": "Send to Bloodstream",
+    "description": "Toolbar button tooltip"
+  },
+  "contextSendPage": {
+    "message": "Send to Bloodstream",
+    "description": "Context menu entry for current page"
+  },
+  "contextSendLink": {
+    "message": "Send link to Bloodstream",
+    "description": "Context menu entry for links"
+  },
+  "contextSendMedia": {
+    "message": "Send media to Bloodstream",
+    "description": "Context menu entry for video and audio elements"
+  }
+}

@@ -1,0 +1,780 @@
+namespace cli
+
+@derive(Copy)
+priv enum FilterOp {
+    Eq
+    Ne
+    Lt
+    Le
+    Gt
+    Ge
+    Contains
+    StartsWith
+    EndsWith
+}
+
+priv struct FormatFilter {
+    field: str
+    op: FilterOp
+    value: str
+    optional: bool
+    truthy_only: bool
+}
+
+priv enum SelectorKind {
+    Best
+    Worst
+    BestVideo
+    BestVideoAny
+    BestAudio
+    BestAudioAny
+    WorstVideo
+    WorstVideoAny
+    WorstAudio
+    WorstAudioAny
+    FormatId(str)
+}
+
+priv struct FormatAtom {
+    kind: SelectorKind
+    filters: Vec<FormatFilter>
+}
+
+priv struct FormatExpr {
+    primary: FormatAtom
+    secondary: Option<FormatAtom>
+}
+
+priv struct SortKey {
+    field: str
+    ascending: bool
+}
+
+/// Select media format(s) using `opts` defaults (`bestaudio/best` for `-x`, else `bestvideo+bestaudio/best`).
+pub fn select_formats_for_opts(info: model.MediaInfo, opts: model.DownloadOptions) -> model.SelectedDownload fails { model.AppError } {
+    let spec = if opts.format_spec.trim().is_empty() {
+        if opts.extract_audio { "bestaudio/best" } else { "bestvideo+bestaudio/best" }
+    } else {
+        opts.format_spec.clone()
+    }
+    let merge_ext = if !opts.merge_output_format.trim().is_empty() {
+        opts.merge_output_format.trim().clone()
+    } else if !opts.remux_video.trim().is_empty() {
+        opts.remux_video.trim().clone()
+    } else {
+        ""
+    }
+    select_formats(info, spec, opts.format_sort, merge_ext)?
+}
+
+/// Parse and evaluate a format selector DSL string against `info.formats`.
+pub fn select_formats(
+    info: model.MediaInfo,
+    spec: str,
+    sort_spec: Vec<str>,
+    merge_ext: str,
+) -> model.SelectedDownload fails { model.AppError } {
+    if info.formats.is_empty() {
+        fail model.format_not_found_err("no formats available")
+    }
+    let effective_spec = if spec.trim().is_empty() {
+        "bestvideo+bestaudio/best"
+    } else {
+        spec.trim()
+    }
+    let sort_keys = parse_sort_keys(sort_spec)
+    let alternatives = split_top_level(effective_spec, '/')
+    if alternatives.is_empty() {
+        fail model.parse_err("empty format selector")
+    }
+    for alt in alternatives {
+        let trimmed = alt.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let expr = parse_format_expr(trimmed)?
+        match eval_format_expr(info.formats, expr, sort_keys, merge_ext) {
+            .Some(sel) => return sel
+            .None => {}
+        }
+    }
+    fail model.format_not_found_err("requested format not available: $effective_spec")
+}
+
+priv fn split_top_level(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '[' {
+            depth += 1
+        } else if c == ']' && depth > 0 {
+            depth -= 1
+        } else if c == sep && depth == 0 {
+            out.push(s[start..i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(s[start..s.len()].clone())
+    out
+}
+
+priv fn parse_format_expr(expr_str: str) -> FormatExpr fails { model.AppError } {
+    let parts = split_top_level(expr_str, '+')
+    if parts.len() == 1 {
+        let primary = parse_format_atom(parts[0])?
+        FormatExpr { primary, secondary: .None }
+    } else if parts.len() == 2 {
+        let primary = parse_format_atom(parts[0])?
+        let secondary = parse_format_atom(parts[1])?
+        FormatExpr { primary, secondary: .Some(secondary) }
+    } else {
+        fail model.parse_err("unsupported format merge with more than 2 streams: $expr_str")
+    }
+}
+
+priv fn parse_format_atom(raw: str) -> FormatAtom fails { model.AppError } {
+    let s = raw.trim()
+    if s.is_empty() {
+        fail model.parse_err("empty format selector atom")
+    }
+    let bracket = match (try s.find("[")).ok() {
+        .Some(idx) => idx
+        .None => s.len()
+    }
+    let base_raw = s[0..bracket].trim()
+    let kind = parse_selector_kind(base_raw)
+    let filters: Vec<FormatFilter> = []
+    let pos = bracket
+    while pos < s.len() {
+        while pos < s.len() && (s.byte(pos) == ' ' || s.byte(pos) == '\t') {
+            pos += 1
+        }
+        if pos >= s.len() {
+            break
+        }
+        if s.byte(pos) != '[' {
+            fail model.parse_err("unexpected trailing text in format selector: $s")
+        }
+        let close = s.find_from("]", pos + 1) ?? fail model.parse_err("unclosed '[' in format selector: $s")
+        let body = s[(pos + 1)..close].trim()
+        if !body.is_empty() {
+            filters.push(parse_filter(body)?)
+        }
+        pos = close + 1
+    }
+    FormatAtom { kind, filters }
+}
+
+priv fn parse_selector_kind(raw: str) -> SelectorKind {
+    let lower = model.ascii_lower(raw)
+    if lower.is_empty() || lower == "b" || lower == "best" { return .Best }
+    if lower == "w" || lower == "worst" { return .Worst }
+    if lower == "bv" || lower == "bestvideo" { return .BestVideo }
+    if lower == "bv*" || lower == "bestvideo*" { return .BestVideoAny }
+    if lower == "ba" || lower == "bestaudio" { return .BestAudio }
+    if lower == "ba*" || lower == "bestaudio*" { return .BestAudioAny }
+    if lower == "wv" || lower == "worstvideo" { return .WorstVideo }
+    if lower == "wv*" || lower == "worstvideo*" { return .WorstVideoAny }
+    if lower == "wa" || lower == "worstaudio" { return .WorstAudio }
+    if lower == "wa*" || lower == "worstaudio*" { return .WorstAudioAny }
+    .FormatId(raw.clone())
+}
+
+priv fn parse_filter(body: str) -> FormatFilter fails { model.AppError } {
+    let op_pos: u64 = 0
+    let op_len: u64 = 0
+    let op: FilterOp = .Eq
+    let found = false
+    let i: u64 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        if c == '!' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .Ne
+            found = true
+            break
+        }
+        if c == '<' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .Le
+            found = true
+            break
+        }
+        if c == '>' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .Ge
+            found = true
+            break
+        }
+        if c == '*' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .Contains
+            found = true
+            break
+        }
+        if c == '^' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .StartsWith
+            found = true
+            break
+        }
+        if c == '$' && i + 1 < body.len() && body.byte(i + 1) == '=' {
+            op_pos = i
+            op_len = 2
+            op = .EndsWith
+            found = true
+            break
+        }
+        if c == '=' {
+            op_pos = i
+            op_len = 1
+            op = .Eq
+            found = true
+            break
+        }
+        if c == '<' {
+            op_pos = i
+            op_len = 1
+            op = .Lt
+            found = true
+            break
+        }
+        if c == '>' {
+            op_pos = i
+            op_len = 1
+            op = .Gt
+            found = true
+            break
+        }
+        i += 1
+    }
+    if !found {
+        let field = model.ascii_lower(body.trim())
+        let optional = false
+        if field.ends_with("?") && field.len() > 1 {
+            optional = true
+            field = field[0..(field.len() - 1)].trim()
+        }
+        return FormatFilter { field, op: .Eq, value: "", optional, truthy_only: true }
+    }
+    let field = model.ascii_lower(body[0..op_pos].trim())
+    if field.is_empty() {
+        fail model.parse_err("missing field name in format filter [$body]")
+    }
+    let rhs = body[(op_pos + op_len)..body.len()].trim()
+    let optional = false
+    if rhs.starts_with("?") {
+        optional = true
+        rhs = rhs[1..rhs.len()].trim()
+    }
+    let value = strip_quotes(rhs)
+    FormatFilter { field, op, value, optional, truthy_only: false }
+}
+
+priv fn strip_quotes(s: str) -> str {
+    if s.len() >= 2 {
+        let first = s.byte(0)
+        let last = s.byte(s.len() - 1)
+        if (first == '\'' && last == '\'') || (first == '"' && last == '"') {
+            return s[1..(s.len() - 1)].clone()
+        }
+    }
+    s.clone()
+}
+
+priv fn parse_sort_keys(sort_spec: Vec<str>) -> Vec<SortKey> {
+    let out: Vec<SortKey> = []
+    for raw in sort_spec {
+        let parts = raw.split(",")
+        for part in parts {
+            let s = part.trim()
+            if s.is_empty() {
+                continue
+            }
+            let ascending = false
+            let field = s.clone()
+            if s.starts_with("+") {
+                ascending = true
+                field = s[1..s.len()].trim()
+            } else if s.starts_with("-") {
+                ascending = false
+                field = s[1..s.len()].trim()
+            }
+            let lower = model.ascii_lower(field)
+            if !lower.is_empty() {
+                out.push(SortKey { field: lower, ascending })
+            }
+        }
+    }
+    out
+}
+
+priv fn eval_format_expr(
+    formats: Vec<model.Format>,
+    expr: FormatExpr,
+    sort_keys: Vec<SortKey>,
+    merge_ext: str,
+) -> Option<model.SelectedDownload> {
+    let p_idx = pick_format_index(formats, expr.primary, sort_keys) ?? return .None
+    let primary = formats[p_idx].clone()
+    match expr.secondary {
+        .None => {
+            .Some(model.SelectedDownload {
+                primary: primary.clone(),
+                audio: .None,
+                output_path: "",
+                ext: primary.ext.clone(),
+                needs_merge: false,
+            })
+        }
+        .Some(sec_atom) => {
+            let s_idx = pick_format_index(formats, sec_atom, sort_keys) ?? return .None
+            let secondary = formats[s_idx].clone()
+            if primary.format_id == secondary.format_id {
+                return .Some(model.SelectedDownload {
+                    primary: primary.clone(),
+                    audio: .None,
+                    output_path: "",
+                    ext: primary.ext.clone(),
+                    needs_merge: false,
+                })
+            }
+            let out_ext = resolve_merge_ext(primary, secondary, merge_ext)
+            .Some(model.SelectedDownload {
+                primary,
+                audio: .Some(secondary),
+                output_path: "",
+                ext: out_ext,
+                needs_merge: true,
+            })
+        }
+    }
+}
+
+priv fn resolve_merge_ext(v: model.Format, a: model.Format, merge_ext: str) -> str {
+    let m = model.ascii_lower(merge_ext.trim())
+    if !m.is_empty() {
+        return m
+    }
+    let ve = model.ascii_lower(v.ext)
+    let ae = model.ascii_lower(a.ext)
+    if ve == ae && !ve.is_empty() {
+        return ve
+    }
+    if (ve == "mp4" || ve == "m4v") && (ae == "m4a" || ae == "mp4" || ae == "aac") {
+        return "mp4"
+    }
+    if ve == "webm" && (ae == "webm" || ae == "opus" || ae == "ogg") {
+        return "webm"
+    }
+    "mkv"
+}
+
+priv fn fmt_has_video(f: model.Format) -> bool {
+    if f.has_video {
+        return true
+    }
+    let vc = model.ascii_lower(f.vcodec.trim())
+    !vc.is_empty() && vc != "none"
+}
+
+priv fn fmt_has_audio(f: model.Format) -> bool {
+    if f.has_audio {
+        return true
+    }
+    let ac = model.ascii_lower(f.acodec.trim())
+    !ac.is_empty() && ac != "none"
+}
+
+priv fn atom_matches_kind(f: model.Format, kind: SelectorKind) -> bool {
+    let hv = fmt_has_video(f)
+    let ha = fmt_has_audio(f)
+    match kind {
+        .FormatId(want) => !f.is_drm && f.format_id == want
+        .Best => {
+            if f.is_drm { return false }
+            true
+        }
+        .Worst => {
+            if f.is_drm { return false }
+            true
+        }
+        .BestVideo => !f.is_drm && hv && !ha
+        .WorstVideo => !f.is_drm && hv && !ha
+        .BestVideoAny => !f.is_drm && hv
+        .WorstVideoAny => !f.is_drm && hv
+        .BestAudio => !f.is_drm && ha && !hv
+        .WorstAudio => !f.is_drm && ha && !hv
+        .BestAudioAny => !f.is_drm && ha
+        .WorstAudioAny => !f.is_drm && ha
+    }
+}
+
+priv fn is_worst_kind(kind: SelectorKind) -> bool {
+    match kind {
+        .Worst => true
+        .WorstVideo => true
+        .WorstVideoAny => true
+        .WorstAudio => true
+        .WorstAudioAny => true
+        _ => false
+    }
+}
+
+priv fn is_audio_kind(kind: SelectorKind) -> bool {
+    match kind {
+        .BestAudio => true
+        .BestAudioAny => true
+        .WorstAudio => true
+        .WorstAudioAny => true
+        _ => false
+    }
+}
+
+priv fn pick_format_index(
+    formats: Vec<model.Format>,
+    atom: FormatAtom,
+    sort_keys: Vec<SortKey>,
+) -> Option<u64> {
+    let worst = is_worst_kind(atom.kind)
+    let audio_mode = is_audio_kind(atom.kind)
+    let best_idx: Option<u64> = .None
+    for i in 0..formats.len() {
+        let f: view model.Format = formats[i]
+        if !atom_matches_kind(f, atom.kind) {
+            continue
+        }
+        if !matches_all_filters(f, atom.filters) {
+            continue
+        }
+        match best_idx {
+            .None => best_idx = .Some(i)
+            .Some(cur) => {
+                let ord = compare_formats(f, formats[cur], sort_keys, audio_mode)
+                let better = if worst { ord < 0 } else { ord > 0 }
+                if better {
+                    best_idx = .Some(i)
+                }
+            }
+        }
+    }
+    best_idx
+}
+
+priv fn matches_all_filters(f: model.Format, filters: Vec<FormatFilter>) -> bool {
+    for flt in filters {
+        if !matches_filter(f, flt) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn matches_filter(f: model.Format, flt: FormatFilter) -> bool {
+    let name = flt.field
+    if flt.truthy_only {
+        return field_is_truthy(f, name)
+    }
+    if name == "height" {
+        return cmp_num_opt(f.height.to_f64(), f.height > 0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "width" {
+        return cmp_num_opt(f.width.to_f64(), f.width > 0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "fps" {
+        return cmp_num_opt(f.fps, f.fps > 0.0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "tbr" || name == "br" {
+        let v = if f.tbr > 0.0 { f.tbr } else { f.vbr + f.abr }
+        return cmp_num_opt(v, v > 0.0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "vbr" {
+        return cmp_num_opt(f.vbr, f.vbr > 0.0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "abr" {
+        return cmp_num_opt(f.abr, f.abr > 0.0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "asr" {
+        return cmp_num_opt(f.asr.to_f64(), f.asr > 0, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "filesize" || name == "size" {
+        let sz = f.effective_size()
+        return cmp_num_opt(sz.to_f64(), sz > 0, flt.op, flt.value, flt.optional, true)
+    }
+    if name == "filesize_approx" {
+        return cmp_num_opt(f.filesize_approx.to_f64(), f.filesize_approx > 0, flt.op, flt.value, flt.optional, true)
+    }
+    if name == "quality" {
+        return cmp_num_opt(f.quality.to_f64(), true, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "preference" {
+        return cmp_num_opt(f.preference.to_f64(), true, flt.op, flt.value, flt.optional, false)
+    }
+    if name == "is_drm" {
+        return cmp_bool(f.is_drm, flt.op, flt.value)
+    }
+    if name == "has_video" {
+        return cmp_bool(fmt_has_video(f), flt.op, flt.value)
+    }
+    if name == "has_audio" {
+        return cmp_bool(fmt_has_audio(f), flt.op, flt.value)
+    }
+    if name == "ext" {
+        return cmp_str(f.ext, flt.op, flt.value, flt.optional)
+    }
+    if name == "vcodec" {
+        return cmp_str(f.vcodec, flt.op, flt.value, flt.optional)
+    }
+    if name == "acodec" {
+        return cmp_str(f.acodec, flt.op, flt.value, flt.optional)
+    }
+    if name == "protocol" || name == "proto" {
+        return cmp_str(model.Protocol.as_str(f.protocol), flt.op, flt.value, flt.optional)
+    }
+    if name == "language" || name == "lang" {
+        return cmp_str(f.language, flt.op, flt.value, flt.optional)
+    }
+    if name == "format_note" || name == "note" {
+        return cmp_str(f.format_note, flt.op, flt.value, flt.optional)
+    }
+    if name == "format_id" || name == "id" {
+        return cmp_str(f.format_id, flt.op, flt.value, flt.optional)
+    }
+    if name == "resolution" {
+        return cmp_str(f.resolution_label(), flt.op, flt.value, flt.optional)
+    }
+    if name == "url" {
+        return cmp_str(f.url, flt.op, flt.value, flt.optional)
+    }
+    flt.optional
+}
+
+priv fn field_is_truthy(f: model.Format, name: str) -> bool {
+    if name == "height" { return f.height > 0 }
+    if name == "width" { return f.width > 0 }
+    if name == "fps" { return f.fps > 0.0 }
+    if name == "tbr" || name == "br" { return f.tbr > 0.0 || f.vbr > 0.0 || f.abr > 0.0 }
+    if name == "vbr" { return f.vbr > 0.0 }
+    if name == "abr" { return f.abr > 0.0 }
+    if name == "asr" { return f.asr > 0 }
+    if name == "filesize" || name == "size" { return f.effective_size() > 0 }
+    if name == "has_video" { return fmt_has_video(f) }
+    if name == "has_audio" { return fmt_has_audio(f) }
+    if name == "is_drm" { return f.is_drm }
+    if name == "vcodec" { return !f.vcodec.is_empty() && model.ascii_lower(f.vcodec) != "none" }
+    if name == "acodec" { return !f.acodec.is_empty() && model.ascii_lower(f.acodec) != "none" }
+    if name == "language" || name == "lang" { return !f.language.is_empty() }
+    if name == "format_note" || name == "note" { return !f.format_note.is_empty() }
+    if name == "ext" { return !f.ext.is_empty() }
+    false
+}
+
+priv fn cmp_num_opt(lhs: f64, present: bool, op: FilterOp, rhs_raw: str, optional: bool, allow_size: bool) -> bool {
+    if !present {
+        return optional
+    }
+    let rhs = if allow_size {
+        match model.parse_size_bytes(rhs_raw) {
+            .Some(n) => n.to_f64()
+            .None => std.num.parse_f64(rhs_raw.trim()) ?? return false
+        }
+    } else {
+        std.num.parse_f64(rhs_raw.trim()) ?? return false
+    }
+    match op {
+        .Eq => lhs == rhs
+        .Ne => lhs != rhs
+        .Lt => lhs < rhs
+        .Le => lhs <= rhs
+        .Gt => lhs > rhs
+        .Ge => lhs >= rhs
+        _ => false
+    }
+}
+
+priv fn cmp_bool(lhs: bool, op: FilterOp, rhs_raw: str) -> bool {
+    let lower = model.ascii_lower(rhs_raw.trim())
+    let rhs = if lower == "true" || lower == "1" || lower == "yes" {
+        true
+    } else if lower == "false" || lower == "0" || lower == "no" {
+        false
+    } else {
+        return false
+    }
+    match op {
+        .Eq => lhs == rhs
+        .Ne => lhs != rhs
+        _ => false
+    }
+}
+
+priv fn cmp_str(lhs_raw: str, op: FilterOp, rhs_raw: str, optional: bool) -> bool {
+    if lhs_raw.is_empty() && optional {
+        return true
+    }
+    let lhs = model.ascii_lower(lhs_raw)
+    let rhs = model.ascii_lower(rhs_raw)
+    match op {
+        .Eq => lhs == rhs
+        .Ne => lhs != rhs
+        .Contains => lhs.contains(rhs)
+        .StartsWith => lhs.starts_with(rhs)
+        .EndsWith => lhs.ends_with(rhs)
+        _ => false
+    }
+}
+
+priv fn cmp_i64(a: i64, b: i64) -> i64 {
+    if a > b { 1 } else if a < b { -1 } else { 0 }
+}
+
+priv fn cmp_u64(a: u64, b: u64) -> i64 {
+    if a > b { 1 } else if a < b { -1 } else { 0 }
+}
+
+priv fn cmp_f64(a: f64, b: f64) -> i64 {
+    if a > b { 1 } else if a < b { -1 } else { 0 }
+}
+
+priv fn ext_rank(ext_raw: str, audio_mode: bool) -> i64 {
+    let e = model.ascii_lower(ext_raw)
+    if audio_mode {
+        if e == "m4a" { return 7 }
+        if e == "opus" { return 6 }
+        if e == "mp3" { return 5 }
+        if e == "flac" { return 4 }
+        if e == "ogg" { return 3 }
+        if e == "webm" { return 2 }
+        if e == "wav" { return 1 }
+        return 0
+    }
+    if e == "mp4" || e == "m4a" { return 6 }
+    if e == "webm" { return 5 }
+    if e == "mkv" { return 4 }
+    if e == "mov" { return 3 }
+    if e == "m4v" { return 2 }
+    if e == "flv" || e == "ts" { return 1 }
+    0
+}
+
+priv fn vcodec_rank(raw: str) -> i64 {
+    let c = model.ascii_lower(raw)
+    if c.is_empty() || c == "none" { return 0 }
+    if c.starts_with("av01") || c.contains("av1") { return 5 }
+    if c.starts_with("vp9") || c.starts_with("vp09") { return 4 }
+    if c.starts_with("hevc") || c.starts_with("hvc") || c.starts_with("hev") || c.contains("h265") { return 3 }
+    if c.starts_with("avc") || c.contains("h264") { return 2 }
+    1
+}
+
+priv fn acodec_rank(raw: str) -> i64 {
+    let c = model.ascii_lower(raw)
+    if c.is_empty() || c == "none" { return 0 }
+    if c.contains("opus") { return 5 }
+    if c.contains("flac") { return 4 }
+    if c.starts_with("mp4a") || c.contains("aac") { return 3 }
+    if c.contains("vorbis") || c.contains("mp3") { return 2 }
+    1
+}
+
+priv fn proto_rank(p: model.Protocol) -> i64 {
+    match p {
+        .Https => 4
+        .Http => 3
+        .Direct => 3
+        .Hls => 2
+        .Dash => 2
+        .Unknown => 0
+    }
+}
+
+priv fn compare_sort_key(a: model.Format, b: model.Format, key: SortKey, audio_mode: bool) -> i64 {
+    let f = key.field
+    let ord: i64 = if f == "res" || f == "resolution" || f == "height" {
+        let h = cmp_u64(a.height, b.height)
+        if h != 0 { h } else { cmp_u64(a.width, b.width) }
+    } else if f == "width" {
+        cmp_u64(a.width, b.width)
+    } else if f == "fps" {
+        cmp_f64(a.fps, b.fps)
+    } else if f == "ext" || f == "vext" || f == "aext" {
+        cmp_i64(ext_rank(a.ext, audio_mode || f == "aext"), ext_rank(b.ext, audio_mode || f == "aext"))
+    } else if f == "size" || f == "filesize" {
+        cmp_u64(a.effective_size(), b.effective_size())
+    } else if f == "br" || f == "tbr" {
+        let ta = if a.tbr > 0.0 { a.tbr } else { a.vbr + a.abr }
+        let tb = if b.tbr > 0.0 { b.tbr } else { b.vbr + b.abr }
+        cmp_f64(ta, tb)
+    } else if f == "vbr" {
+        cmp_f64(a.vbr, b.vbr)
+    } else if f == "abr" {
+        cmp_f64(a.abr, b.abr)
+    } else if f == "asr" {
+        cmp_u64(a.asr, b.asr)
+    } else if f == "codec" || f == "vcodec" {
+        if audio_mode && f == "codec" {
+            cmp_i64(acodec_rank(a.acodec), acodec_rank(b.acodec))
+        } else {
+            cmp_i64(vcodec_rank(a.vcodec), vcodec_rank(b.vcodec))
+        }
+    } else if f == "acodec" {
+        cmp_i64(acodec_rank(a.acodec), acodec_rank(b.acodec))
+    } else if f == "proto" || f == "protocol" {
+        cmp_i64(proto_rank(a.protocol), proto_rank(b.protocol))
+    } else if f == "quality" || f == "q" {
+        cmp_i64(a.quality, b.quality)
+    } else if f == "pref" || f == "preference" {
+        cmp_i64(a.preference, b.preference)
+    } else if f == "lang" || f == "language" {
+        let la: i64 = if a.language.is_empty() { 0 } else { 1 }
+        let lb: i64 = if b.language.is_empty() { 0 } else { 1 }
+        cmp_i64(la, lb)
+    } else {
+        0
+    }
+    if key.ascending { -ord } else { ord }
+}
+
+priv fn compare_formats(a: model.Format, b: model.Format, sort_keys: Vec<SortKey>, audio_mode: bool) -> i64 {
+    for key in sort_keys {
+        let c = compare_sort_key(a, b, key, audio_mode)
+        if c != 0 {
+            return c
+        }
+    }
+    let pref = cmp_i64(a.preference, b.preference)
+    if pref != 0 { return pref }
+    let qual = cmp_i64(a.quality, b.quality)
+    if qual != 0 { return qual }
+    if audio_mode {
+        let abr = cmp_f64(a.abr, b.abr)
+        if abr != 0 { return abr }
+        let tbr = cmp_f64(a.tbr, b.tbr)
+        if tbr != 0 { return tbr }
+        let asr = cmp_u64(a.asr, b.asr)
+        if asr != 0 { return asr }
+        let sz = cmp_u64(a.effective_size(), b.effective_size())
+        if sz != 0 { return sz }
+        return cmp_i64(ext_rank(a.ext, true), ext_rank(b.ext, true))
+    }
+    let h = cmp_u64(a.height, b.height)
+    if h != 0 { return h }
+    let w = cmp_u64(a.width, b.width)
+    if w != 0 { return w }
+    let fps = cmp_f64(a.fps, b.fps)
+    if fps != 0 { return fps }
+    let tbr = cmp_f64(a.tbr, b.tbr)
+    if tbr != 0 { return tbr }
+    let sz = cmp_u64(a.effective_size(), b.effective_size())
+    if sz != 0 { return sz }
+    cmp_i64(ext_rank(a.ext, false), ext_rank(b.ext, false))
+}

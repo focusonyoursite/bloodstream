@@ -1,0 +1,8 @@
+Package {
+    name: "download"
+    caps: [.Clock, .Fs, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../model" } }
+        Dep { name: "xml", source: .Blood }
+    ]
+}

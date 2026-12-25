@@ -1,0 +1,201 @@
+namespace cli
+
+priv struct FormatRow {
+    id: str
+    ext: str
+    resolution: str
+    fps: str
+    size: str
+    tbr: str
+    proto: str
+    vcodec: str
+    acodec: str
+    more: str
+}
+
+priv fn format_row_of(f: model.Format) -> FormatRow {
+    let fps_str = if f.fps > 0.0 { format_compact_f64(f.fps) } else { "" }
+    let eff_sz = f.effective_size()
+    let size_str = if eff_sz > 0 {
+        let base = model.format_bytes(eff_sz)
+        if f.filesize == 0 && f.filesize_approx > 0 { "~$base" } else { base }
+    } else {
+        ""
+    }
+    let tbr_str = if f.tbr > 0.0 { "${format_compact_f64(f.tbr)}k" } else { "" }
+    let vc = if f.vcodec.is_empty() { "none" } else { f.vcodec.clone() }
+    let ac = if f.acodec.is_empty() { "none" } else { f.acodec.clone() }
+    let more_parts: Vec<str> = []
+    if !f.format_note.is_empty() { more_parts.push(f.format_note.clone()) }
+    if !f.language.is_empty() { more_parts.push(f.language.clone()) }
+    if f.is_drm { more_parts.push("DRM") }
+    if f.asr > 0 { more_parts.push("${f.asr}Hz") }
+    let more = std.text.join(more_parts, ", ")
+    FormatRow {
+        id: f.format_id.clone(),
+        ext: f.ext.clone(),
+        resolution: f.resolution_label(),
+        fps: fps_str,
+        size: size_str,
+        tbr: tbr_str,
+        proto: model.Protocol.as_str(f.protocol),
+        vcodec: vc,
+        acodec: ac,
+        more,
+    }
+}
+
+priv fn push_padded(mut out: std.bytes.Bytes, s: str, width: u64, add_gap: bool) {
+    out.push_str(s)
+    if width > s.len() {
+        for _ in 0..(width - s.len()) {
+            out.push_byte(' ')
+        }
+    }
+    if add_gap {
+        out.push_str("  ")
+    }
+}
+
+priv fn push_dashes(mut out: std.bytes.Bytes, width: u64, add_gap: bool) {
+    for _ in 0..width {
+        out.push_byte('-')
+    }
+    if add_gap {
+        out.push_str("  ")
+    }
+}
+
+priv fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+/// Format an aligned `-F` format listing table for `info`.
+pub fn format_table(info: model.MediaInfo) -> str {
+    let h_id = "ID"
+    let h_ext = "EXT"
+    let h_res = "RESOLUTION"
+    let h_fps = "FPS"
+    let h_size = "SIZE"
+    let h_tbr = "TBR"
+    let h_proto = "PROTO"
+    let h_vc = "VCODEC"
+    let h_ac = "ACODEC"
+    let h_more = "MORE INFO"
+
+    let w_id: u64 = h_id.len()
+    let w_ext: u64 = h_ext.len()
+    let w_res: u64 = h_res.len()
+    let w_fps: u64 = h_fps.len()
+    let w_size: u64 = h_size.len()
+    let w_tbr: u64 = h_tbr.len()
+    let w_proto: u64 = h_proto.len()
+    let w_vc: u64 = h_vc.len()
+    let w_ac: u64 = h_ac.len()
+    let w_more: u64 = h_more.len()
+
+    let rows: Vec<FormatRow> = []
+    for f in info.formats {
+        let r = format_row_of(f)
+        w_id = max_u64(w_id, r.id.len())
+        w_ext = max_u64(w_ext, r.ext.len())
+        w_res = max_u64(w_res, r.resolution.len())
+        w_fps = max_u64(w_fps, r.fps.len())
+        w_size = max_u64(w_size, r.size.len())
+        w_tbr = max_u64(w_tbr, r.tbr.len())
+        w_proto = max_u64(w_proto, r.proto.len())
+        w_vc = max_u64(w_vc, r.vcodec.len())
+        w_ac = max_u64(w_ac, r.acodec.len())
+        w_more = max_u64(w_more, r.more.len())
+        rows.push(r)
+    }
+
+    let out = std.bytes.Bytes.new()
+    push_padded(mut out, h_id, w_id, true)
+    push_padded(mut out, h_ext, w_ext, true)
+    push_padded(mut out, h_res, w_res, true)
+    push_padded(mut out, h_fps, w_fps, true)
+    push_padded(mut out, h_size, w_size, true)
+    push_padded(mut out, h_tbr, w_tbr, true)
+    push_padded(mut out, h_proto, w_proto, true)
+    push_padded(mut out, h_vc, w_vc, true)
+    push_padded(mut out, h_ac, w_ac, true)
+    out.push_str(h_more)
+    out.push_byte('\n')
+
+    push_dashes(mut out, w_id, true)
+    push_dashes(mut out, w_ext, true)
+    push_dashes(mut out, w_res, true)
+    push_dashes(mut out, w_fps, true)
+    push_dashes(mut out, w_size, true)
+    push_dashes(mut out, w_tbr, true)
+    push_dashes(mut out, w_proto, true)
+    push_dashes(mut out, w_vc, true)
+    push_dashes(mut out, w_ac, true)
+    push_dashes(mut out, w_more, false)
+
+    for r in rows {
+        out.push_byte('\n')
+        push_padded(mut out, r.id, w_id, true)
+        push_padded(mut out, r.ext, w_ext, true)
+        push_padded(mut out, r.resolution, w_res, true)
+        push_padded(mut out, r.fps, w_fps, true)
+        push_padded(mut out, r.size, w_size, true)
+        push_padded(mut out, r.tbr, w_tbr, true)
+        push_padded(mut out, r.proto, w_proto, true)
+        push_padded(mut out, r.vcodec, w_vc, true)
+        if r.more.is_empty() {
+            out.push_str(r.acodec)
+        } else {
+            push_padded(mut out, r.acodec, w_ac, true)
+            out.push_str(r.more)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Encode `model.MediaInfo` as JSON using `std.json.encode`.
+pub fn format_json(info: model.MediaInfo) -> str {
+    std.json.encode(info)
+}
+
+/// Render lines requested by `-g`, `-e`, `--get-id`, `--get-filename`, and `--print`.
+pub fn print_lines(
+    info: model.MediaInfo,
+    selected: model.SelectedDownload,
+    opts: model.DownloadOptions,
+) -> str {
+    let lines: Vec<str> = []
+    if opts.get_title {
+        lines.push(info.title.clone())
+    }
+    if opts.get_id {
+        lines.push(info.id.clone())
+    }
+    if opts.get_url {
+        lines.push(selected.primary.url.clone())
+        match selected.audio {
+            .Some(a) => lines.push(a.url.clone())
+            .None => {}
+        }
+    }
+    let resolved_path = if !selected.output_path.is_empty() {
+        selected.output_path.clone()
+    } else {
+        resolve_output_path(opts, info, selected.primary, selected.ext, 0)
+    }
+    if opts.get_filename {
+        lines.push(resolved_path.clone())
+    }
+    for tmpl in opts.print_templates {
+        if tmpl.contains("%(") {
+            lines.push(expand_print_template(tmpl, info, selected.primary, selected.ext, 0))
+        } else if tmpl == "filename" || tmpl == "filepath" {
+            lines.push(resolved_path.clone())
+        } else {
+            let val = lookup_template_field(tmpl.trim(), info, selected.primary, selected.ext, 0, true) ?? tmpl.clone()
+            lines.push(val)
+        }
+    }
+    std.text.join(lines, "\n")
+}

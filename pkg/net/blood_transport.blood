@@ -1,0 +1,446 @@
+namespace net
+
+/// Merge `User-Agent`, optional `Accept-Encoding`, `default_headers`, and per-request headers.
+/// Precedence (lowest -> highest): built-in defaults, `default_headers`, `req_headers`.
+pub fn build_default_headers(
+    user_agent: str,
+    default_headers: Vec<model.Header>,
+    req_headers: Vec<model.Header>,
+    accept_encoding: bool,
+) -> Vec<model.Header> {
+    let out: Vec<model.Header> = []
+    let ua = if user_agent.is_empty() { model.DEFAULT_USER_AGENT } else { user_agent }
+    model.header_set(mut out, "User-Agent", ua)
+    if accept_encoding {
+        model.header_set(mut out, "Accept-Encoding", DEFAULT_ACCEPT_ENCODING)
+    }
+    for h in default_headers {
+        model.header_set(mut out, h.name, h.value)
+    }
+    for h in req_headers {
+        model.header_set(mut out, h.name, h.value)
+    }
+    out
+}
+
+/// Format HTTP `Range` header value from optional inclusive bounds.
+pub fn build_range_value(start: Option<u64>, end_inclusive: Option<u64>) -> Option<str> {
+    match (start, end_inclusive) {
+        (.Some(s), .Some(e)) => .Some("bytes=$s-$e"),
+        (.Some(s), .None) => .Some("bytes=$s-"),
+        (.None, .Some(e)) => .Some("bytes=0-$e"),
+        (.None, .None) => .None,
+    }
+}
+
+priv fn to_http_method(m: model.HttpMethod) -> http.Method {
+    match m {
+        .Get => .Get,
+        .Post => .Post,
+        .Head => .Head,
+        .Put => .Put,
+        .Options => .Options,
+    }
+}
+
+priv fn is_idempotent_method(m: model.HttpMethod) -> bool {
+    match m {
+        .Get | .Head | .Options | .Put => true,
+        .Post => false,
+    }
+}
+
+priv fn detail_looks_like_tls(detail: str) -> bool {
+    let low = model.ascii_lower(detail)
+    low.contains("tls")
+        || low.contains("ssl")
+        || low.contains("handshake")
+        || low.contains("certificate")
+        || low.contains("unknown ca")
+        || low.contains("version downgrade")
+        || low.contains("no common suite")
+        || low.contains("alert")
+        || low.contains("alpn")
+        || low.contains("protocol version")
+        || low.contains("tlsv1")
+}
+
+/// Whether an `http.ClientError` represents a TLS/protocol incompatibility that curl may handle.
+pub fn is_tls_fallback_client_error(err: http.ClientError) -> bool {
+    match err {
+        http.ClientError.Request { kind, .. } => match kind {
+            http.RequestError.Tls { .. } => true,
+            http.RequestError.Transport { detail } => detail_looks_like_tls(detail),
+            http.RequestError.Connect { detail } => detail_looks_like_tls(detail),
+            _ => false,
+        },
+        http.ClientError.Response { .. } => false,
+    }
+}
+
+/// Convert `http.ClientError` to `model.AppError`, mapping TLS/handshake errors to `TlsFallbackNeeded`.
+pub fn map_http_client_error(err: http.ClientError) -> model.AppError {
+    if is_tls_fallback_client_error(err) {
+        return model.tls_fallback_err(std.text.show(err))
+    }
+    match err {
+        http.ClientError.Request { kind, .. } => match kind {
+            http.RequestError.InvalidUrl { detail } => model.invalid_url_err(detail),
+            http.RequestError.InvalidHeader { .. } => model.config_err(std.text.show(err)),
+            http.RequestError.Insecure => model.network_err("plain http is disabled"),
+            http.RequestError.Downgrade { target } => model.network_err("https redirect downgraded to http: $target"),
+            http.RequestError.Cancelled => model.cancelled_err("request cancelled"),
+            _ => model.network_err(std.text.show(err)),
+        },
+        http.ClientError.Response { status, kind, .. } => match kind {
+            http.ResponseError.Status => model.http_status_err(status, "http request failed"),
+            http.ResponseError.Malformed { detail } => model.parse_err("malformed http response: $detail"),
+            http.ResponseError.Decode { detail } => model.parse_err("decode error: $detail"),
+            http.ResponseError.BodyTooLarge { seen, max } => model.download_err("response body $seen bytes exceeds limit $max"),
+        },
+    }
+}
+
+priv fn convert_http_headers(hdrs: http.ClientHeaders) -> Vec<model.Header> {
+    let entries = hdrs.entries()
+    let out: Vec<model.Header> = Vec.with_capacity(entries.len())
+    for i in 0..entries.len() {
+        let name = entries[i].name.clone()
+        let val = std.text.from_utf8_slice(entries[i].value.view_of()) ?? ""
+        out.push(model.Header { name, value: val })
+    }
+    out
+}
+
+priv fn is_redirect_status(status: u16) -> bool {
+    status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+}
+
+priv fn same_origin_urls(a: str, b: str) -> bool {
+    model.extract_scheme(a) == model.extract_scheme(b) && model.extract_host(a) == model.extract_host(b)
+}
+
+priv fn build_http_request(
+    config: NetConfig,
+    url: str,
+    method: model.HttpMethod,
+    headers: Vec<model.Header>,
+    body: Vec<u8>,
+    timeout_ms: u64,
+    max_response_bytes: u64,
+    now_unix: i64,
+    accept_encoding: bool,
+) -> http.ClientRequest fails { model.AppError } {
+    let merged = build_default_headers(config.user_agent, config.default_headers, headers, accept_encoding)
+    if model.header_get(merged, "cookie") is .None {
+        match cookie_header_for_url(config.cookie_jar, url, now_unix) {
+            .Some(ch) => model.header_set(mut merged, "Cookie", ch),
+            .None => {},
+        }
+    }
+    let creq = http.ClientRequest.new(to_http_method(method), url)
+    if timeout_ms > 0 {
+        let connect_ms = std.num.min<u64>(timeout_ms, 15_000)
+        creq = creq.with_timeout(http.ClientTimeout {
+            connect_ms,
+            headers_ms: timeout_ms,
+            total_ms: timeout_ms,
+            idle_ms: timeout_ms,
+        })
+    }
+    if max_response_bytes > 0 {
+        creq = creq.with_max_response_bytes(max_response_bytes)
+    }
+    for h in merged {
+        creq = creq.with_header(h.name, h.value) catch {
+            e => fail model.config_err("invalid header '${h.name}': ${std.text.show(e)}")
+        }
+    }
+    if !body.is_empty() && !(method is .Get) && !(method is .Head) {
+        let body_copy: Vec<u8> = []
+        body_copy.push_bytes(body.view_of())
+        creq = creq.with_bytes_body(move body_copy)
+    }
+    creq
+}
+
+priv fn prepare_req_headers_with_range(req: model.HttpRequest, resume_offset: u64) -> Vec<model.Header> {
+    let hdrs: Vec<model.Header> = []
+    for h in req.headers {
+        hdrs.push(h.clone())
+    }
+    if model.header_get(hdrs, "range") is .None {
+        if resume_offset > 0 {
+            model.header_set(mut hdrs, "Range", "bytes=$resume_offset-")
+        } else {
+            match build_range_value(req.range_start, req.range_end) {
+                .Some(rv) => model.header_set(mut hdrs, "Range", rv),
+                .None => {},
+            }
+        }
+    }
+    hdrs
+}
+
+priv fn read_full_body(move body: http.BodyHandle, max_bytes: u64) -> Vec<u8> needs { http.Client } fails { model.AppError } {
+    defer http.Client.close_body_quiet(move body)
+    let out: Vec<u8> = []
+    loop {
+        let chunk = http.Client.read_body(mut body, 65_536) catch {
+            e => fail map_http_client_error(e)
+        }
+        if !chunk.data.is_empty() {
+            if max_bytes > 0 && out.len() + chunk.data.len() > max_bytes {
+                fail model.download_err("response body exceeds limit of $max_bytes bytes")
+            }
+            out.push_bytes(chunk.data.view_of())
+        }
+        if chunk.done { break }
+    }
+    out
+}
+
+priv fn is_retryable_blood_err(err: http.ClientError) -> bool {
+    if is_tls_fallback_client_error(err) { return false }
+    err.is_retryable()
+}
+
+priv fn open_with_retry(
+    creq: http.ClientRequest,
+    method: model.HttpMethod,
+) -> http.OpenedResponse needs { http.Client } fails { model.AppError } {
+    let max_attempts: u64 = if is_idempotent_method(method) { 3 } else { 1 }
+    let attempt: u64 = 0
+    loop {
+        attempt += 1
+        match (try http.Client.open(creq)) {
+            .Ok(opened) => return move opened,
+            .Err(err) => {
+                if attempt < max_attempts && is_retryable_blood_err(err) {
+                    continue
+                }
+                fail map_http_client_error(err)
+            },
+        }
+    }
+}
+
+priv fn check_url_scheme_policy(config: NetConfig, req: model.HttpRequest, url: str) fails { model.AppError } {
+    let scheme = model.extract_scheme(url)
+    if scheme != "http" && scheme != "https" {
+        fail model.invalid_url_err("unsupported URL scheme '$scheme' in $url")
+    }
+    if scheme == "http" && (!config.allow_http || !req.allow_http) {
+        fail model.network_err("plain http is disabled for $url")
+    }
+}
+
+/// Execute an HTTP request using whichever `http.Client` layer is active (enables stubbed tests).
+/// Handles redirects, retries for idempotent methods, Range headers, CookieJar injection,
+/// `Accept-Encoding` decompression, and bot-challenge detection (`TlsFallbackNeeded`).
+pub fn blood_send_with_client(
+    config: NetConfig,
+    req: model.HttpRequest,
+) -> model.HttpResponse needs { http.Client, std.sys.Clock } fails { model.AppError } {
+    let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+    let cur_url = req.url.clone()
+    let cur_method = req.method
+    let cur_headers = prepare_req_headers_with_range(req, 0)
+    let cur_body: Vec<u8> = []
+    cur_body.push_bytes(req.body.view_of())
+    let hops: u64 = 0
+    loop {
+        check_url_scheme_policy(config, req, cur_url)?
+        let creq = build_http_request(
+            config,
+            cur_url,
+            cur_method,
+            cur_headers,
+            cur_body,
+            req.timeout_ms,
+            req.max_response_bytes,
+            now_unix,
+            true,
+        )?
+        let opened = open_with_retry(creq, cur_method)?
+        let (status, resp_hdrs, body_handle) = http.OpenedResponse.into_parts(move opened)
+        let headers = convert_http_headers(resp_hdrs)
+        if is_redirect_status(status) {
+            match model.header_get(headers, "location") {
+                .Some(loc) => {
+                    http.Client.close_body_quiet(move body_handle)
+                    if hops >= req.max_redirects {
+                        fail model.network_err("too many redirects (> ${req.max_redirects}) for ${req.url}")
+                    }
+                    let next_url = model.url_resolve(cur_url, loc)
+                    if !same_origin_urls(cur_url, next_url) {
+                        remove_header(mut cur_headers, "authorization")
+                        remove_header(mut cur_headers, "cookie")
+                    }
+                    if status == 303 || ((status == 301 || status == 302) && !(cur_method is .Get) && !(cur_method is .Head)) {
+                        cur_method = .Get
+                        cur_body = []
+                        remove_header(mut cur_headers, "content-length")
+                        remove_header(mut cur_headers, "content-type")
+                    }
+                    cur_url = next_url
+                    hops += 1
+                    continue
+                },
+                .None => {},
+            }
+        }
+        let body = if cur_method is .Head {
+            http.Client.close_body_quiet(move body_handle)
+            []
+        } else {
+            read_full_body(move body_handle, req.max_response_bytes)?
+        }
+        let resp = model.HttpResponse {
+            status,
+            final_url: cur_url,
+            headers,
+            body,
+            used_backend: "blood",
+        }
+        if !(cur_method is .Head) {
+            normalize_response_encoding(mut resp, std.num.max<u64>(req.max_response_bytes, DEFAULT_MAX_DECOMPRESSED_BYTES))?
+        }
+        if is_bot_challenge(resp.status, resp.headers, resp.body.view_of()) {
+            fail model.tls_fallback_err("bot challenge detected on HTTP ${resp.status} for ${resp.final_url}")
+        }
+        return resp
+    }
+}
+
+priv fn write_all_at(fd: std.os.Fd, offset: u64, data: [u8]) needs { std.sys.Fs } fails { model.AppError } {
+    let written: u64 = 0
+    while written < data.len() {
+        let n = std.sys.Fs.write_at(fd, offset + written, data[written..data.len()]) catch {
+            e => fail model.io_err("write failed: ${std.text.show(e)}")
+        }
+        if n == 0 {
+            fail model.io_err("short write returned 0 bytes")
+        }
+        written += n
+    }
+}
+
+/// Stream a response body directly to `dest_path` using the active `http.Client` layer.
+/// Sends `Range: bytes=<resume_offset>-` when `resume_offset > 0` and requests `Accept-Encoding: identity`
+/// so byte offsets map directly to file offsets. Returns bytes written in this transfer.
+pub fn blood_download_with_client(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest_path: str,
+    resume_offset: u64,
+) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { model.AppError } {
+    let now_unix = std.sys.Clock.wall().ns / 1_000_000_000
+    let cur_url = req.url.clone()
+    let cur_headers = prepare_req_headers_with_range(req, resume_offset)
+    model.header_set(mut cur_headers, "Accept-Encoding", "identity")
+    let hops: u64 = 0
+    loop {
+        check_url_scheme_policy(config, req, cur_url)?
+        let creq = build_http_request(
+            config,
+            cur_url,
+            .Get,
+            cur_headers,
+            [],
+            req.timeout_ms,
+            0,
+            now_unix,
+            false,
+        )?
+        let opened = open_with_retry(creq, .Get)?
+        let (status, resp_hdrs, body_handle) = http.OpenedResponse.into_parts(move opened)
+        let headers = convert_http_headers(resp_hdrs)
+        if is_redirect_status(status) {
+            match model.header_get(headers, "location") {
+                .Some(loc) => {
+                    http.Client.close_body_quiet(move body_handle)
+                    if hops >= req.max_redirects {
+                        fail model.network_err("too many redirects (> ${req.max_redirects}) for ${req.url}")
+                    }
+                    let next_url = model.url_resolve(cur_url, loc)
+                    if !same_origin_urls(cur_url, next_url) {
+                        remove_header(mut cur_headers, "authorization")
+                        remove_header(mut cur_headers, "cookie")
+                    }
+                    cur_url = next_url
+                    hops += 1
+                    continue
+                },
+                .None => {},
+            }
+        }
+        if is_bot_challenge(status, headers, []) {
+            http.Client.close_body_quiet(move body_handle)
+            fail model.tls_fallback_err("bot challenge detected on HTTP $status for $cur_url")
+        }
+        if status >= 400 {
+            let err_body = read_full_body(move body_handle, 65_536) ?? []
+            if is_bot_challenge(status, headers, err_body.view_of()) {
+                fail model.tls_fallback_err("bot challenge detected on HTTP $status for $cur_url")
+            }
+            fail model.http_status_err(status, "download failed for $cur_url")
+        }
+        defer http.Client.close_body_quiet(move body_handle)
+        let start_offset: u64 = if resume_offset > 0 && status == 206 { resume_offset } else { 0 }
+        let open_how = if start_offset > 0 { std.sys.OpenHow.ReadWriteCreate } else { std.sys.OpenHow.Truncate }
+        let fd = std.sys.Fs.open(dest_path, open_how) catch {
+            e => fail model.io_err("cannot open destination $dest_path: ${std.text.show(e)}")
+        }
+        defer std.sys.Fs.close_quiet(move fd)
+        let written: u64 = 0
+        loop {
+            let chunk = http.Client.read_body(mut body_handle, 65_536) catch {
+                e => fail map_http_client_error(e)
+            }
+            if !chunk.data.is_empty() {
+                write_all_at(fd, start_offset + written, chunk.data.view_of())?
+                written += chunk.data.len()
+            }
+            if chunk.done { break }
+        }
+        return written
+    }
+}
+
+priv fn reactor_config_for(config: NetConfig, req: model.HttpRequest) -> http.ClientReactorConfig {
+    let allow_http = config.allow_http && req.allow_http
+    let allow_private = config.allow_private_ips && req.allow_private_ips
+    http.ClientReactorConfig.default()
+        .with_allow_http(allow_http)
+        .with_allow_private_ips(allow_private)
+        .with_read_chunk_bytes(65_536)
+}
+
+/// Send an HTTP request via the pure Blood `http.Client.Reactor` transport.
+pub fn blood_send(
+    config: NetConfig,
+    req: model.HttpRequest,
+) -> model.HttpResponse
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks }
+    fails { model.AppError } {
+    let rcfg = reactor_config_for(config, req)
+    provide { http.DnsLookup, http.Client.Reactor(rcfg) } {
+        blood_send_with_client(config, req)?
+    }
+}
+
+/// Stream a download to `dest_path` via the pure Blood `http.Client.Reactor` transport.
+pub fn blood_download_to_file(
+    config: NetConfig,
+    req: model.HttpRequest,
+    dest_path: str,
+    resume_offset: u64,
+) -> u64
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Fs }
+    fails { model.AppError } {
+    let rcfg = reactor_config_for(config, req)
+    provide { http.DnsLookup, http.Client.Reactor(rcfg) } {
+        blood_download_with_client(config, req, dest_path, resume_offset)?
+    }
+}

@@ -1,0 +1,635 @@
+namespace download
+
+priv fn bytes_to_hex(data: [u8]) -> str {
+    let hex = "0123456789abcdef"
+    let b = std.bytes.Bytes.with_capacity(data.len * 2)
+    for i in 0u64..data.len {
+        let v = data[i]
+        b.push_byte(hex.byte((v >> 4u8).to_u64()))
+        b.push_byte(hex.byte((v & 15u8).to_u64()))
+    }
+    b.to_str() ?? ""
+}
+
+priv fn make_pattern_bytes(len: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(len)
+    for i in 0u64..len {
+        out.push(((i * 37 + 13) % 251).to_u8())
+    }
+    out
+}
+
+priv fn slice_vec(src: Vec<u8>, start: u64, end_incl: u64) -> Vec<u8> {
+    let len = end_incl - start + 1
+    let out: Vec<u8> = Vec.with_capacity(len)
+    for i in 0u64..len {
+        out.push(src[start + i])
+    }
+    out
+}
+
+priv fn concat_vecs(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for p in parts {
+        for i in 0u64..p.len() {
+            out.push(p[i])
+        }
+    }
+    out
+}
+
+priv fn assert_bytes_eq(got: [u8], want: [u8]) {
+    assert got.len == want.len
+    for i in 0u64..got.len {
+        assert got[i] == want[i]
+    }
+}
+
+priv fn ok_resp(url: str, body: Vec<u8>, headers: Vec<model.Header>) -> model.HttpResponse {
+    model.HttpResponse {
+        status: 200,
+        final_url: url.clone(),
+        headers: headers.clone(),
+        body: body.clone(),
+    }
+}
+
+priv fn text_resp(url: str, text: str) -> model.HttpResponse {
+    ok_resp(url, std.bytes.of_str(text), [model.header("Content-Type", "text/plain")])
+}
+
+// ---------------------------------------------------------------------------
+// Progress & ETA tests
+// ---------------------------------------------------------------------------
+
+test "compute_eta edge cases and normal calculation" {
+    assert compute_eta(0, 1000, 0.0) == 0.0
+    assert compute_eta(500, 0, 100.0) == 0.0
+    assert compute_eta(1000, 1000, 100.0) == 0.0
+    assert compute_eta(1500, 1000, 100.0) == 0.0
+    let eta = compute_eta(500, 1500, 250.0)
+    assert eta == 4.0
+}
+
+test "format_progress_line plain and colored output" {
+    let stats = model.ProgressStats {
+        downloaded_bytes: 524288,
+        total_bytes: 1048576,
+        speed_bps: 1048576.0,
+        eta_secs: 0.5,
+        frag_index: 2,
+        frag_count: 4,
+        status: .Downloading,
+        label: "video.mp4",
+    }
+    let plain = format_progress_line(stats, false)
+    assert plain.contains("[download]")
+    assert plain.contains("50.0%")
+    assert plain.contains("512.0KiB / 1.0MiB")
+    assert plain.contains("1.0MiB/s")
+    assert plain.contains("(frag 2/4)")
+    assert plain.contains("video.mp4")
+
+    let colored = format_progress_line(stats, true)
+    assert colored.byte(0) == 27u8
+    assert colored.contains("50.0%")
+
+    let done = format_progress_line(model.ProgressStats {
+        downloaded_bytes: 2048,
+        total_bytes: 2048,
+        status: .Finished,
+        label: "done.mp4",
+    }, false)
+    assert done.contains("[done]")
+    assert done.contains("100.0%")
+    assert !done.contains("ETA")
+}
+
+test "ProgressSink.TerminalWith writes stderr and respects quiet" {
+    provide { std.sys.Stdio.Capture } {
+        provide { ProgressSink.TerminalWith(false, false, false) } {
+            model.ProgressSink.update(model.ProgressStats {
+                downloaded_bytes: 100,
+                total_bytes: 200,
+                speed_bps: 50.0,
+                status: .Downloading,
+            })
+            model.ProgressSink.finish("clip.mp4", 200)
+        }
+        let err = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("\r[download] 50.0%")
+        assert err.contains("\r[done] 100.0%")
+        assert err.ends_with("\n")
+    }
+    provide { std.sys.Stdio.Capture } {
+        provide { ProgressSink.TerminalWith(true, false, false) } {
+            model.ProgressSink.update(model.ProgressStats { downloaded_bytes: 10, total_bytes: 20 })
+            model.ProgressSink.finish("clip.mp4", 20)
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+    provide { std.sys.Stdio.Capture } {
+        provide { ProgressSink.TerminalWith(false, true, false) } {
+            model.ProgressSink.update(model.ProgressStats { downloaded_bytes: 10, total_bytes: 20 })
+            model.ProgressSink.finish("clip.mp4", 20)
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP range planner tests
+// ---------------------------------------------------------------------------
+
+test "plan_ranges splits evenly and handles thresholds" {
+    assert plan_ranges(0, 4, 100).len() == 0
+    assert plan_ranges(1000, 1, 100).len() == 0
+    assert plan_ranges(1000, 0, 100).len() == 0
+    assert plan_ranges(500, 4, 512).len() == 0
+
+    let ranges = plan_ranges(10, 4, 2)
+    assert ranges.len() == 4
+    assert ranges[0] == (0u64, 2u64)
+    assert ranges[1] == (3u64, 5u64)
+    assert ranges[2] == (6u64, 7u64)
+    assert ranges[3] == (8u64, 9u64)
+
+    // Min chunk size caps connection count from 8 down to 2.
+    let capped = plan_ranges(2500, 8, 1000)
+    assert capped.len() == 2
+    assert capped[0] == (0u64, 1249u64)
+    assert capped[1] == (1250u64, 2499u64)
+}
+
+test "plan_bounded_ranges enforces max_chunk_bytes cap" {
+    let same = plan_bounded_ranges(4000, 4, 500, 2000)
+    assert same.len() == 4
+    assert same[0] == (0u64, 999u64)
+    assert same[3] == (3000u64, 3999u64)
+
+    let total: u64 = 41943040
+    let max_chunk: u64 = 8388608
+    let bounded = plan_bounded_ranges(total, 4, 524288, max_chunk)
+    assert bounded.len() == 5
+    let cursor: u64 = 0
+    for r in bounded {
+        let (s, e) = r
+        assert s == cursor
+        let sz = e - s + 1
+        assert sz <= max_chunk
+        cursor = e + 1
+    }
+    assert cursor == total
+}
+
+// ---------------------------------------------------------------------------
+// HLS parser tests
+// ---------------------------------------------------------------------------
+
+test "parse_hls_formats handles master playlist variants and media tracks" {
+    let master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a1\",NAME=\"English\",LANGUAGE=\"en\",URI=\"audio/en.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s1\",NAME=\"Dutch\",LANGUAGE=\"nl\",URI=\"subs/nl.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS=\"avc1.4d401f,mp4a.40.2\",FRAME-RATE=30.0\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4500000,AVERAGE-BANDWIDTH=4000000,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\",FRAME-RATE=59.94\nhttps://other.cdn/high/index.m3u8\n"
+    let fmts = parse_hls_formats("https://cdn.example.com/hls/master.m3u8", master, [model.header("Referer", "https://example.com/")])
+    assert fmts.len() == 4
+    assert fmts[0].url == "https://cdn.example.com/hls/audio/en.m3u8"
+    assert fmts[0].has_audio && !fmts[0].has_video
+    assert fmts[0].language == "en"
+    assert fmts[1].url == "https://cdn.example.com/hls/subs/nl.m3u8"
+    assert fmts[1].ext == "vtt"
+    assert fmts[2].width == 640 && fmts[2].height == 360
+    assert fmts[2].tbr == 800.0
+    assert fmts[2].vcodec == "avc1.4d401f" && fmts[2].acodec == "mp4a.40.2"
+    assert fmts[2].url == "https://cdn.example.com/hls/low/index.m3u8"
+    assert fmts[3].width == 1920 && fmts[3].height == 1080
+    assert fmts[3].tbr == 4000.0
+    assert fmts[3].url == "https://other.cdn/high/index.m3u8"
+    assert model.header_get(fmts[3].http_headers, "Referer") == .Some("https://example.com/")
+}
+
+test "parse_hls_media_playlist handles map, byterange, keys, sequence, and endlist" {
+    let m3u8 = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"keys/k.bin\",IV=0x0000000000000000000000000000002a\n#EXTINF:5.5,seg 0\n#EXT-X-BYTERANGE:1000@720\nfile.mp4\n#EXTINF:4.0,\n#EXT-X-BYTERANGE:500\nfile.mp4\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:3.0,\nplain.mp4\n#EXT-X-ENDLIST\n"
+    let pl = parse_hls_media_playlist("https://cdn.example.com/v/list.m3u8", m3u8)
+    assert pl.target_duration == 6.0
+    assert pl.media_sequence == 10
+    assert pl.is_endlist
+    assert pl.segments.len() == 3
+
+    let s0 = pl.segments[0]
+    assert s0.sequence == 10
+    assert s0.duration == 5.5
+    assert s0.url == "https://cdn.example.com/v/file.mp4"
+    assert s0.byterange == .Some(ByteRange { length: 1000, offset: 720 })
+    assert s0.map == .Some(HlsMap { uri: "https://cdn.example.com/v/init.mp4", byterange: .Some(ByteRange { length: 720, offset: 0 }) })
+    if s0.key is .Some(k0) {
+        assert k0.method == .Aes128
+        assert k0.uri == "https://cdn.example.com/v/keys/k.bin"
+        assert k0.iv_hex == "0x0000000000000000000000000000002a"
+    } else {
+        assert false
+    }
+
+    // Second segment inherits implicit offset 720 + 1000 = 1720.
+    let s1 = pl.segments[1]
+    assert s1.sequence == 11
+    assert s1.byterange == .Some(ByteRange { length: 500, offset: 1720 })
+
+    // Third segment has METHOD=NONE clearing the key.
+    let s2 = pl.segments[2]
+    assert s2.sequence == 12
+    assert s2.key is .None
+    assert s2.url == "https://cdn.example.com/v/plain.mp4"
+}
+
+// ---------------------------------------------------------------------------
+// AES-128-CBC & PKCS#7 tests
+// ---------------------------------------------------------------------------
+
+test "aes128 block cipher matches NIST FIPS-197 Appendix B" {
+    let key = parse_hex_bytes("2b7e151628aed2a6abf7158809cf4f3c") ?? fail model.parse_err("bad key")
+    let pt_vec = parse_hex_bytes("3243f6a8885a308d313198a2e0370734") ?? fail model.parse_err("bad pt")
+    let rk = aes128_expand_key(key.view_of())
+    let pt: [u8; 16] = [0u8; 16]
+    for i in 0u64..16u64 {
+        pt[i] = pt_vec[i]
+    }
+    let ct = aes128_encrypt_block(rk, pt)
+    let ct_vec: Vec<u8> = []
+    for i in 0u64..16u64 {
+        ct_vec.push(ct[i])
+    }
+    assert bytes_to_hex(ct_vec.view_of()) == "3925841d02dc09fbdc118597196a0b32"
+    let dec = aes128_decrypt_block(rk, ct)
+    for i in 0u64..16u64 {
+        assert dec[i] == pt[i]
+    }
+}
+
+test "aes128_cbc_decrypt matches OpenSSL vector and roundtrips" {
+    let key = parse_hex_bytes("000102030405060708090a0b0c0d0e0f") ?? fail model.parse_err("bad key")
+    let iv = parse_hex_bytes("101112131415161718191a1b1c1d1e1f") ?? fail model.parse_err("bad iv")
+    let ct = parse_hex_bytes("2f31b815bdd89ca4721064a3a1654aefa8eccf7d65d46a0259bff10099b160b5") ?? fail model.parse_err("bad ct")
+    let plain = aes128_cbc_decrypt(key.view_of(), iv.view_of(), ct.view_of())?
+    assert (std.text.from_utf8_slice(plain.view_of()) ?? "") == "Hello, Bloodstream HLS AES-128!"
+
+    let msg16 = std.bytes.of_str("0123456789abcdef")
+    let enc16 = aes128_cbc_encrypt(key.view_of(), iv.view_of(), msg16.view_of())?
+    assert enc16.len() == 32
+    let dec16 = aes128_cbc_decrypt(key.view_of(), iv.view_of(), enc16.view_of())?
+    assert_bytes_eq(dec16.view_of(), msg16.view_of())
+
+    let msg1 = std.bytes.of_str("Z")
+    let enc1 = aes128_cbc_encrypt(key.view_of(), iv.view_of(), msg1.view_of())?
+    let dec1 = aes128_cbc_decrypt(key.view_of(), iv.view_of(), enc1.view_of())?
+    assert_bytes_eq(dec1.view_of(), msg1.view_of())
+}
+
+test "pkcs7_unpad and HLS IV helpers validate edge cases" {
+    assert (try pkcs7_unpad(b"")).is_err()
+    assert (try pkcs7_unpad(b"abc\x00")).is_err()
+    assert (try pkcs7_unpad(b"abc\x02\x03")).is_err()
+    let seq_iv = iv_from_sequence(0x0102)
+    assert seq_iv[14] == 0x01u8 && seq_iv[15] == 0x02u8 && seq_iv[0] == 0u8
+    let explicit = resolve_hls_iv(HlsKey { method: .Aes128, iv_hex: "0x01ff" }, 99)?
+    assert explicit[14] == 0x01u8 && explicit[15] == 0xffu8
+}
+
+// ---------------------------------------------------------------------------
+// DASH parser tests
+// ---------------------------------------------------------------------------
+
+test "expand_dash_template substitutes all placeholders and escaping" {
+    let out = expand_dash_template(r"chunk_$RepresentationID$_$Bandwidth$_$Number%04d$_$Time%06d$_$$.m4s", "v1080", 5000, 7, 420)
+    assert out == r"chunk_v1080_5000_0007_000420_$.m4s"
+}
+
+test "parse_dash_tracks handles SegmentTemplate with SegmentTimeline and SegmentList" {
+    let mpd = "<?xml version=\"1.0\"?><MPD mediaPresentationDuration=\"PT10S\"><BaseURL>https://cdn.example.com/dash/</BaseURL><Period><AdaptationSet mimeType=\"video/mp4\" codecs=\"avc1.640028\"><SegmentTemplate initialization=\"init-$$RepresentationID$$.mp4\" media=\"seg-$$RepresentationID$$-$$Number%03d$$-$$Time$$.m4s\" timescale=\"1000\" startNumber=\"1\"><SegmentTimeline><S t=\"0\" d=\"2000\" r=\"1\"/><S d=\"3000\"/></SegmentTimeline></SegmentTemplate><Representation id=\"v1\" bandwidth=\"2000000\" width=\"1280\" height=\"720\" frameRate=\"30000/1001\"/></AdaptationSet><AdaptationSet mimeType=\"audio/mp4\" lang=\"en\"><Representation id=\"a1\" bandwidth=\"128000\" codecs=\"mp4a.40.2\" audioSamplingRate=\"48000\"><SegmentList><Initialization sourceURL=\"audio/init.mp4\" range=\"0-63\"/><SegmentURL media=\"audio/s1.m4s\" mediaRange=\"64-127\"/><SegmentURL media=\"audio/s2.m4s\"/></SegmentList></Representation></AdaptationSet><AdaptationSet mimeType=\"video/mp4\"><ContentProtection schemeIdUri=\"urn:uuid:edef8ba9\"/><Representation id=\"drm1\" bandwidth=\"500000\"><BaseURL>drm.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"
+    let tracks = parse_dash_tracks("https://origin.example.com/manifest.mpd", mpd, [])?
+    assert tracks.len() == 3
+
+    let v = tracks[0]
+    assert v.format.format_id == "v1"
+    assert v.format.width == 1280 && v.format.height == 720
+    assert v.format.tbr == 2000.0
+    assert v.init_url == "https://cdn.example.com/dash/init-v1.mp4"
+    assert v.segments.len() == 3
+    assert v.segments[0].url == "https://cdn.example.com/dash/seg-v1-001-0.m4s"
+    assert v.segments[1].url == "https://cdn.example.com/dash/seg-v1-002-2000.m4s"
+    assert v.segments[2].url == "https://cdn.example.com/dash/seg-v1-003-4000.m4s"
+
+    let a = tracks[1]
+    assert a.format.has_audio && !a.format.has_video
+    assert a.format.asr == 48000
+    assert a.format.language == "en"
+    assert a.init_url == "https://cdn.example.com/dash/audio/init.mp4"
+    assert a.init_range == .Some((0u64, 63u64))
+    assert a.segments.len() == 2
+    assert a.segments[0].byterange == .Some((64u64, 127u64))
+    assert a.segments[1].url == "https://cdn.example.com/dash/audio/s2.m4s"
+
+    let d = tracks[2]
+    assert d.format.is_drm
+    assert d.segments.len() == 0
+    assert d.format.url == "https://cdn.example.com/dash/drm.mp4"
+
+    assert parse_dash_formats("https://x/m.mpd", "<MPD><broken", []).len() == 0
+}
+
+test "parse_dash_tracks handles fixed-duration SegmentTemplate" {
+    let mpd = "<MPD mediaPresentationDuration=\"PT5S\"><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate media=\"chunk-$$Number$$.m4s\" duration=\"2000\" timescale=\"1000\" startNumber=\"1\"/><Representation id=\"r0\" bandwidth=\"1000\"/></AdaptationSet></Period></MPD>"
+    let tracks = parse_dash_tracks("https://cdn.example.com/live/stream.mpd", mpd, [])?
+    assert tracks.len() == 1
+    assert tracks[0].segments.len() == 3
+    assert tracks[0].segments[0].url == "https://cdn.example.com/live/chunk-1.m4s"
+    assert tracks[0].segments[2].url == "https://cdn.example.com/live/chunk-3.m4s"
+}
+
+// ---------------------------------------------------------------------------
+// End-to-end mocked downloads (MemFs + Tasks.Deterministic + Clock.Fixed)
+// ---------------------------------------------------------------------------
+
+layer MockRangeTransport(payload: Vec<u8>): model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", std.text.show(payload.len())),
+            model.header("Accept-Ranges", "bytes"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        let start = req.range_start ?? 0u64
+        let end = req.range_end ?? (payload.len() - 1)
+        let chunk = slice_vec(payload, start, end)
+        model.HttpResponse {
+            status: 206,
+            final_url: req.url.clone(),
+            headers: [model.header("Content-Range", "bytes $start-$end/${payload.len()}")],
+            body: chunk,
+        }
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unexpected single-stream fallback")
+    }
+}
+
+test "download_http performs parallel byte-range download and cleans up parts" {
+    let payload = make_pattern_bytes(2097152)
+    let fmt = model.Format { format_id: "mp4-0", url: "https://cdn.example.com/big.mp4", protocol: .Https }
+    let opts = model.DownloadOptions { http_connections: 4, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockRangeTransport(payload.clone()) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_format(fmt, "/tmp/big.mp4", opts)?
+        assert written == payload.len()
+        let got = std.sys.Fs.read("/tmp/big.mp4")?
+        assert_bytes_eq(got.view_of(), payload.view_of())
+        assert !std.sys.Fs.exists("/tmp/big.mp4.part-0")?
+        assert !std.sys.Fs.exists("/tmp/big.mp4.part-3")?
+    }
+}
+
+layer MockHlsTransport(key_bytes: Vec<u8>, seg0_enc: Vec<u8>, seg1_enc: Vec<u8>): model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with("master.m3u8") {
+            return text_resp(req.url, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nhigh.m3u8\n")
+        }
+        if req.url.ends_with("high.m3u8") {
+            return text_resp(req.url, "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x000102030405060708090a0b0c0d0e0f\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n")
+        }
+        if req.url.ends_with("key.bin") {
+            return ok_resp(req.url, key_bytes, [])
+        }
+        if req.url.ends_with("init.mp4") {
+            return ok_resp(req.url, std.bytes.of_str("INIT"), [])
+        }
+        if req.url.ends_with("seg0.ts") {
+            return ok_resp(req.url, seg0_enc, [])
+        }
+        if req.url.ends_with("seg1.ts") {
+            return ok_resp(req.url, seg1_enc, [])
+        }
+        fail model.http_status_err(404, req.url)
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "download_hls expands master playlist, decrypts AES-128 segments, and prepends init" {
+    let key = parse_hex_bytes("00112233445566778899aabbccddeeff") ?? fail model.parse_err("bad key")
+    let iv0 = parse_hex_bytes("000102030405060708090a0b0c0d0e0f") ?? fail model.parse_err("bad iv")
+    let iv1 = iv_from_sequence(6)
+    let p0 = std.bytes.of_str("SEGMENT-ZERO-PAYLOAD!")
+    let p1 = std.bytes.of_str("SEGMENT-ONE-SECRET-DATA")
+    let e0 = aes128_cbc_encrypt(key.view_of(), iv0.view_of(), p0.view_of())?
+    let e1 = aes128_cbc_encrypt(key.view_of(), iv1, p1.view_of())?
+
+    let want = concat_vecs([std.bytes.of_str("INIT"), p0, p1])
+    let fmt = model.Format { format_id: "hls", url: "https://cdn.example.com/hls/master.m3u8", protocol: .Hls }
+    let opts = model.DownloadOptions { concurrent_fragments: 2, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockHlsTransport(key, e0, e1) } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_format(fmt, "/tmp/hls.mp4", opts)?
+        assert written == want.len()
+        let got = std.sys.Fs.read("/tmp/hls.mp4")?
+        assert_bytes_eq(got.view_of(), want.view_of())
+        assert !std.sys.Fs.exists("/tmp/hls.mp4.part-Frag0")?
+        assert !std.sys.Fs.exists("/tmp/hls.mp4.part-Init0")?
+    }
+}
+
+layer MockDashTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with("manifest.mpd") {
+            return text_resp(req.url, "<MPD><Period><AdaptationSet mimeType=\"video/mp4\"><SegmentTemplate initialization=\"init-$$RepresentationID$$.mp4\" media=\"seg-$$RepresentationID$$-$$Number$$.m4s\" startNumber=\"1\"><SegmentTimeline><S t=\"0\" d=\"1000\" r=\"1\"/></SegmentTimeline></SegmentTemplate><Representation id=\"v720\" bandwidth=\"1500000\" width=\"1280\" height=\"720\"/></AdaptationSet></Period></MPD>")
+        }
+        if req.url.ends_with("init-v720.mp4") {
+            return ok_resp(req.url, std.bytes.of_str("MP4INIT|"), [])
+        }
+        if req.url.ends_with("seg-v720-1.m4s") {
+            return ok_resp(req.url, std.bytes.of_str("CHUNK1|"), [])
+        }
+        if req.url.ends_with("seg-v720-2.m4s") {
+            return ok_resp(req.url, std.bytes.of_str("CHUNK2"), [])
+        }
+        fail model.http_status_err(404, req.url)
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "download_dash downloads init and parallel segments in order" {
+    let fmt = model.Format {
+        format_id: "v720",
+        url: "https://cdn.example.com/dash/manifest.mpd",
+        manifest_url: "https://cdn.example.com/dash/manifest.mpd",
+        protocol: .Dash,
+    }
+    let opts = model.DownloadOptions { concurrent_fragments: 2, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockDashTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_format(fmt, "/tmp/dash.mp4", opts)?
+        let got = std.sys.Fs.read_text("/tmp/dash.mp4")?
+        assert written == 21
+        assert got == "MP4INIT|CHUNK1|CHUNK2"
+        assert !std.sys.Fs.exists("/tmp/dash.mp4.part-Init")?
+        assert !std.sys.Fs.exists("/tmp/dash.mp4.part-Frag0")?
+    }
+}
+
+layer MockSingleStreamTransport: model.HttpTransport needs { std.sys.Fs } {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "11"),
+            model.header("Accept-Ranges", "none"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, std.bytes.of_str("hello world"), [])
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let tail = if resume_offset == 0 {
+            std.bytes.of_str("hello world")
+        } else {
+            std.bytes.of_str("world")
+        }
+        let n = tail.len()
+        let fd = std.sys.Fs.open(dest_path, .Append) catch {
+            e => fail model.io_err(e.path)
+        }
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, tail.view_of()) catch {
+            e => fail model.io_err(e.path)
+        }
+        n
+    }
+}
+
+test "download_http falls back to single stream and resumes .part file" {
+    let fmt = model.Format { format_id: "http", url: "https://cdn.example.com/small.mp4", protocol: .Https }
+    let opts = model.DownloadOptions { http_connections: 4, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockSingleStreamTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/small.mp4.part", std.bytes.of_str("hello "))?
+        let written = download_format(fmt, "/tmp/small.mp4", opts)?
+        assert written == 11
+        assert std.sys.Fs.read_text("/tmp/small.mp4")? == "hello world"
+        assert !std.sys.Fs.exists("/tmp/small.mp4.part")?
+    }
+}
+
+layer MockProbeFallbackTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if model.header_get(req.headers, "Range") == .Some("bytes=0-0") {
+            return model.HttpResponse {
+                status: 206,
+                final_url: req.url.clone(),
+                headers: [model.header("Content-Range", "bytes 0-0/4096")],
+                body: [0x41u8],
+            }
+        }
+        fail model.http_status_err(400, req.url)
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "probe_content_info falls back to Range GET when HEAD fails" {
+    provide { MockProbeFallbackTransport } {
+        let (total, ranges) = probe_content_info("https://cdn.example.com/file.bin", [], model.DownloadOptions.default())
+        assert total == 4096
+        assert ranges
+    }
+}
+
+layer MockHlsResumeTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with("list.m3u8") {
+            return text_resp(req.url, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\na.ts\n#EXTINF:2.0,\nb.ts\n#EXT-X-ENDLIST\n")
+        }
+        if req.url.ends_with("a.ts") {
+            fail model.download_err("cached fragment a.ts should not be re-fetched")
+        }
+        if req.url.ends_with("b.ts") {
+            return ok_resp(req.url, std.bytes.of_str("BBB"), [])
+        }
+        fail model.http_status_err(404, req.url)
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = resume_offset
+        fail model.download_err("unused")
+    }
+}
+
+test "download_hls reuses cached .part-Frag files on resume" {
+    let fmt = model.Format { format_id: "hls", url: "https://cdn.example.com/hls/list.m3u8", protocol: .Hls }
+    let opts = model.DownloadOptions { concurrent_fragments: 2, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockHlsResumeTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/resumed.ts.part-Frag0", std.bytes.of_str("AAA"))?
+        let written = download_hls(fmt, "/tmp/resumed.ts", opts)?
+        assert written == 6
+        assert std.sys.Fs.read_text("/tmp/resumed.ts")? == "AAABBB"
+        assert !std.sys.Fs.exists("/tmp/resumed.ts.part-Frag0")?
+        assert !std.sys.Fs.exists("/tmp/resumed.ts.part-Frag1")?
+    }
+}
+
+layer MockSmallRangeTransport: model.HttpTransport needs { std.sys.Fs } {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [
+            model.header("Content-Length", "4096"),
+            model.header("Accept-Ranges", "bytes"),
+        ])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.download_err("unexpected send for small single-stream range download")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = resume_offset
+        assert req.range_start == .Some(0u64)
+        assert req.range_end == .Some(4095u64)
+        let data = make_pattern_bytes(4096)
+        std.sys.Fs.write(dest_path, data) catch {
+            e => fail model.io_err(e.path)
+        }
+        4096
+    }
+}
+
+test "download_http sets explicit full Range on small range-capable single-stream downloads" {
+    let fmt = model.Format { format_id: "small", url: "https://cdn.example.com/small-range.m4a", protocol: .Https }
+    let opts = model.DownloadOptions { http_connections: 4, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockSmallRangeTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        let written = download_http(fmt, "/tmp/small-range.m4a", opts)?
+        assert written == 4096
+        assert std.sys.Fs.exists("/tmp/small-range.m4a")?
+    }
+}

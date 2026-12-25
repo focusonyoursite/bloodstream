@@ -1,0 +1,7 @@
+Package {
+    name: "cli"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "model", source: .Path { path: "../model" } }
+    ]
+}

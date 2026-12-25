@@ -1,0 +1,492 @@
+namespace server
+
+/// Pending subprocess download specification queued by `POST /api/download`.
+@derive(Eq, Show)
+pub struct PendingJob {
+    pub id: str
+    pub argv: Vec<str>
+}
+
+/// Mutable state protected by `JobStore`'s mutex.
+pub struct JobRegistry {
+    pub next_id: u64 = 1
+    pub jobs: Vec<JobRecord> = []
+    pub pending: Vec<PendingJob> = []
+    pub cancelled_ids: Vec<str> = []
+}
+
+/// Thread-safe shared registry tracking download jobs, pending spawns, and cancellations.
+pub linear struct JobStore {
+    priv inner: std.sync.Shared<std.sync.Mutex<JobRegistry>>
+}
+
+/// Allocate a fresh mutex-backed `JobRegistry` handle suitable for sharing across `fork` tasks.
+pub fn new_job_registry() -> std.sync.Shared<std.sync.Mutex<JobRegistry>> {
+    std.sync.Shared.new_mutex<JobRegistry>(JobRegistry {})
+}
+
+/// Wrap an existing shared `JobRegistry` handle in a `JobStore`.
+pub fn JobStore.from_shared(move inner: std.sync.Shared<std.sync.Mutex<JobRegistry>>) -> JobStore {
+    JobStore { inner }
+}
+
+/// Create an empty `JobStore`.
+pub fn JobStore.new() -> JobStore {
+    JobStore { inner: new_job_registry() }
+}
+
+/// Clone a shared handle pointing to the same underlying `JobRegistry`.
+pub fn JobStore.share(s: JobStore) -> JobStore {
+    JobStore { inner: s.inner.share() }
+}
+
+/// Release one handle to the underlying `JobRegistry`.
+pub fn JobStore.release(move s: JobStore) {
+    let JobStore { inner } = move s
+    std.sync.Shared.release_mutex(move inner)
+}
+
+/// Create a new job record with a sequential ID (`job-1`, `job-2`, ...) in status `"running"`.
+pub fn JobStore.create_job(s: JobStore, url: str, format: str, started_at: i64) -> JobRecord {
+    std.sync.Shared.with_mutex<JobRegistry, JobRecord>(s.inner, |mut reg: JobRegistry| -> JobRecord {
+        let id = "job-${reg.next_id}"
+        reg.next_id += 1
+        let rec = JobRecord {
+            id: id.clone(),
+            url: url.clone(),
+            status: "running",
+            format: format.clone(),
+            output_path: "",
+            error: "",
+            started_at,
+            finished_at: 0,
+        }
+        reg.jobs.push(rec.clone())
+        rec
+    })
+}
+
+/// Create a running job record and enqueue its subprocess argv atomically.
+pub fn JobStore.enqueue_job(s: JobStore, url: str, format: str, started_at: i64, move argv: Vec<str>) -> JobRecord {
+    std.sync.Shared.with_mutex<JobRegistry, JobRecord>(s.inner, |mut reg: JobRegistry| -> JobRecord {
+        let id = "job-${reg.next_id}"
+        reg.next_id += 1
+        let rec = JobRecord {
+            id: id.clone(),
+            url: url.clone(),
+            status: "running",
+            format: format.clone(),
+            output_path: "",
+            error: "",
+            started_at,
+            finished_at: 0,
+        }
+        reg.jobs.push(rec.clone())
+        reg.pending.push(PendingJob { id, argv })
+        rec
+    })
+}
+
+/// Mark an existing job as `"done"` with its resolved output path. Returns `false` if absent.
+pub fn JobStore.mark_done(s: JobStore, id: str, output_path: str, finished_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        for i in 0..reg.jobs.len() {
+            if reg.jobs[i].id == id {
+                reg.jobs[i].status = "done"
+                reg.jobs[i].output_path = output_path.clone()
+                reg.jobs[i].error = ""
+                reg.jobs[i].finished_at = finished_at
+                return true
+            }
+        }
+        false
+    })
+}
+
+/// Mark an existing job as `"failed"` with a bounded error summary. Returns `false` if absent.
+pub fn JobStore.mark_failed(s: JobStore, id: str, error_msg: str, finished_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        for i in 0..reg.jobs.len() {
+            if reg.jobs[i].id == id {
+                reg.jobs[i].status = "failed"
+                reg.jobs[i].error = truncate_summary(error_msg, 512)
+                reg.jobs[i].finished_at = finished_at
+                return true
+            }
+        }
+        false
+    })
+}
+
+/// Return a snapshot of all jobs in insertion order.
+pub fn JobStore.list_jobs(s: JobStore) -> Vec<JobRecord> {
+    std.sync.Shared.with_mutex<JobRegistry, Vec<JobRecord>>(s.inner, |mut reg: JobRegistry| -> Vec<JobRecord> {
+        let out: Vec<JobRecord> = []
+        for j in reg.jobs {
+            out.push(j.clone())
+        }
+        out
+    })
+}
+
+/// Look up a single job by ID, returning `None` if absent.
+pub fn JobStore.get_job(s: JobStore, id: str) -> Option<JobRecord> {
+    std.sync.Shared.with_mutex<JobRegistry, Option<JobRecord>>(s.inner, |mut reg: JobRegistry| -> Option<JobRecord> {
+        for j in reg.jobs {
+            if j.id == id {
+                return .Some(j.clone())
+            }
+        }
+        .None
+    })
+}
+
+/// Delete a job by ID and schedule cancellation if it is still queued or running.
+pub fn JobStore.delete_job(s: JobStore, id: str) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        let found_idx: Option<u64> = .None
+        let was_running = false
+        for i in 0..reg.jobs.len() {
+            if reg.jobs[i].id == id {
+                found_idx = .Some(i)
+                was_running = reg.jobs[i].status == "running"
+                break
+            }
+        }
+        let .Some(idx) = found_idx else { return false }
+        if (try reg.jobs.remove(idx)).is_err() { return false }
+        // Drop any matching job that has not spawned yet.
+        let keep: Vec<PendingJob> = []
+        for p in reg.pending {
+            if p.id != id {
+                keep.push(p.clone())
+            }
+        }
+        reg.pending = keep
+        if was_running {
+            reg.cancelled_ids.push(id.clone())
+        }
+        true
+    })
+}
+
+/// Pop up to `limit` pending jobs for the background worker.
+pub fn JobStore.take_pending(s: JobStore, limit: u64) -> Vec<PendingJob> {
+    if limit == 0 { return [] }
+    std.sync.Shared.with_mutex<JobRegistry, Vec<PendingJob>>(s.inner, |mut reg: JobRegistry| -> Vec<PendingJob> {
+        if reg.pending.is_empty() { return [] }
+        let take_n = std.num.min<u64>(limit, reg.pending.len())
+        let taken: Vec<PendingJob> = []
+        let rest: Vec<PendingJob> = []
+        for i in 0..reg.pending.len() {
+            if i < take_n {
+                taken.push(reg.pending[i].clone())
+            } else {
+                rest.push(reg.pending[i].clone())
+            }
+        }
+        reg.pending = rest
+        taken
+    })
+}
+
+/// Drain job IDs cancelled via `DELETE /api/jobs/{id}` while running.
+pub fn JobStore.drain_cancelled(s: JobStore) -> Vec<str> {
+    std.sync.Shared.with_mutex<JobRegistry, Vec<str>>(s.inner, |mut reg: JobRegistry| -> Vec<str> {
+        std.mem.take(mut reg.cancelled_ids)
+    })
+}
+
+/// Validate an API-supplied output template so downloads remain strictly flat files inside `--out-dir`.
+pub fn validate_output_template(raw: str) -> str fails { model.AppError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return ""
+    }
+    if trimmed.len() > 255 {
+        fail model.config_err("output_template exceeds maximum length (255)")
+    }
+    if trimmed.starts_with(".") || trimmed.starts_with(":") {
+        fail model.config_err("output_template must not start with '.' or ':'")
+    }
+    if trimmed.len() >= 2 && trimmed.byte(1) == ':' {
+        fail model.config_err("output_template must not specify a drive letter")
+    }
+    if trimmed.contains("..") {
+        fail model.config_err("output_template must not contain '..'")
+    }
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b <= 0x1fu8 || b == 0x7fu8 || b == '/' || b == '\\' {
+            fail model.config_err("output_template must be a flat filename without path separators or control characters")
+        }
+    }
+    trimmed.clone()
+}
+
+/// Build clean argv tokens for spawning the `bloodstream` executable for a download job.
+/// Always inserts `--` before `req.url` so URLs cannot inject CLI options.
+pub fn build_download_argv(req: DownloadRequest, out_dir: str) -> Vec<str> {
+    let args: Vec<str> = ["--no-progress", "--no-color"]
+    let trimmed_out = out_dir.trim()
+    if !trimmed_out.is_empty() && trimmed_out != "." {
+        args.push("-P")
+        args.push("home:$trimmed_out")
+    }
+    let fmt = req.format.trim()
+    if !fmt.is_empty() {
+        args.push("-f")
+        args.push(fmt.clone())
+    }
+    if req.extract_audio {
+        args.push("-x")
+        let afmt = req.audio_format.trim()
+        if !afmt.is_empty() {
+            args.push("--audio-format")
+            args.push(model.ascii_lower(afmt))
+        }
+    }
+    if req.connections > 0 {
+        let clamped_conn = std.num.min<u64>(req.connections, 64)
+        args.push("--connections")
+        args.push("${clamped_conn}")
+    }
+    if req.concurrent_fragments > 0 {
+        let clamped_frag = std.num.min<u64>(req.concurrent_fragments, 64)
+        args.push("-N")
+        args.push("${clamped_frag}")
+    }
+    let backend = model.ascii_lower(req.http_backend.trim())
+    if backend == "auto" || backend == "blood" || backend == "curl" {
+        args.push("--http-backend")
+        args.push(backend)
+    }
+    let tmpl = req.output_template.trim()
+    if !tmpl.is_empty() {
+        args.push("-o")
+        args.push(tmpl.clone())
+    }
+    args.push("--")
+    args.push(req.url.trim().clone())
+    args
+}
+
+/// Extract the output file path from bloodstream's `[done] <path>` stderr line, if present.
+pub fn extract_done_path(stderr_text: str) -> str {
+    let result = ""
+    let lines = stderr_text.lines()
+    for raw in lines {
+        let line: view str = raw.trim()
+        if line.starts_with("[done] ") && line.len() > 7 {
+            result = line[7..line.len()].trim().clone()
+        }
+    }
+    result
+}
+
+/// Summarize the most informative error line from captured subprocess stderr.
+pub fn summarize_stderr(stderr_text: str, exit_label: str) -> str {
+    let last_non_empty = ""
+    let last_error = ""
+    let lines = stderr_text.lines()
+    for raw in lines {
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        last_non_empty = line.clone()
+        if line.starts_with("ERROR:") || line.starts_with("error:") {
+            last_error = line.clone()
+        }
+    }
+    let chosen = if !last_error.is_empty() {
+        last_error
+    } else if !last_non_empty.is_empty() {
+        last_non_empty
+    } else {
+        exit_label.clone()
+    }
+    truncate_summary(chosen, 512)
+}
+
+priv fn truncate_summary(s: str, max_bytes: u64) -> str {
+    let trimmed = s.trim()
+    if trimmed.len() <= max_bytes { return trimmed.clone() }
+    let cut = trimmed.floor_char_boundary(max_bytes)
+    trimmed[0..cut].clone()
+}
+
+priv const MAX_CAPTURED_STDERR: u64 = 65_536
+priv const WORKER_POLL_NS: u64 = 50_000_000
+
+priv struct ActiveJob {
+    job_id: str
+    child: std.sys.IoChild
+    stderr_buf: std.bytes.Bytes
+    stdout_buf: std.bytes.Bytes
+}
+
+priv fn drain_stream_nonblock(mut child: std.sys.IoChild, is_stderr: bool, mut buf_out: std.bytes.Bytes) {
+    let scratch = std.bytes.Bytes.new()
+    let got = try {
+        if is_stderr {
+            child.read_stderr_within(mut scratch, 0)?
+        } else {
+            child.read_stdout_within(mut scratch, 0)?
+        }
+    } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => 0u64
+        std.sys.IoError { kind: .WouldBlock, .. } => 0u64
+        std.sys.IoError { kind: .BrokenPipe, .. } => 0u64
+        std.sys.IoError { kind: _, path: _ } => 0u64
+    }
+    if got > 0 && buf_out.len() < MAX_CAPTURED_STDERR {
+        let room = MAX_CAPTURED_STDERR - buf_out.len()
+        let take = std.num.min<u64>(room, scratch.len())
+        buf_out.push_bytes(scratch.view_range(0, take))
+    }
+}
+
+priv fn append_bounded(mut dst: std.bytes.Bytes, extra: str) {
+    if extra.is_empty() || dst.len() >= MAX_CAPTURED_STDERR { return }
+    let bytes = std.bytes.of_str(extra)
+    let room = MAX_CAPTURED_STDERR - dst.len()
+    let take = std.num.min<u64>(room, bytes.len())
+    dst.push_bytes(bytes.view_of()[0..take])
+}
+
+priv fn now_unix_secs() -> i64 needs { std.sys.Clock } {
+    std.time.wall_ns() / 1_000_000_000
+}
+
+priv fn abort_active_jobs(move active: Vec<ActiveJob>) needs { std.sys.Process } {
+    std.Vec.drain_with<ActiveJob>(move active, |move entry: ActiveJob| {
+        let ActiveJob { job_id: _, child, stderr_buf: _, stdout_buf: _ } = move entry
+        std.sys.IoChild.abort(move child)
+    })
+}
+
+priv fn id_in_list(id: str, ids: Vec<str>) -> bool {
+    for x in ids {
+        if x == id { return true }
+    }
+    false
+}
+
+priv fn exit_description(status: std.sys.Exit) -> str {
+    match status {
+        .Code { code } => "process exited with status $code"
+        .Signal { number } => "process terminated by signal $number"
+        .Unknown => "process terminated unexpectedly"
+    }
+}
+
+priv fn spawn_pending_job(self_exe: str, pending: PendingJob) -> Result<ActiveJob, str> needs { std.sys.Process } {
+    if self_exe.is_empty() {
+        return .Err("cannot resolve bloodstream executable path")
+    }
+    let cmd = std.sys.command(self_exe)
+    for arg in pending.argv {
+        std.sys.arg(mut cmd, arg)
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    } catch {
+        e => return .Err("failed to spawn download worker: ${e.kind.message()}")
+    }
+    std.sys.IoChild.close_stdin(mut child)
+    .Ok(ActiveJob {
+        job_id: pending.id.clone(),
+        child,
+        stderr_buf: std.bytes.Bytes.new(),
+        stdout_buf: std.bytes.Bytes.new(),
+    })
+}
+
+priv fn finish_active_job(store: JobStore, move entry: ActiveJob) needs { std.sys.Process, std.sys.Clock } {
+    let ActiveJob { job_id, child, stderr_buf, stdout_buf: _ } = move entry
+    let finished_at = now_unix_secs()
+    match try std.sys.IoChild.close(move child) {
+        .Ok(out) => {
+            append_bounded(mut stderr_buf, out.stderr)
+            let err_text = (try stderr_buf.to_str()).ok() ?? ""
+            match out.status {
+                .Code { code } if code == 0u8 => {
+                    let done_path = extract_done_path(err_text)
+                    let _ = store.mark_done(job_id, done_path, finished_at)
+                }
+                other => {
+                    let summary = summarize_stderr(err_text, exit_description(other))
+                    let _ = store.mark_failed(job_id, summary, finished_at)
+                }
+            }
+        }
+        .Err(e) => {
+            let err_text = (try stderr_buf.to_str()).ok() ?? ""
+            let summary = summarize_stderr(err_text, "worker wait failed: ${e.kind.message()}")
+            let _ = store.mark_failed(job_id, summary, finished_at)
+        }
+    }
+}
+
+/// Background worker entry point accepting a raw shared `JobRegistry` handle for `fork` tasks.
+pub fn run_job_worker_shared(
+    move inner: std.sync.Shared<std.sync.Mutex<JobRegistry>>,
+    self_exe: str,
+    max_concurrent: u64,
+    cancel: std.tasks.CancelToken,
+) needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    run_job_worker(move JobStore.from_shared(move inner), self_exe, max_concurrent, cancel)
+}
+
+/// Background worker loop spawned inside `serve`'s task scope.
+/// Starts queued subprocesses with clean argv, polls exit status and drains pipes without
+/// blocking HTTP handlers, honours job deletion cancellations, and aborts active children on exit.
+pub fn run_job_worker(
+    move store: JobStore,
+    self_exe: str,
+    max_concurrent: u64,
+    cancel: std.tasks.CancelToken,
+) needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    defer store.release()
+    let cap = if max_concurrent == 0 { 1u64 } else { max_concurrent }
+    let active: Vec<ActiveJob> = Vec.new_linear<ActiveJob>()
+    defer abort_active_jobs(move active)
+
+    while !cancel.is_cancelled() {
+        let cancelled = store.drain_cancelled()
+        let room = if active.len() < cap { cap - active.len() } else { 0u64 }
+        if room > 0 {
+            let batch = store.take_pending(room)
+            for p in batch {
+                if id_in_list(p.id, cancelled) { continue }
+                match spawn_pending_job(self_exe, p) {
+                    .Ok(job) => active.push_linear(move job)
+                    .Err(msg) => {
+                        let _ = store.mark_failed(p.id, msg, now_unix_secs())
+                    }
+                }
+            }
+        }
+
+        let still_running: Vec<ActiveJob> = Vec.new_linear<ActiveJob>()
+        while (try active.pop_linear()).ok() is .Some(entry) {
+            if id_in_list(entry.job_id, cancelled) {
+                let ActiveJob { job_id: _, child, stderr_buf: _, stdout_buf: _ } = move entry
+                std.sys.IoChild.abort(move child)
+                continue
+            }
+            drain_stream_nonblock(mut entry.child, true, mut entry.stderr_buf)
+            drain_stream_nonblock(mut entry.child, false, mut entry.stdout_buf)
+            let waited = (try entry.child.try_wait()).ok() ?? .None
+            match waited {
+                .Some(_) => finish_active_job(store, move entry)
+                .None => still_running.push_linear(move entry)
+            }
+        }
+        while (try still_running.pop_linear()).ok() is .Some(keep) {
+            active.push_linear(move keep)
+        }
+        abort_active_jobs(move still_running)
+
+        let _ = cancel.wait_timeout(WORKER_POLL_NS)
+    }
+}

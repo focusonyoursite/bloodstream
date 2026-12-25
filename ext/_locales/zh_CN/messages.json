@@ -1,0 +1,26 @@
+{
+  "extName": {
+    "message": "Bloodstream",
+    "description": "Extension display name"
+  },
+  "extDescription": {
+    "message": "检测当前标签页的视频、音频、HLS 与 DASH 流，并发送到本地 Bloodstream 守护进程。",
+    "description": "Extension description shown in browser extension management"
+  },
+  "actionTitle": {
+    "message": "发送到 Bloodstream",
+    "description": "Toolbar button tooltip"
+  },
+  "contextSendPage": {
+    "message": "发送到 Bloodstream",
+    "description": "Context menu entry for current page"
+  },
+  "contextSendLink": {
+    "message": "发送链接到 Bloodstream",
+    "description": "Context menu entry for links"
+  },
+  "contextSendMedia": {
+    "message": "发送媒体到 Bloodstream",
+    "description": "Context menu entry for video and audio elements"
+  }
+}

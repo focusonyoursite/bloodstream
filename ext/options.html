@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bloodstream Settings</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="bs-options-body">
+  <div class="bs-options-shell">
+    <header class="bs-options-header">
+      <div class="bs-brand">
+        <svg class="bs-emblem" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="var(--accent)" d="M12 2.2C10.8 5.2 5.4 10.6 5.4 15.1a6.6 6.6 0 0 0 13.2 0c0-4.5-5.4-9.9-6.6-12.9Z"/>
+          <path fill="none" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round" d="M8.7 15.4h6.6M10 12.6h4"/>
+        </svg>
+        <span class="bs-wordmark" data-i18n="brandName">BLOODSTREAM</span>
+      </div>
+
+      <div class="bs-header-controls">
+        <div class="bs-seg" role="group" aria-label="Language">
+          <button type="button" data-lang-btn="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang-btn="nl" aria-pressed="false">NL</button>
+          <button type="button" data-lang-btn="zh" aria-pressed="false">中文</button>
+        </div>
+        <button id="theme-toggle" class="bs-icon-btn" type="button" aria-pressed="false" title="Switch to light theme" aria-label="Switch to light theme">
+          <svg class="bs-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+          </svg>
+          <svg class="bs-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <div class="bs-options-title-row">
+        <h1 class="bs-options-title" data-i18n="optionsTitle">Extension Settings</h1>
+        <p class="bs-options-sub" data-i18n="optionsBackNote">Preferences persist locally in browser storage.</p>
+      </div>
+
+      <form id="options-form">
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label for="opt-daemon-url" data-i18n="daemonUrlLabel">Daemon URL</label>
+            <p class="bs-opt-hint" data-i18n="daemonUrlHint">Local HTTP endpoint started by bloodstream serve.</p>
+          </div>
+          <div>
+            <div class="bs-opt-control-inline">
+              <input id="opt-daemon-url" class="bs-input" type="url" placeholder="http://127.0.0.1:7474" required>
+              <button id="test-conn-btn" class="bs-btn bs-btn-secondary" type="button" data-i18n="testConnBtn">Test connection</button>
+            </div>
+            <p id="conn-status" class="bs-status-line" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label data-i18n="defaultPresetLabel">Default preset</label>
+          </div>
+          <div>
+            <div class="bs-seg bs-seg-block bs-seg-4" role="group" data-i18n-aria="defaultPresetLabel" aria-label="Default preset">
+              <button type="button" data-preset-btn="best" aria-pressed="true" data-i18n="presetBest">Best</button>
+              <button type="button" data-preset-btn="1080p" aria-pressed="false" data-i18n="preset1080">1080p</button>
+              <button type="button" data-preset-btn="mp3" aria-pressed="false" data-i18n="presetMp3">MP3</button>
+              <button type="button" data-preset-btn="opus" aria-pressed="false" data-i18n="presetOpus">Opus</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label for="opt-connections" data-i18n="defaultConnLabel">Default connections</label>
+            <p class="bs-opt-hint" data-i18n="defaultConnHint">Parallel HTTP range connections (1 to 16).</p>
+          </div>
+          <div>
+            <input id="opt-connections" class="bs-input bs-opt-number" type="number" min="1" max="16" value="8">
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label for="opt-fragments" data-i18n="defaultFragLabel">Default fragments</label>
+            <p class="bs-opt-hint" data-i18n="defaultFragHint">Concurrent HLS/DASH fragment downloads (1 to 16).</p>
+          </div>
+          <div>
+            <input id="opt-fragments" class="bs-input bs-opt-number" type="number" min="1" max="16" value="8">
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label data-i18n="defaultBackendLabel">HTTP backend</label>
+            <p class="bs-opt-hint" data-i18n="defaultBackendHint">Auto uses Blood HTTP with curl fallback.</p>
+          </div>
+          <div>
+            <div class="bs-seg bs-seg-block bs-seg-3" role="group" data-i18n-aria="defaultBackendLabel" aria-label="HTTP backend">
+              <button type="button" data-backend-btn="auto" aria-pressed="true" data-i18n="backendAuto">Auto</button>
+              <button type="button" data-backend-btn="blood" aria-pressed="false" data-i18n="backendBlood">Blood</button>
+              <button type="button" data-backend-btn="curl" aria-pressed="false" data-i18n="backendCurl">Curl</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label for="opt-template" data-i18n="outputTemplateLabel">Output template</label>
+            <p class="bs-opt-hint" data-i18n="outputTemplateHint">Passed as output_template to POST /api/download.</p>
+          </div>
+          <div>
+            <input id="opt-template" class="bs-input" type="text" placeholder="%(title)s [%(id)s].%(ext)s">
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label data-i18n="langLabel">Language</label>
+          </div>
+          <div>
+            <div class="bs-seg bs-seg-block bs-seg-3" role="group" data-i18n-aria="langLabel" aria-label="Language">
+              <button type="button" data-opt-lang="en" aria-pressed="true">English</button>
+              <button type="button" data-opt-lang="nl" aria-pressed="false">Nederlands</button>
+              <button type="button" data-opt-lang="zh" aria-pressed="false">简体中文</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label data-i18n="themeLabel">Theme</label>
+          </div>
+          <div>
+            <div class="bs-seg bs-seg-block bs-seg-2" role="group" data-i18n-aria="themeLabel" aria-label="Theme">
+              <button type="button" data-opt-theme="dark" aria-pressed="true" data-i18n="themeDark">Dark</button>
+              <button type="button" data-opt-theme="light" aria-pressed="false" data-i18n="themeLight">Light</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-actions">
+          <button id="save-btn" class="bs-btn" type="submit" data-i18n="saveBtn">Save settings</button>
+          <button id="reset-btn" class="bs-btn bs-btn-secondary" type="button" data-i18n="resetBtn">Reset defaults</button>
+          <p id="save-status" class="bs-status-line" role="status" aria-live="polite"></p>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+namespace net
+
+test "build_default_headers merges defaults and request overrides" {
+    let defaults: Vec<model.Header> = [
+        model.header("Accept", "application/json"),
+        model.header("X-App", "default"),
+    ]
+    let req_hdrs: Vec<model.Header> = [
+        model.header("x-app", "override"),
+        model.header("Authorization", "Bearer tok"),
+    ]
+    let merged = build_default_headers("CustomUA/1.0", defaults, req_hdrs, true)
+    assert model.header_get(merged, "User-Agent") == .Some("CustomUA/1.0")
+    assert model.header_get(merged, "Accept-Encoding") == .Some(DEFAULT_ACCEPT_ENCODING)
+    assert model.header_get(merged, "Accept") == .Some("application/json")
+    assert model.header_get(merged, "X-App") == .Some("override")
+    assert model.header_get(merged, "Authorization") == .Some("Bearer tok")
+}
+
+test "build_range_value formats inclusive and open-ended ranges" {
+    assert build_range_value(.Some(10), .Some(99)) == .Some("bytes=10-99")
+    assert build_range_value(.Some(512), .None) == .Some("bytes=512-")
+    assert build_range_value(.None, .Some(63)) == .Some("bytes=0-63")
+    assert build_range_value(.None, .None) is .None
+}
+
+test "is_bot_challenge distinguishes Cloudflare challenges from normal 403s" {
+    let cf_hdr: Vec<model.Header> = [model.header("cf-mitigated", "challenge")]
+    assert is_bot_challenge(403, cf_hdr, [])
+
+    let cf_body = std.bytes.of_str("<html><title>Attention Required! | Cloudflare</title></html>")
+    let cf_server: Vec<model.Header> = [model.header("Server", "cloudflare")]
+    assert is_bot_challenge(403, cf_server, cf_body.view_of())
+
+    let turnstile = std.bytes.of_str("<div class=\"cf-turnstile\"></div>")
+    assert is_bot_challenge(403, [], turnstile.view_of())
+
+    let normal_403 = std.bytes.of_str("{\"error\":\"forbidden\"}")
+    let normal_hdrs: Vec<model.Header> = [model.header("Content-Type", "application/json")]
+    assert !is_bot_challenge(403, normal_hdrs, normal_403.view_of())
+    assert !is_bot_challenge(200, cf_server, cf_body.view_of())
+}
+
+test "hybrid routing decisions honor backend, proxy, and TlsFallbackNeeded" {
+    let base_cfg = NetConfig.default()
+    let req = model.HttpRequest.get("https://example.test/")
+    assert !should_use_curl_first(base_cfg, req)
+    assert should_fallback_to_curl(base_cfg, req, model.tls_fallback_err("handshake"))
+    assert !should_fallback_to_curl(base_cfg, req, model.network_err("timeout"))
+
+    let curl_req = model.HttpRequest.get("https://example.test/").with_backend(.Curl)
+    assert should_use_curl_first(base_cfg, curl_req)
+
+    let proxy_req = model.HttpRequest.get("https://example.test/").with_proxy("http://127.0.0.1:8080")
+    assert should_use_curl_first(base_cfg, proxy_req)
+
+    let blood_only_req = model.HttpRequest.get("https://example.test/").with_backend(.Blood)
+    assert !should_use_curl_first(NetConfig.default().with_proxy("http://127.0.0.1:8080"), blood_only_req)
+    assert !should_fallback_to_curl(base_cfg, blood_only_req, model.tls_fallback_err("handshake"))
+}
+
+test "is_private_or_loopback_host blocks loopback, link-local, and RFC 1918" {
+    assert is_private_or_loopback_host("localhost")
+    assert is_private_or_loopback_host("api.localhost")
+    assert is_private_or_loopback_host("127.0.0.1")
+    assert is_private_or_loopback_host("169.254.169.254")
+    assert is_private_or_loopback_host("10.0.0.5")
+    assert is_private_or_loopback_host("192.168.1.10")
+    assert is_private_or_loopback_host("172.16.0.1")
+    assert is_private_or_loopback_host("172.31.255.254")
+    assert is_private_or_loopback_host("[::1]")
+    assert is_private_or_loopback_host("fe80::1")
+    assert !is_private_or_loopback_host("172.32.0.1")
+    assert !is_private_or_loopback_host("example.com")
+    assert !is_private_or_loopback_host("93.184.216.34")
+}
+
+test "parse_curl_headers_dump uses final response block after proxy and redirects" {
+    let dump = "HTTP/1.1 200 Connection established\r\nProxy-Agent: test\r\n\r\nHTTP/2 302\r\nlocation: https://cdn.example.test/file.mp4\r\n\r\nHTTP/2 206\r\ncontent-type: video/mp4\r\ncontent-length: 100\r\ncontent-range: bytes 10-109/200\r\n\r\n"
+    let (status, headers) = parse_curl_headers_dump(dump)
+    assert status == 206
+    assert model.header_get(headers, "Content-Type") == .Some("video/mp4")
+    assert model.header_get(headers, "Content-Length") == .Some("100")
+    assert model.header_get(headers, "Location") is .None
+}
+
+test "build_curl_args handles proxy, resume offset, HEAD, and headers" {
+    let cfg = NetConfig.default().with_proxy("http://127.0.0.1:8888")
+    let req = model.HttpRequest.get("https://example.test/video.mp4").with_header("Referer", "https://example.test/")
+    let args = build_curl_args(cfg, req, "/tmp/h.txt", "/tmp/out.mp4", "", 512, 1000)
+    assert args.contains("--proxy")
+    assert args.contains("http://127.0.0.1:8888")
+    assert args.contains("--tlsv1.2")
+    assert args.contains("-C")
+    assert args.contains("512")
+    assert args.contains("-D")
+    assert args.contains("/tmp/h.txt")
+    assert args.contains("-o")
+    assert args.contains("/tmp/out.mp4")
+    assert args.contains("--")
+    assert args.contains("Referer: https://example.test/")
+
+    let head_req = model.HttpRequest.head("https://example.test/video.mp4")
+    let head_args = build_curl_args(NetConfig.default(), head_req, "/tmp/h.txt", "/tmp/ignored", "", 0, 1000)
+    assert head_args.contains("-I")
+    assert !head_args.contains("-o")
+}
+
+test "blood_send_with_client handles redirects, gzip decoding, and cookie injection" {
+    let jar = CookieJar.new()
+    jar.add(model.Cookie {
+        domain: "example.test",
+        include_subdomains: false,
+        path: "/",
+        secure: true,
+        expires: 0,
+        name: "sid",
+        value: "abc",
+    })
+    let cfg = NetConfig.default().with_cookie_jar(move jar)
+    let gz_body = std.compress.gzip.compress(std.bytes.of_str("hello stubbed blood").view_of())
+    provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let r_hdrs = http.ClientHeaders.new()
+        r_hdrs.set("Location", "/final")?
+        http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/start" }, 302, move r_hdrs, []))
+
+        let f_hdrs = http.ClientHeaders.new()
+        f_hdrs.set("Content-Encoding", "gzip")?
+        http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/final" }, 200, move f_hdrs, move gz_body))
+
+        let resp = blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/start"))?
+        assert resp.status == 200
+        assert resp.final_url == "https://example.test/final"
+        assert resp.used_backend == "blood"
+        assert resp.text()? == "hello stubbed blood"
+        assert resp.header("Content-Encoding") is .None
+
+        let seen = http.ClientStubCtrl.requests()
+        assert seen.len() == 2
+        assert seen[0].headers.get("Cookie") == .Some("sid=abc")
+    }
+}
+
+test "blood_send_with_client strips Cookie on cross-origin redirect" {
+    let cfg = NetConfig.default()
+    provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let r_hdrs = http.ClientHeaders.new()
+        r_hdrs.set("Location", "https://other.test/target")?
+        http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/hop" }, 302, move r_hdrs, []))
+        http.ClientStubCtrl.on_get("/target", 200, "ok")
+
+        let req = model.HttpRequest.get("https://origin.test/hop").with_header("Cookie", "secret=1")
+        let resp = blood_send_with_client(cfg, req)?
+        assert resp.final_url == "https://other.test/target"
+        let seen = http.ClientStubCtrl.requests()
+        assert seen.len() == 2
+        assert seen[0].headers.get("Cookie") == .Some("secret=1")
+        assert seen[1].headers.get("Cookie") is .None
+    }
+}
+
+test "blood_send_with_client maps TLS errors and Cloudflare 403 to TlsFallbackNeeded" {
+    let cfg = NetConfig.default()
+    provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_error(.Get, .Exact { path: "/tls" }, http.RequestError.Tls { kind: .Handshake, detail: "alert 70" })
+        let tls_res = try blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/tls"))
+        assert tls_res is .Err(e) && e.kind is .TlsFallbackNeeded
+
+        let cf_hdrs = http.ClientHeaders.new()
+        cf_hdrs.set("cf-mitigated", "challenge")?
+        http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/cf" }, 403, move cf_hdrs, std.bytes.of_str("Attention Required")))
+        let cf_res = try blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/cf"))
+        assert cf_res is .Err(e) && e.kind is .TlsFallbackNeeded
+    }
+}
+
+test "blood_send_with_client enforces allow_http false" {
+    let cfg = NetConfig.default()
+    cfg.allow_http = false
+    provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let res = try blood_send_with_client(cfg, model.HttpRequest.get("http://example.test/"))
+        assert res is .Err(e) && e.kind is .Network
+    }
+}
+
+test "blood_download_with_client streams fresh and resumed transfers into MemFs" {
+    let cfg = NetConfig.default()
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        // Fresh 200 download.
+        http.ClientStubCtrl.on_get("/file.bin", 200, "hello")
+        let n1 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", 0)?
+        assert n1 == 5
+        assert std.sys.Fs.read_text("/dl.bin")? == "hello"
+
+        // Resumed 206 partial download.
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.clear_requests()
+        http.ClientStubCtrl.on_get("/file.bin", 206, " world")
+        let n2 = blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/file.bin"), "/dl.bin", 5)?
+        assert n2 == 6
+        assert std.sys.Fs.read_text("/dl.bin")? == "hello world"
+        let seen = http.ClientStubCtrl.requests()
+        assert seen[0].headers.get("Range") == .Some("bytes=5-")
+        assert seen[0].headers.get("Accept-Encoding") == .Some("identity")
+    }
+}

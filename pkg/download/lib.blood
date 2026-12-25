@@ -1,0 +1,14 @@
+/// Unified media download engine supporting parallel byte-range HTTP/HTTPS,
+/// native HLS (including AES-128-CBC decryption), DASH MPD streams, and
+/// carriage-returned ANSI terminal progress reporting.
+namespace download
+
+/// Dispatch a download to the HLS, DASH, or HTTP/HTTPS downloader according
+/// to `fmt.protocol`.
+pub fn download_format(fmt: model.Format, dest_path: str, opts: model.DownloadOptions) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
+    match fmt.protocol {
+        .Hls => download_hls(fmt, dest_path, opts)?
+        .Dash => download_dash(fmt, dest_path, opts)?
+        _ => download_http(fmt, dest_path, opts)?
+    }
+}

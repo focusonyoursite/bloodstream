@@ -1,0 +1,105 @@
+namespace server
+
+/// Health status response returned by `GET /api/health`.
+@derive(Eq, Show, std.Json)
+pub struct HealthResponse {
+    pub status: str
+    pub version: str
+    pub engine: str
+    pub port: u16
+}
+
+/// Request payload for `POST /api/inspect`.
+@derive(Eq, Show, std.Json)
+pub struct InspectRequest {
+    pub url: str
+}
+
+/// Request payload for `POST /api/download`.
+@derive(Eq, Show, std.Json)
+pub struct DownloadRequest {
+    pub url: str
+    pub format: str = ""
+    pub extract_audio: bool = false
+    pub audio_format: str = "mp3"
+    pub connections: u64 = 8
+    pub concurrent_fragments: u64 = 8
+    pub http_backend: str = "auto"
+    pub output_template: str = ""
+}
+
+/// Request payload for `POST /api/benchmark` (local loopback only).
+@derive(Eq, Show, std.Json)
+pub struct BenchmarkRequest {
+    pub size_mib: u64 = 16
+    pub connections: u64 = 8
+    pub mode: str = "range"
+}
+
+/// Response returned by `POST /api/benchmark` with measured native loopback metrics.
+@derive(Show, std.Json)
+pub struct BenchmarkResponse {
+    pub mode: str
+    pub size_bytes: u64
+    pub connections: u64
+    pub parallel_ms: f64
+    pub parallel_mib_s: f64
+    pub baseline_ms: f64
+    pub baseline_mib_s: f64
+    pub speedup: f64
+    pub verified_bytes: u64
+}
+
+/// Response returned with HTTP `202 Accepted` by `POST /api/download`.
+@derive(Eq, Show, std.Json)
+pub struct DownloadAccepted {
+    pub job_id: str
+    pub status: str
+}
+
+/// Persistent status record for a queued, running, completed, or failed download job.
+@derive(Eq, Show, std.Json)
+pub struct JobRecord {
+    pub id: str
+    pub url: str
+    pub status: str
+    pub format: str = ""
+    pub output_path: str = ""
+    pub error: str = ""
+    pub started_at: i64 = 0
+    pub finished_at: i64 = 0
+}
+
+/// Response payload for `GET /api/jobs`.
+@derive(Eq, Show, std.Json)
+pub struct JobsListResponse {
+    pub jobs: Vec<JobRecord>
+}
+
+/// Response payload for `DELETE /api/jobs/{id}`.
+@derive(Copy, Eq, Show, std.Json)
+pub struct DeleteResponse {
+    pub deleted: bool
+}
+
+/// Uniform JSON error body returned by API endpoints on `4xx` / `5xx` responses.
+@derive(Eq, Show, std.Json)
+pub struct ApiErrorBody {
+    pub error: str
+    pub code: str = ""
+}
+
+/// Configuration for `server.serve`.
+pub struct ServerConfig {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 7474
+    pub web_dir: str = "site"
+    pub out_dir: str = "."
+    pub net_cfg: net.NetConfig = net.NetConfig.default()
+    pub max_concurrent_jobs: u64 = 4
+}
+
+/// Return a default `ServerConfig` bound to `127.0.0.1:7474`.
+pub fn ServerConfig.default() -> ServerConfig {
+    ServerConfig {}
+}
