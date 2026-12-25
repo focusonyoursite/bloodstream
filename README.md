@@ -42,7 +42,7 @@
 - **144x faster startup:** `1.5 ms` native binary vs `216.0 ms` for the `Python CLI baseline`.
 - **9.8x faster Range downloads:** `497.4 MiB/s` over 8 parallel connections vs `50.6 MiB/s` for `Single-stream HTTP`.
 - **5.9x faster parallel HLS:** `70.2 MiB/s` across 32 segments (`-N 8`) vs `12.0 MiB/s` for `Sequential HLS`.
-- **Compact pure Blood workspace:** `14,403` Blood LOC across `53` `.blood` files, compiling to a `9.6 MiB` native binary (`91/91` tests passing).
+- **Compact pure Blood workspace:** `18,373` Blood LOC across `53` `.blood` files, compiling to a `9.6 MiB` native binary (`122/122` tests passing).
 - **100% open protocols + local plugin hook:** Direct HTTP Byte-Range with resume, HLS M3U8 with self-contained FIPS-197 AES-128-CBC decryption, DASH MPD via `pkg/xml`, Generic HTML5/OpenGraph/JSON-LD discovery, and an optional local executable hook (`--plugin PATH`, JSON stdout; rejects remote URLs and DRM).
 - **Strict DRM refusal:** formats marked `is_drm` are always refused, even when targeted by explicit format ID.
 - **Hardened local daemon (`bloodstream serve`):** loopback-only CORS (`403 origin_forbidden`), flat `output_template` confinement (`400 invalid_template`), default private-IP SSRF guard (`400 private_host_blocked`, opt-in `--allow-private-ips`), and `POST /api/benchmark` for real loopback transfer measurements.
@@ -66,7 +66,7 @@ Measured locally on Linux x86-64 (WSL2), Blood `v0.0.22` + Clang `21.1.8`. Repro
 | 50 MiB local Range download (8 conn) | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32-segment HLS, 16 MiB (`-N 8`) | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | Native binary size | **9.6 MiB** | Single executable | - |
-| Codebase | **14,403 Blood LOC (53 files)** | Pure Blood workspace | - |
+| Codebase | **18,373 Blood LOC (53 files)** | Pure Blood workspace | - |
 
 Full methodology and caveats: [docs/guide/en/benchmarks.md](docs/guide/en/benchmarks.md).
 

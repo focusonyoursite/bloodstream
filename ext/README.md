@@ -34,6 +34,7 @@ Note: Temporary add-ons in Firefox remain loaded until the browser restarts.
 - `contextMenus`: add right-click **Send to Bloodstream** actions for pages, links, videos, and audio.
 - `storage`: persist daemon URL, preset, connections, fragments, HTTP backend, output template, language, and theme in local browser storage.
 - `clipboardWrite`: copy the generated `bloodstream` CLI command.
+- `alarms`: restore detected stream count badges reliably after status flashes across MV3 service worker suspension.
 - Host access is restricted to `http://127.0.0.1/*` and `http://localhost/*`.
 
 ## Files

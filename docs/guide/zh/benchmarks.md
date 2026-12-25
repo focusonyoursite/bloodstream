@@ -24,7 +24,7 @@
 | 50 MiB 本地 Range 下载（8 连接） | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32 分片 HLS，16 MiB（`-N 8`） | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | 原生二进制体积 | **9.6 MiB** | 单一可执行文件 | - |
-| 代码规模 | **14,403 Blood LOC (53 files)** | 纯 Blood 工作区 | - |
+| 代码规模 | **18,373 Blood LOC (53 files)** | 纯 Blood 工作区 | - |
 
 ## 基线定义
 

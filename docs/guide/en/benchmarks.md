@@ -24,7 +24,7 @@
 | 50 MiB local Range download (8 conn) | **101 ms (497.4 MiB/s)** | `Single-stream HTTP`: 989 ms (50.6 MiB/s) | **9.8x** |
 | 32-segment HLS, 16 MiB (`-N 8`) | **228 ms (70.2 MiB/s)** | `Sequential HLS`: 1334 ms (12.0 MiB/s) | **5.9x** |
 | Binary size | **9.6 MiB** | Single native binary | - |
-| Codebase | **14,403 Blood LOC (53 files)** | Pure Blood workspace | - |
+| Codebase | **18,373 Blood LOC (53 files)** | Pure Blood workspace | - |
 
 ## Baseline Definitions
 
