@@ -447,3 +447,92 @@ pub fn url_decode(s: str, plus_is_space: bool) -> str {
     }
     b.to_str() ?? s.clone()
 }
+
+@derive(Copy, Eq, Show)
+priv enum IsoDurPhase {
+    DateIdle
+    DateNumber { start: u64, has_dot: bool }
+    TimeIdle
+    TimeNumber { start: u64, has_dot: bool }
+}
+
+/// Parse an ISO 8601 duration string (e.g. `PT1H2M3.5S`, `P1DT2M`, `P1W`) into seconds.
+/// Returns `0.0` on empty or malformed inputs.
+pub fn parse_iso8601_duration(raw: str) -> f64 {
+    let s = raw.trim()
+    if s.len() < 2 || (s.byte(0) != 'P' && s.byte(0) != 'p') {
+        return 0.0
+    }
+    let total: f64 = 0.0
+    let phase: IsoDurPhase = .DateIdle
+    for i in 1..s.len() {
+        let c = s.byte(i)
+        if c == 'T' || c == 't' {
+            phase = match phase {
+                .DateIdle => .TimeIdle
+                .DateNumber { .. } | .TimeIdle | .TimeNumber { .. } => return 0.0
+            }
+            continue
+        }
+        if c >= '0' && c <= '9' {
+            phase = match phase {
+                .DateIdle => .DateNumber { start: i, has_dot: false }
+                .TimeIdle => .TimeNumber { start: i, has_dot: false }
+                .DateNumber { start, has_dot } => .DateNumber { start, has_dot }
+                .TimeNumber { start, has_dot } => .TimeNumber { start, has_dot }
+            }
+            continue
+        }
+        if c == '.' {
+            phase = match phase {
+                .DateNumber { start, has_dot } => {
+                    if has_dot { return 0.0 }
+                    .DateNumber { start, has_dot: true }
+                }
+                .TimeNumber { start, has_dot } => {
+                    if has_dot { return 0.0 }
+                    .TimeNumber { start, has_dot: true }
+                }
+                .DateIdle | .TimeIdle => return 0.0
+            }
+            continue
+        }
+        phase = match phase {
+            .DateNumber { start, .. } => {
+                if s.byte(i - 1) == '.' { return 0.0 }
+                let val = (try std.num.parse_f64(s[start..i])).ok() ?? return 0.0
+                if c == 'Y' || c == 'y' {
+                    total += val * 31536000.0
+                } else if c == 'M' || c == 'm' {
+                    total += val * 2592000.0
+                } else if c == 'W' || c == 'w' {
+                    total += val * 604800.0
+                } else if c == 'D' || c == 'd' {
+                    total += val * 86400.0
+                } else {
+                    return 0.0
+                }
+                .DateIdle
+            }
+            .TimeNumber { start, .. } => {
+                if s.byte(i - 1) == '.' { return 0.0 }
+                let val = (try std.num.parse_f64(s[start..i])).ok() ?? return 0.0
+                if c == 'H' || c == 'h' {
+                    total += val * 3600.0
+                } else if c == 'M' || c == 'm' {
+                    total += val * 60.0
+                } else if c == 'S' || c == 's' {
+                    total += val
+                } else {
+                    return 0.0
+                }
+                .TimeIdle
+            }
+            .DateIdle | .TimeIdle => return 0.0
+        }
+    }
+    match phase {
+        .DateIdle | .TimeIdle => total
+        .DateNumber { .. } | .TimeNumber { .. } => 0.0
+    }
+}

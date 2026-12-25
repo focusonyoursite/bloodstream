@@ -8,16 +8,95 @@ pub struct MetaTag {
     pub content: str = ""
 }
 
+priv fn is_valid_unicode_scalar(cp: u32) -> bool {
+    cp != 0 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)
+}
+
+/// Parsed HTML entity token (`&amp;`, `&#39;`, `&#xNN;`, etc.).
+@derive(Copy, Eq, Show)
+pub enum EntityToken {
+    Named(u8)
+    Numeric(u32)
+    Invalid
+}
+
+/// Parse the text between `&` and `;` into a typed `EntityToken`.
+pub fn parse_html_entity(ent: str) -> EntityToken {
+    if ent.is_empty() { return .Invalid }
+    if ent == "amp" { return .Named('&') }
+    if ent == "lt" { return .Named('<') }
+    if ent == "gt" { return .Named('>') }
+    if ent == "quot" { return .Named('"') }
+    if ent == "apos" { return .Named('\'') }
+    if ent == "nbsp" { return .Named(' ') }
+    if ent.starts_with("#x") || ent.starts_with("#X") {
+        if ent.len() <= 2 { return .Invalid }
+        let cp: u32 = 0
+        for k in 2..ent.len() {
+            match hex_digit_val(ent.byte(k)) {
+                .Some(d) => {
+                    if cp > 0x10FFFF { return .Invalid }
+                    cp = (cp << 4) | d
+                }
+                .None => return .Invalid
+            }
+        }
+        return if is_valid_unicode_scalar(cp) { .Numeric(cp) } else { .Invalid }
+    }
+    if ent.starts_with("#") && ent.len() > 1 {
+        let cp: u32 = 0
+        for k in 1..ent.len() {
+            let dc = ent.byte(k)
+            if dc < '0' || dc > '9' { return .Invalid }
+            if cp > 0x10FFFF { return .Invalid }
+            cp = cp * 10 + (dc - '0').to_u32()
+        }
+        return if is_valid_unicode_scalar(cp) { .Numeric(cp) } else { .Invalid }
+    }
+    .Invalid
+}
+
+priv fn find_entity_semi(s: str, amp_pos: u64) -> Option<u64> {
+    let semi = amp_pos + 1
+    let max_scan = if amp_pos + 14 < s.len() { amp_pos + 14 } else { s.len() }
+    while semi < max_scan {
+        let sc = s.byte(semi)
+        if sc == ';' {
+            return if semi > amp_pos + 1 { .Some(semi) } else { .None }
+        }
+        if sc == '&' || is_ascii_ws(sc) {
+            return .None
+        }
+        semi += 1
+    }
+    .None
+}
+
 /// Parsed HTML5 media or track element (`<video>`, `<audio>`, `<source>`, `<track>`).
 @derive(Eq, Show)
-pub struct MediaTag {
-    pub tag: str
-    pub src: str = ""
-    pub mime_type: str = ""
-    pub poster: str = ""
-    pub label: str = ""
-    pub srclang: str = ""
-    pub kind: str = ""
+pub enum MediaElement {
+    Video { src: str, mime_type: str, poster: str }
+    Audio { src: str, mime_type: str }
+    Source { src: str, mime_type: str }
+    Track { src: str, label: str, srclang: str, kind: str }
+}
+
+/// Lowercase HTML tag name for `el`.
+pub fn MediaElement.tag_name(el: MediaElement) -> str {
+    match el {
+        .Video { .. } => "video"
+        .Audio { .. } => "audio"
+        .Source { .. } => "source"
+        .Track { .. } => "track"
+    }
+}
+
+@derive(Copy, Eq, Show)
+priv enum MediaTagKind {
+    Video
+    Audio
+    Source
+    Track
 }
 
 priv fn ascii_lower_byte(c: u8) -> u8 {
@@ -40,9 +119,9 @@ priv fn hex_digit_val(c: u8) -> Option<u32> {
     .None
 }
 
-priv fn push_utf8_scalar(mut out: std.bytes.Bytes, cp: u32) -> bool {
-    if cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
-        return false
+priv fn push_utf8_scalar(mut out: std.bytes.Bytes, cp: u32) {
+    if !is_valid_unicode_scalar(cp) {
+        return
     }
     if cp < 0x80 {
         out.push_byte(cp.to_u8())
@@ -59,7 +138,6 @@ priv fn push_utf8_scalar(mut out: std.bytes.Bytes, cp: u32) -> bool {
         out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
         out.push_byte((0x80 | (cp & 0x3F)).to_u8())
     }
-    true
 }
 
 /// Decode common named and numeric HTML entities (`&amp;`, `&lt;`, `&#39;`, `&#xNN;`, `&#NN;`).
@@ -74,92 +152,28 @@ pub fn decode_html_entities(s: str) -> str {
             i += 1
             continue
         }
-        let semi = i + 1
-        let max_scan = if i + 14 < s.len() { i + 14 } else { s.len() }
-        let found_semi = false
-        while semi < max_scan {
-            let sc = s.byte(semi)
-            if sc == ';' {
-                found_semi = true
-                break
+        match find_entity_semi(s, i) {
+            .None => {
+                out.push_byte('&')
+                i += 1
             }
-            if sc == '&' || is_ascii_ws(sc) {
-                break
-            }
-            semi += 1
-        }
-        if !found_semi || semi == i + 1 {
-            out.push_byte('&')
-            i += 1
-            continue
-        }
-        let ent: view str = s[(i + 1)..semi]
-        let decoded = false
-        if ent == "amp" {
-            out.push_byte('&')
-            decoded = true
-        } else if ent == "lt" {
-            out.push_byte('<')
-            decoded = true
-        } else if ent == "gt" {
-            out.push_byte('>')
-            decoded = true
-        } else if ent == "quot" {
-            out.push_byte('"')
-            decoded = true
-        } else if ent == "apos" {
-            out.push_byte('\'')
-            decoded = true
-        } else if ent == "nbsp" {
-            out.push_byte(' ')
-            decoded = true
-        } else if ent.starts_with("#x") || ent.starts_with("#X") {
-            if ent.len() > 2 {
-                let cp: u32 = 0
-                let ok = true
-                for k in 2..ent.len() {
-                    match hex_digit_val(ent.byte(k)) {
-                        .Some(d) => {
-                            if cp > 0x10FFFF {
-                                ok = false
-                                break
-                            }
-                            cp = (cp << 4) | d
-                        }
-                        .None => {
-                            ok = false
-                            break
-                        }
+            .Some(semi) => {
+                let ent: view str = s[(i + 1)..semi]
+                match parse_html_entity(ent) {
+                    .Named(b) => {
+                        out.push_byte(b)
+                        i = semi + 1
+                    }
+                    .Numeric(cp) => {
+                        push_utf8_scalar(mut out, cp)
+                        i = semi + 1
+                    }
+                    .Invalid => {
+                        out.push_byte('&')
+                        i += 1
                     }
                 }
-                if ok {
-                    decoded = push_utf8_scalar(mut out, cp)
-                }
             }
-        } else if ent.starts_with("#") && ent.len() > 1 {
-            let cp: u32 = 0
-            let ok = true
-            for k in 1..ent.len() {
-                let dc = ent.byte(k)
-                if dc < '0' || dc > '9' {
-                    ok = false
-                    break
-                }
-                if cp > 0x10FFFF {
-                    ok = false
-                    break
-                }
-                cp = cp * 10 + (dc - '0').to_u32()
-            }
-            if ok {
-                decoded = push_utf8_scalar(mut out, cp)
-            }
-        }
-        if decoded {
-            i = semi + 1
-        } else {
-            out.push_byte('&')
-            i += 1
         }
     }
     out.to_str() ?? s.clone()
@@ -353,7 +367,13 @@ pub fn find_meta_content(html: str, key: str) -> Option<str> {
     get_meta(extract_meta_tags(html), key)
 }
 
-priv fn collect_named_media_tags(html: str, tag_name: str, mut out: Vec<MediaTag>) {
+priv fn collect_named_media_tags(html: str, kind: MediaTagKind, mut out: Vec<MediaElement>) {
+    let tag_name = match kind {
+        .Video => "video"
+        .Audio => "audio"
+        .Source => "source"
+        .Track => "track"
+    }
     let needle = "<$tag_name"
     let pos: u64 = 0
     while pos < html.len() {
@@ -365,25 +385,46 @@ priv fn collect_named_media_tags(html: str, tag_name: str, mut out: Vec<MediaTag
         let gt = find_tag_end(html, lt) ?? break
         let tag_slice: view str = html[lt..(gt + 1)]
         let src = extract_attr(tag_slice, "src") ?? (extract_attr(tag_slice, "data-src") ?? "")
-        let mime = extract_attr(tag_slice, "type") ?? ""
-        let poster = extract_attr(tag_slice, "poster") ?? ""
-        let label = extract_attr(tag_slice, "label") ?? ""
-        let srclang = extract_attr(tag_slice, "srclang") ?? ""
-        let kind = extract_attr(tag_slice, "kind") ?? ""
-        if !src.is_empty() || !poster.is_empty() {
-            out.push(MediaTag { tag: tag_name.clone(), src, mime_type: mime, poster, label, srclang, kind })
+        match kind {
+            .Video => {
+                let mime = extract_attr(tag_slice, "type") ?? ""
+                let poster = extract_attr(tag_slice, "poster") ?? ""
+                if !src.is_empty() || !poster.is_empty() {
+                    out.push(.Video { src, mime_type: mime, poster })
+                }
+            }
+            .Audio => {
+                if !src.is_empty() {
+                    let mime = extract_attr(tag_slice, "type") ?? ""
+                    out.push(.Audio { src, mime_type: mime })
+                }
+            }
+            .Source => {
+                if !src.is_empty() {
+                    let mime = extract_attr(tag_slice, "type") ?? ""
+                    out.push(.Source { src, mime_type: mime })
+                }
+            }
+            .Track => {
+                if !src.is_empty() {
+                    let label = extract_attr(tag_slice, "label") ?? ""
+                    let srclang = extract_attr(tag_slice, "srclang") ?? ""
+                    let track_kind = extract_attr(tag_slice, "kind") ?? ""
+                    out.push(.Track { src, label, srclang, kind: track_kind })
+                }
+            }
         }
         pos = gt + 1
     }
 }
 
 /// Extract `<video>`, `<audio>`, `<source>`, and `<track>` elements from HTML.
-pub fn extract_media_tags(html: str) -> Vec<MediaTag> {
-    let out: Vec<MediaTag> = []
-    collect_named_media_tags(html, "video", mut out)
-    collect_named_media_tags(html, "audio", mut out)
-    collect_named_media_tags(html, "source", mut out)
-    collect_named_media_tags(html, "track", mut out)
+pub fn extract_media_tags(html: str) -> Vec<MediaElement> {
+    let out: Vec<MediaElement> = []
+    collect_named_media_tags(html, .Video, mut out)
+    collect_named_media_tags(html, .Audio, mut out)
+    collect_named_media_tags(html, .Source, mut out)
+    collect_named_media_tags(html, .Track, mut out)
     out
 }
 

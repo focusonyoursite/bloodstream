@@ -109,13 +109,24 @@ test "html_scan extracts title, meta, media, iframe, json-ld, and scripts" {
 
     let media = extract_media_tags(html)
     assert media.len() == 3
-    assert media[0].tag == "video"
-    assert media[0].src == "/main.mp4"
-    assert media[0].poster == "/p.jpg"
-    assert media[1].tag == "source"
-    assert media[1].src == "/alt.webm"
-    assert media[2].tag == "track"
-    assert media[2].srclang == "en"
+    assert media[0].tag_name() == "video"
+    match media[0] {
+        .Video { src, poster, .. } => {
+            assert src == "/main.mp4"
+            assert poster == "/p.jpg"
+        }
+        _ => assert false
+    }
+    assert media[1].tag_name() == "source"
+    match media[1] {
+        .Source { src, .. } => assert src == "/alt.webm"
+        _ => assert false
+    }
+    assert media[2].tag_name() == "track"
+    match media[2] {
+        .Track { srclang, .. } => assert srclang == "en"
+        _ => assert false
+    }
 
     let iframes = extract_iframe_srcs(html)
     assert iframes.len() == 1
@@ -208,4 +219,39 @@ test "extract_generic mocked direct extension, HEAD MIME, HTML fallback, and 404
         assert (try extract_generic("https://site.example/missing", opts)).is_err()
         assert (try extract_generic("ftp://site.example/a.mp4", opts)).is_err()
     }
+}
+
+test "BIO-18: MediaElement handles audio default MIME and poster-only video" {
+    let html = "<html><head><title>Audio Test</title></head><body><video poster='/poster.jpg'></video><audio src='/pod'></audio></body></html>"
+    let tags = extract_media_tags(html)
+    assert tags.len() == 2
+    assert tags[0] == .Video { src: "", mime_type: "", poster: "/poster.jpg" }
+    assert tags[1] == .Audio { src: "/pod", mime_type: "" }
+
+    let info = parse_generic_html("https://example.org/show", html)?
+    assert info.thumbnails.len() == 1
+    assert info.thumbnails[0].url == "https://example.org/poster.jpg"
+    assert info.formats.len() == 1
+    assert info.formats[0].url == "https://example.org/pod"
+    assert !info.formats[0].has_video
+    assert info.formats[0].has_audio
+    assert info.formats[0].ext == "mp3"
+}
+
+test "BIO-20: parse_html_entity validates named, hex, decimal, emoji, and rejects invalid tokens" {
+    assert parse_html_entity("amp") == .Named('&')
+    assert parse_html_entity("nbsp") == .Named(' ')
+    assert parse_html_entity("#x2019") == .Numeric(0x2019)
+    assert parse_html_entity("#X1F600") == .Numeric(0x1F600)
+    assert parse_html_entity("#8217") == .Numeric(8217)
+    assert parse_html_entity("") == .Invalid
+    assert parse_html_entity("#") == .Invalid
+    assert parse_html_entity("#x") == .Invalid
+    assert parse_html_entity("#0") == .Invalid
+    assert parse_html_entity("#xD800") == .Invalid
+    assert parse_html_entity("#x110000") == .Invalid
+    assert parse_html_entity("#999999999") == .Invalid
+    assert parse_html_entity("unknown") == .Invalid
+
+    assert decode_html_entities("&#0; &#xD800; &#x1F600; &; &a b;") == "&#0; &#xD800; \u{1F600} &; &a b;"
 }

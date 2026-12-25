@@ -298,49 +298,6 @@ priv fn parse_frame_rate(raw: str) -> f64 {
     }
 }
 
-priv fn parse_iso_duration(raw: str) -> f64 {
-    let s = raw.trim()
-    if !s.starts_with("P") {
-        return 0.0
-    }
-    let total: f64 = 0.0
-    let in_time = false
-    let num_start: u64 = 1
-    let i: u64 = 1
-    while i < s.len() {
-        let c = s.byte(i)
-        if c == 'T' {
-            in_time = true
-            num_start = i + 1
-            i += 1
-            continue
-        }
-        if (c >= '0' && c <= '9') || c == '.' {
-            i += 1
-            continue
-        }
-        if i > num_start {
-            let v = (try std.num.parse_f64(s[num_start..i])).ok() ?? 0.0
-            if in_time {
-                if c == 'H' {
-                    total += v * 3600.0
-                } else if c == 'M' {
-                    total += v * 60.0
-                } else if c == 'S' {
-                    total += v
-                }
-            } else {
-                if c == 'D' {
-                    total += v * 86400.0
-                }
-            }
-        }
-        num_start = i + 1
-        i += 1
-    }
-    total
-}
-
 priv fn format_zero_padded(val: u64, width: u64) -> str {
     let s = std.text.show(val)
     if width <= s.len() {
@@ -748,7 +705,7 @@ pub fn parse_dash_tracks(manifest_url: str, content: str, base_headers: Vec<mode
                             let attrs = token.attrs(buf)
                             while attrs.next(buf) is .Some(a) {
                                 if attr_name_str(a, buf) == "mediapresentationduration" {
-                                    mpd_duration = parse_iso_duration(a.value(buf))
+                                    mpd_duration = model.parse_iso8601_duration(a.value(buf))
                                 }
                             }
                             if !is_empty {
@@ -765,7 +722,7 @@ pub fn parse_dash_tracks(manifest_url: str, content: str, base_headers: Vec<mode
                             let attrs = token.attrs(buf)
                             while attrs.next(buf) is .Some(a) {
                                 if attr_name_str(a, buf) == "duration" {
-                                    let pd = parse_iso_duration(a.value(buf))
+                                    let pd = model.parse_iso8601_duration(a.value(buf))
                                     if pd > 0.0 {
                                         p_scope.period_duration = pd
                                     }

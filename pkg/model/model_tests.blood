@@ -143,3 +143,21 @@ test "Wave 3A model state machines and JSON wire compatibility" {
     assert resolved.primary().format_id == "999"
     assert resolved.audio_format() is .Some(_)
 }
+
+test "BIO-21: shared IsoDurPhase parser accepts valid ISO 8601 durations and rejects malformed inputs" {
+    assert parse_iso8601_duration("PT10S") == 10.0
+    assert parse_iso8601_duration("PT1H2M3.5S") == 3723.5
+    assert parse_iso8601_duration("pt1h2m3s") == 3723.0
+    assert parse_iso8601_duration("P1D") == 86400.0
+    assert parse_iso8601_duration("P1W") == 604800.0
+    assert parse_iso8601_duration("P0Y0M1DT0H0M10.5S") == 86410.5
+
+    assert parse_iso8601_duration("") == 0.0
+    assert parse_iso8601_duration("10S") == 0.0
+    assert parse_iso8601_duration("PT") == 0.0
+    assert parse_iso8601_duration("PT12") == 0.0
+    assert parse_iso8601_duration("PT1.2.3S") == 0.0
+    assert parse_iso8601_duration("PT5.S") == 0.0
+    assert parse_iso8601_duration("P1T2S") == 0.0
+    assert parse_iso8601_duration("PT1ST2S") == 0.0
+}

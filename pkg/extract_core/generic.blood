@@ -114,42 +114,6 @@ priv fn normalize_date(raw: str) -> str {
     if b.len() == 8 { b.to_str() ?? "" } else { "" }
 }
 
-priv fn parse_iso8601_duration(raw: str) -> f64 {
-    let s = raw.trim()
-    if s.len() < 3 || (s.byte(0) != 'P' && s.byte(0) != 'p') { return 0.0 }
-    let total = 0.0
-    let num_start: u64 = 0
-    let in_num = false
-    let in_time = false
-    for i in 1..s.len() {
-        let c = s.byte(i)
-        if c == 'T' || c == 't' {
-            in_time = true
-            in_num = false
-            continue
-        }
-        if (c >= '0' && c <= '9') || c == '.' {
-            if !in_num {
-                num_start = i
-                in_num = true
-            }
-            continue
-        }
-        if in_num {
-            let val = (try std.num.parse_f64(s[num_start..i])).ok() ?? 0.0
-            if in_time {
-                if c == 'H' || c == 'h' { total = total + val * 3600.0 }
-                else if c == 'M' || c == 'm' { total = total + val * 60.0 }
-                else if c == 'S' || c == 's' { total = total + val }
-            } else if c == 'D' || c == 'd' {
-                total = total + val * 86400.0
-            }
-            in_num = false
-        }
-    }
-    total
-}
-
 priv fn parse_ld_object(obj: std.json.Cursor, page_url: str, mut info: model.MediaInfo, mut seen: Set<str>) {
     let typ = ""
     match (obj.opt_field("@type") catch { std.json.Bad { .. } => .None }) {
@@ -185,7 +149,7 @@ priv fn parse_ld_object(obj: std.json.Cursor, page_url: str, mut info: model.Med
         }
         if info.duration == 0.0 {
             let dur_s = (try obj.opt_str("duration")).ok() ?? .None
-            if dur_s is .Some(ds) { info.duration = parse_iso8601_duration(ds) }
+            if dur_s is .Some(ds) { info.duration = model.parse_iso8601_duration(ds) }
         }
         let upload_date = (try obj.opt_str("uploadDate")).ok() ?? .None
         if info.upload_date.is_empty() {
@@ -334,29 +298,42 @@ pub fn parse_generic_html(url: str, html: str) -> model.MediaInfo fails { model.
 
     // 4. HTML5 <video>, <audio>, <source>, <track>
     let media_tags = extract_media_tags(html)
-    for tag in media_tags {
-        if !tag.poster.is_empty() && info.thumbnails.is_empty() {
-            info.thumbnails.push(model.Thumbnail { url: model.url_resolve(url, tag.poster) })
-        }
-        if tag.src.is_empty() { continue }
-        let resolved = model.url_resolve(url, tag.src)
-        if tag.tag == "track" {
-            let tk = model.ascii_lower(tag.kind)
-            if tk.is_empty() || tk == "subtitles" || tk == "captions" {
-                let lang = if tag.srclang.is_empty() { "und" } else { tag.srclang.clone() }
-                let sext = model.ext_from_url(resolved)
-                if sext.is_empty() { sext = "vtt" }
-                info.subtitles.push(model.SubtitleTrack {
-                    lang,
-                    url: resolved,
-                    ext: sext,
-                    name: tag.label.clone(),
-                    is_auto: false,
-                })
+    for elem in media_tags {
+        match elem {
+            .Video { src, mime_type, poster } => {
+                if !poster.is_empty() && info.thumbnails.is_empty() {
+                    info.thumbnails.push(model.Thumbnail { url: model.url_resolve(url, poster) })
+                }
+                if !src.is_empty() {
+                    let resolved = model.url_resolve(url, src)
+                    push_unique_format(mut info, mut seen, build_direct_format(resolved, mime_type, 0, 0, 0, "HTML5 <video>"))
+                }
             }
-        } else {
-            let mime = if tag.tag == "audio" && tag.mime_type.is_empty() { "audio/mpeg" } else { tag.mime_type.clone() }
-            push_unique_format(mut info, mut seen, build_direct_format(resolved, mime, 0, 0, 0, "HTML5 <${tag.tag}>"))
+            .Audio { src, mime_type } => {
+                let resolved = model.url_resolve(url, src)
+                let mime = if mime_type.is_empty() { "audio/mpeg" } else { mime_type.clone() }
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, mime, 0, 0, 0, "HTML5 <audio>"))
+            }
+            .Source { src, mime_type } => {
+                let resolved = model.url_resolve(url, src)
+                push_unique_format(mut info, mut seen, build_direct_format(resolved, mime_type, 0, 0, 0, "HTML5 <source>"))
+            }
+            .Track { src, label, srclang, kind } => {
+                let tk = model.ascii_lower(kind)
+                if tk.is_empty() || tk == "subtitles" || tk == "captions" {
+                    let resolved = model.url_resolve(url, src)
+                    let lang = if srclang.is_empty() { "und" } else { srclang.clone() }
+                    let sext = model.ext_from_url(resolved)
+                    if sext.is_empty() { sext = "vtt" }
+                    info.subtitles.push(model.SubtitleTrack {
+                        lang,
+                        url: resolved,
+                        ext: sext,
+                        name: label.clone(),
+                        is_auto: false,
+                    })
+                }
+            }
         }
     }
 
