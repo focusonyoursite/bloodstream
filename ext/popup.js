@@ -3,16 +3,37 @@
   "use strict";
 
   var BS = window.BloodstreamI18n;
-  var state = {
-    cfg: Object.assign({}, BS.DEFAULT_CONFIG),
-    activeTabId: null,
-    pageUrl: "",
-    pageTitle: "",
-    items: [],
-    selectedUrl: "",
-    daemonOnline: null,
-    busy: false
-  };
+  var COPY_FEEDBACK_MS = 1600;
+
+  var cfg = Object.assign({}, BS.DEFAULT_CONFIG);
+
+  // Explicit state machines:
+  // TabScanState: { status: "scanning", scanSeq }
+  //             | { status: "restricted" }
+  //             | { status: "ready", tabId, pageUrl, pageTitle, items, selectedUrl }
+  var tabScanState = { status: "scanning", scanSeq: 0 };
+
+  // DaemonHealthState: { status: "checking", reqSeq }
+  //                  | { status: "online" }
+  //                  | { status: "offline", error }
+  var daemonHealthState = { status: "checking", reqSeq: 0 };
+
+  // SendState: { status: "idle" }
+  //          | { status: "sending" }
+  //          | { status: "ok", jobId }
+  //          | { status: "error", key, vars }
+  var sendState = { status: "idle" };
+
+  // CopyFeedbackState: { status: "idle" }
+  //                  | { status: "copied", timerId }
+  var copyFeedbackState = { status: "idle" };
+
+  // Tracks whether #status-line reflects sendState or copy CLI feedback
+  var statusSource = "send";
+  var copyStatus = null;
+
+  var scanSeqCounter = 0;
+  var healthSeqCounter = 0;
 
   function hasBrowserPromiseApi() {
     return typeof browser !== "undefined" && Boolean(browser) && Boolean(browser.tabs);
@@ -27,32 +48,6 @@
     return document.getElementById(id);
   }
 
-  function setStatus(text, kind) {
-    var el = qs("status-line");
-    if (!el) return;
-    el.textContent = text || "";
-    el.className = "bs-status-line" + (kind ? " is-" + kind : "");
-  }
-
-  function setDaemonDot(status) {
-    var dot = qs("daemon-dot");
-    if (!dot) return;
-    dot.classList.remove("is-checking", "is-online", "is-offline");
-    var key = "statusChecking";
-    if (status === true) {
-      dot.classList.add("is-online");
-      key = "statusOnline";
-    } else if (status === false) {
-      dot.classList.add("is-offline");
-      key = "statusOffline";
-    } else {
-      dot.classList.add("is-checking");
-    }
-    var msg = BS.t(state.cfg.lang, key);
-    dot.setAttribute("title", msg + " (" + state.cfg.daemonUrl + ")");
-    dot.setAttribute("aria-label", msg);
-  }
-
   function updateSegmented(attr, activeValue) {
     var buttons = document.querySelectorAll("[" + attr + "]");
     for (var i = 0; i < buttons.length; i++) {
@@ -63,12 +58,12 @@
 
   function kindLabel(kind) {
     switch (kind) {
-      case "hls": return BS.t(state.cfg.lang, "kindHls");
-      case "dash": return BS.t(state.cfg.lang, "kindDash");
-      case "video": return BS.t(state.cfg.lang, "kindVideo");
-      case "audio": return BS.t(state.cfg.lang, "kindAudio");
-      case "page": return BS.t(state.cfg.lang, "kindPage");
-      default: return BS.t(state.cfg.lang, "kindStream");
+      case "hls": return BS.t(cfg.lang, "kindHls");
+      case "dash": return BS.t(cfg.lang, "kindDash");
+      case "video": return BS.t(cfg.lang, "kindVideo");
+      case "audio": return BS.t(cfg.lang, "kindAudio");
+      case "page": return BS.t(cfg.lang, "kindPage");
+      default: return BS.t(cfg.lang, "kindStream");
     }
   }
 
@@ -83,12 +78,56 @@
     }
   }
 
-  function currentTargetUrl() {
-    var manual = qs("manual-url");
-    if (state.pageUrl === "" && manual) {
-      return manual.value.trim();
+  function buildMediaEntries(pageUrl, pageTitle, items) {
+    var entries = [];
+    if (BS.isHttpUrl(pageUrl)) {
+      entries.push({
+        url: pageUrl,
+        kind: "page",
+        label: pageTitle || BS.t(cfg.lang, "currentPage")
+      });
     }
-    return state.selectedUrl || state.pageUrl || (manual ? manual.value.trim() : "");
+    var list = Array.isArray(items) ? items : [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || !BS.isHttpUrl(item.url)) continue;
+      if (item.url === pageUrl) continue;
+      entries.push(item);
+    }
+    return entries;
+  }
+
+  function currentTargetUrl() {
+    if (tabScanState.status === "ready") {
+      return tabScanState.selectedUrl || tabScanState.pageUrl;
+    }
+    if (tabScanState.status === "restricted") {
+      var manual = qs("manual-url");
+      return manual ? manual.value.trim() : "";
+    }
+    return "";
+  }
+
+  function renderDaemonDot() {
+    var dot = qs("daemon-dot");
+    if (!dot) return;
+    dot.classList.remove("is-checking", "is-online", "is-offline");
+    var key = "statusChecking";
+    if (daemonHealthState.status === "online") {
+      dot.classList.add("is-online");
+      key = "statusOnline";
+    } else if (daemonHealthState.status === "offline") {
+      dot.classList.add("is-offline");
+      key = "statusOffline";
+    } else {
+      dot.classList.add("is-checking");
+    }
+    var msg = BS.t(cfg.lang, key);
+    var detail = daemonHealthState.status === "offline" && daemonHealthState.error
+      ? " (" + cfg.daemonUrl + ": " + daemonHealthState.error + ")"
+      : " (" + cfg.daemonUrl + ")";
+    dot.setAttribute("title", msg + detail);
+    dot.setAttribute("aria-label", msg);
   }
 
   function renderMediaList() {
@@ -98,52 +137,72 @@
     var countEl = qs("stream-count");
     if (!list) return;
 
+    var focusedUrl = null;
+    if (document.activeElement && list.contains(document.activeElement)) {
+      focusedUrl = document.activeElement.dataset ? document.activeElement.dataset.url || null : null;
+    }
+
     while (list.firstChild) {
       list.removeChild(list.firstChild);
     }
 
-    var detectedCount = state.items.length;
+    if (tabScanState.status === "scanning") {
+      list.hidden = true;
+      if (manualWrap) manualWrap.hidden = true;
+      if (countEl) {
+        countEl.textContent = "0 " + BS.t(cfg.lang, "detectedSuffix");
+      }
+      if (note) {
+        note.textContent = BS.t(cfg.lang, "scanningNote");
+      }
+      return;
+    }
+
+    if (tabScanState.status === "restricted") {
+      list.hidden = true;
+      if (manualWrap) manualWrap.hidden = false;
+      if (countEl) {
+        countEl.textContent = "0 " + BS.t(cfg.lang, "detectedSuffix");
+      }
+      if (note) {
+        note.textContent = BS.t(cfg.lang, "restrictedNote");
+      }
+      return;
+    }
+
+    var detectedCount = tabScanState.items.length;
     if (countEl) {
-      countEl.textContent = detectedCount + " " + BS.t(state.cfg.lang, "detectedSuffix");
+      countEl.textContent = detectedCount + " " + BS.t(cfg.lang, "detectedSuffix");
     }
 
-    var entries = [];
-    if (BS.isHttpUrl(state.pageUrl)) {
-      entries.push({
-        url: state.pageUrl,
-        kind: "page",
-        label: state.pageTitle || BS.t(state.cfg.lang, "currentPage")
-      });
-    }
-
-    for (var i = 0; i < state.items.length; i++) {
-      var item = state.items[i];
-      if (!item || !BS.isHttpUrl(item.url)) continue;
-      if (item.url === state.pageUrl) continue;
-      entries.push(item);
-    }
+    var entries = buildMediaEntries(
+      tabScanState.pageUrl,
+      tabScanState.pageTitle,
+      tabScanState.items
+    );
 
     if (entries.length === 0) {
       list.hidden = true;
       if (manualWrap) manualWrap.hidden = false;
-      if (note) note.textContent = BS.t(state.cfg.lang, "restrictedNote");
+      if (note) note.textContent = BS.t(cfg.lang, "restrictedNote");
       return;
     }
 
     list.hidden = false;
     if (manualWrap) manualWrap.hidden = true;
 
-    if (!state.selectedUrl || !entries.some(function (e) { return e.url === state.selectedUrl; })) {
-      state.selectedUrl = entries[0].url;
+    if (!tabScanState.selectedUrl || !entries.some(function (e) { return e.url === tabScanState.selectedUrl; })) {
+      tabScanState.selectedUrl = entries[0].url;
     }
 
+    var focusTarget = null;
     for (var j = 0; j < entries.length; j++) {
       var entry = entries[j];
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "bs-media-item";
       btn.setAttribute("role", "radio");
-      btn.setAttribute("aria-checked", entry.url === state.selectedUrl ? "true" : "false");
+      btn.setAttribute("aria-checked", entry.url === tabScanState.selectedUrl ? "true" : "false");
       btn.dataset.url = entry.url;
 
       var kindSpan = document.createElement("span");
@@ -155,7 +214,7 @@
 
       var titleSpan = document.createElement("span");
       titleSpan.className = "bs-media-title";
-      titleSpan.textContent = entry.label || BS.t(state.cfg.lang, "currentPage");
+      titleSpan.textContent = entry.label || BS.t(cfg.lang, "currentPage");
 
       var urlSpan = document.createElement("span");
       urlSpan.className = "bs-media-url";
@@ -167,34 +226,99 @@
       btn.appendChild(bodySpan);
 
       btn.addEventListener("click", function () {
-        state.selectedUrl = this.dataset.url;
-        var all = list.querySelectorAll(".bs-media-item");
-        for (var k = 0; k < all.length; k++) {
-          all[k].setAttribute("aria-checked", all[k].dataset.url === state.selectedUrl ? "true" : "false");
+        if (tabScanState.status !== "ready") return;
+        tabScanState.selectedUrl = this.dataset.url;
+        if (sendState.status !== "sending") {
+          sendState = { status: "idle" };
+          copyStatus = null;
+          statusSource = "send";
         }
-        setStatus("", "");
+        render();
       });
 
       list.appendChild(btn);
+      if (focusedUrl && entry.url === focusedUrl) {
+        focusTarget = btn;
+      }
+    }
+
+    if (focusTarget && typeof focusTarget.focus === "function") {
+      focusTarget.focus();
     }
 
     if (note) {
-      note.textContent = detectedCount === 0 ? BS.t(state.cfg.lang, "noStreamsNote") : "";
+      note.textContent = detectedCount === 0 ? BS.t(cfg.lang, "noStreamsNote") : "";
     }
   }
 
-  function applyUiLanguageAndTheme() {
-    BS.applyTranslations(state.cfg.lang);
-    BS.applyTheme(state.cfg.theme, state.cfg.lang);
-    updateSegmented("data-lang-btn", state.cfg.lang);
-    updateSegmented("data-preset-btn", state.cfg.preset);
-    updateSegmented("data-backend-btn", state.cfg.httpBackend);
-    setDaemonDot(state.daemonOnline);
-    renderMediaList();
+  function renderSendButton() {
     var sendBtn = qs("send-btn");
-    if (sendBtn && !state.busy) {
-      sendBtn.textContent = BS.t(state.cfg.lang, "sendBtn");
+    if (!sendBtn) return;
+    var isSending = sendState.status === "sending";
+    sendBtn.disabled = isSending || tabScanState.status === "scanning";
+    sendBtn.textContent = BS.t(cfg.lang, isSending ? "sendingBtn" : "sendBtn");
+  }
+
+  function renderCopyButton() {
+    var copyBtn = qs("copy-cli-btn");
+    if (!copyBtn) return;
+    copyBtn.textContent = BS.t(
+      cfg.lang,
+      copyFeedbackState.status === "copied" ? "copiedBtn" : "copyCliBtn"
+    );
+  }
+
+  function renderStatusLine() {
+    var el = qs("status-line");
+    if (!el) return;
+    var text = "";
+    var kind = "";
+
+    if (statusSource === "copy" && copyStatus) {
+      if (copyStatus.kind === "ok") {
+        text = copyStatus.text || "";
+        kind = "ok";
+      } else if (copyStatus.kind === "error" && copyStatus.key) {
+        text = BS.t(cfg.lang, copyStatus.key);
+        kind = "error";
+      }
+    } else if (sendState.status === "ok") {
+      text = sendState.jobId
+        ? BS.t(cfg.lang, "sentOk", { id: sendState.jobId })
+        : BS.t(cfg.lang, "sentOkGeneric");
+      kind = "ok";
+    } else if (sendState.status === "error") {
+      if (sendState.key === "sendErrorPrefix") {
+        var suffix = sendState.vars && sendState.vars.error ? String(sendState.vars.error) : "Unknown error";
+        text = BS.t(cfg.lang, "sendErrorPrefix") + suffix;
+      } else {
+        text = BS.t(cfg.lang, sendState.key, sendState.vars || undefined);
+      }
+      kind = "error";
     }
+
+    el.textContent = text;
+    el.className = "bs-status-line" + (kind ? " is-" + kind : "");
+  }
+
+  function render() {
+    BS.applyTranslations(cfg.lang);
+    BS.applyTheme(cfg.theme, cfg.lang);
+    updateSegmented("data-lang-btn", cfg.lang);
+    updateSegmented("data-preset-btn", cfg.preset);
+    updateSegmented("data-backend-btn", cfg.httpBackend);
+    renderDaemonDot();
+    renderMediaList();
+    renderSendButton();
+    renderCopyButton();
+    renderStatusLine();
+  }
+
+  function clearCopyFeedback() {
+    if (copyFeedbackState.status === "copied" && copyFeedbackState.timerId !== null) {
+      clearTimeout(copyFeedbackState.timerId);
+    }
+    copyFeedbackState = { status: "idle" };
   }
 
   function sendTabMessage(tabId, message) {
@@ -272,39 +396,79 @@
   }
 
   function scanActiveTab() {
-    queryActiveTab().then(function (tab) {
-      if (!tab) {
-        state.pageUrl = "";
-        renderMediaList();
-        return;
+    var prevTabId = tabScanState.status === "ready" ? tabScanState.tabId : null;
+    var prevPageUrl = tabScanState.status === "ready" ? tabScanState.pageUrl : "";
+    var prevSelectedUrl = tabScanState.status === "ready" ? tabScanState.selectedUrl : "";
+
+    var seq = ++scanSeqCounter;
+    tabScanState = { status: "scanning", scanSeq: seq };
+    render();
+
+    function isCurrentScan() {
+      return tabScanState.status === "scanning" && tabScanState.scanSeq === seq;
+    }
+
+    function finishReady(tabId, pageUrl, pageTitle, rawItems) {
+      if (!isCurrentScan()) return;
+      var items = Array.isArray(rawItems) ? rawItems : [];
+      var entries = buildMediaEntries(pageUrl, pageTitle, items);
+      var selectedUrl = "";
+      if (
+        prevTabId === tabId &&
+        prevPageUrl === pageUrl &&
+        prevSelectedUrl &&
+        entries.some(function (e) { return e.url === prevSelectedUrl; })
+      ) {
+        selectedUrl = prevSelectedUrl;
+      } else if (entries.length > 0) {
+        selectedUrl = entries[0].url;
       }
-      state.activeTabId = tab.id;
-      state.pageTitle = tab.title || "";
-      state.pageUrl = BS.isHttpUrl(tab.url || "") ? tab.url : "";
-      if (!state.pageUrl) {
-        state.items = [];
-        renderMediaList();
+      tabScanState = {
+        status: "ready",
+        tabId: tabId,
+        pageUrl: pageUrl,
+        pageTitle: pageTitle || "",
+        items: items,
+        selectedUrl: selectedUrl
+      };
+      render();
+      BS.sendRuntimeMessage({ type: "SET_BADGE", tabId: tabId, count: items.length });
+    }
+
+    queryActiveTab().then(function (tab) {
+      if (!isCurrentScan()) return;
+      if (!tab || !BS.isHttpUrl(tab.url || "")) {
+        tabScanState = { status: "restricted" };
+        render();
         return;
       }
 
-      sendTabMessage(tab.id, { type: "GET_MEDIA" }).then(function (resp) {
+      var tabId = tab.id;
+      var pageUrl = tab.url;
+      var fallbackTitle = tab.title || "";
+
+      sendTabMessage(tabId, { type: "GET_MEDIA" }).then(function (resp) {
+        if (!isCurrentScan()) return;
         if (resp && Array.isArray(resp.items)) {
-          state.items = resp.items;
-          if (resp.pageTitle) state.pageTitle = resp.pageTitle;
-          renderMediaList();
-          BS.sendRuntimeMessage({ type: "SET_BADGE", tabId: tab.id, count: state.items.length });
+          finishReady(
+            tabId,
+            pageUrl,
+            resp.pageTitle || fallbackTitle,
+            resp.items
+          );
           return;
         }
-        injectContentScript(tab.id).then(function (ok) {
+        injectContentScript(tabId).then(function (ok) {
+          if (!isCurrentScan()) return;
           if (!ok) {
-            state.items = [];
-            renderMediaList();
+            finishReady(tabId, pageUrl, fallbackTitle, []);
             return;
           }
-          sendTabMessage(tab.id, { type: "GET_MEDIA" }).then(function (retryResp) {
-            state.items = retryResp && Array.isArray(retryResp.items) ? retryResp.items : [];
-            renderMediaList();
-            BS.sendRuntimeMessage({ type: "SET_BADGE", tabId: tab.id, count: state.items.length });
+          sendTabMessage(tabId, { type: "GET_MEDIA" }).then(function (retryResp) {
+            if (!isCurrentScan()) return;
+            var retryItems = retryResp && Array.isArray(retryResp.items) ? retryResp.items : [];
+            var retryTitle = (retryResp && retryResp.pageTitle) ? retryResp.pageTitle : fallbackTitle;
+            finishReady(tabId, pageUrl, retryTitle, retryItems);
           });
         });
       });
@@ -312,46 +476,61 @@
   }
 
   function checkDaemonHealth() {
-    setDaemonDot(null);
-    BS.sendRuntimeMessage({ type: "CHECK_HEALTH", daemonUrl: state.cfg.daemonUrl }).then(function (res) {
-      state.daemonOnline = Boolean(res && res.ok);
-      setDaemonDot(state.daemonOnline);
+    var seq = ++healthSeqCounter;
+    daemonHealthState = { status: "checking", reqSeq: seq };
+    render();
+    BS.sendRuntimeMessage({ type: "CHECK_HEALTH", daemonUrl: cfg.daemonUrl }).then(function (res) {
+      if (daemonHealthState.status !== "checking" || daemonHealthState.reqSeq !== seq) {
+        return;
+      }
+      if (res && res.ok) {
+        daemonHealthState = { status: "online" };
+      } else {
+        daemonHealthState = {
+          status: "offline",
+          error: res && res.error ? String(res.error) : ""
+        };
+      }
+      render();
     });
   }
 
   function currentOptions() {
     var connInput = qs("connections-input");
-    var connections = BS.clampInt(connInput ? connInput.value : state.cfg.connections, 1, 16, state.cfg.connections);
+    var connections = BS.clampInt(connInput ? connInput.value : cfg.connections, 1, 16, cfg.connections);
     return {
-      preset: state.cfg.preset,
+      preset: cfg.preset,
       connections: connections,
-      fragments: state.cfg.fragments,
-      httpBackend: state.cfg.httpBackend,
-      outputTemplate: state.cfg.outputTemplate
+      fragments: cfg.fragments,
+      httpBackend: cfg.httpBackend,
+      outputTemplate: cfg.outputTemplate
     };
   }
 
   function onSendClick() {
+    if (sendState.status === "sending") return;
+    if (tabScanState.status === "scanning") return;
+
     var url = currentTargetUrl();
     if (!BS.isHttpUrl(url)) {
-      setStatus(BS.t(state.cfg.lang, "invalidUrl"), "error");
+      sendState = { status: "error", key: "invalidUrl", vars: null };
+      copyStatus = null;
+      statusSource = "send";
+      render();
       return;
     }
 
     var opts = currentOptions();
     var presetPayload = BS.presetToPayload(opts.preset);
-    var sendBtn = qs("send-btn");
-    state.busy = true;
-    if (sendBtn) {
-      sendBtn.disabled = true;
-      sendBtn.textContent = BS.t(state.cfg.lang, "sendingBtn");
-    }
-    setStatus("", "");
+    sendState = { status: "sending" };
+    copyStatus = null;
+    statusSource = "send";
+    render();
 
     BS.sendRuntimeMessage({
       type: "SEND_DOWNLOAD",
       payload: {
-        daemonUrl: state.cfg.daemonUrl,
+        daemonUrl: cfg.daemonUrl,
         url: url,
         format: presetPayload.format,
         extract_audio: presetPayload.extract_audio,
@@ -362,33 +541,40 @@
         output_template: opts.outputTemplate
       }
     }).then(function (res) {
-      state.busy = false;
-      if (sendBtn) {
-        sendBtn.disabled = false;
-        sendBtn.textContent = BS.t(state.cfg.lang, "sendBtn");
-      }
-
       if (res && res.ok) {
-        state.daemonOnline = true;
-        setDaemonDot(true);
+        healthSeqCounter += 1;
+        daemonHealthState = { status: "online" };
         var jobId = res.data && res.data.job_id ? String(res.data.job_id) : "";
-        if (jobId) {
-          setStatus(BS.t(state.cfg.lang, "sentOk", { id: jobId }), "ok");
-        } else {
-          setStatus(BS.t(state.cfg.lang, "sentOkGeneric"), "ok");
-        }
+        sendState = { status: "ok", jobId: jobId };
+        statusSource = "send";
+        copyStatus = null;
+        render();
         return;
       }
 
       if (res && res.offline) {
-        state.daemonOnline = false;
-        setDaemonDot(false);
-        setStatus(BS.t(state.cfg.lang, "sendErrorOffline"), "error");
+        healthSeqCounter += 1;
+        daemonHealthState = {
+          status: "offline",
+          error: res.error ? String(res.error) : ""
+        };
+        sendState = { status: "error", key: "sendErrorOffline", vars: null };
+        statusSource = "send";
+        copyStatus = null;
+        render();
         return;
       }
 
-      var errText = res && res.error ? res.error : "Unknown error";
-      setStatus(BS.t(state.cfg.lang, "sendErrorPrefix") + errText, "error");
+      if (res && typeof res.status === "number") {
+        healthSeqCounter += 1;
+        daemonHealthState = { status: "online" };
+      }
+
+      var errText = res && res.error ? String(res.error) : "Unknown error";
+      sendState = { status: "error", key: "sendErrorPrefix", vars: { error: errText } };
+      statusSource = "send";
+      copyStatus = null;
+      render();
     });
   }
 
@@ -418,27 +604,48 @@
   function onCopyCliClick() {
     var url = currentTargetUrl();
     if (!BS.isHttpUrl(url)) {
-      setStatus(BS.t(state.cfg.lang, "invalidUrl"), "error");
+      if (sendState.status !== "sending") {
+        sendState = { status: "error", key: "invalidUrl", vars: null };
+        copyStatus = null;
+        statusSource = "send";
+      } else {
+        copyStatus = { kind: "error", key: "invalidUrl" };
+        statusSource = "copy";
+      }
+      render();
       return;
     }
+
     var cmd = BS.buildCliCommand(url, currentOptions());
-    var btn = qs("copy-cli-btn");
     copyText(cmd).then(function () {
-      if (btn) {
-        btn.textContent = BS.t(state.cfg.lang, "copiedBtn");
-        setTimeout(function () {
-          btn.textContent = BS.t(state.cfg.lang, "copyCliBtn");
-        }, 1600);
-      }
-      setStatus(cmd, "ok");
+      clearCopyFeedback();
+      var timerId = setTimeout(function () {
+        if (copyFeedbackState.status === "copied" && copyFeedbackState.timerId === timerId) {
+          copyFeedbackState = { status: "idle" };
+          render();
+        }
+      }, COPY_FEEDBACK_MS);
+      copyFeedbackState = { status: "copied", timerId: timerId };
+      copyStatus = { kind: "ok", text: cmd };
+      statusSource = "copy";
+      render();
     }).catch(function () {
-      setStatus(BS.t(state.cfg.lang, "copyError"), "error");
+      clearCopyFeedback();
+      if (sendState.status !== "sending") {
+        sendState = { status: "error", key: "copyError", vars: null };
+        copyStatus = null;
+        statusSource = "send";
+      } else {
+        copyStatus = { kind: "error", key: "copyError" };
+        statusSource = "copy";
+      }
+      render();
     });
   }
 
   function onOpenWebClick() {
     var url = currentTargetUrl();
-    var target = state.cfg.daemonUrl + "/app/";
+    var target = cfg.daemonUrl + "/app/";
     if (BS.isHttpUrl(url)) {
       target += "?url=" + encodeURIComponent(url);
     }
@@ -455,8 +662,8 @@
     for (var i = 0; i < langBtns.length; i++) {
       langBtns[i].addEventListener("click", function () {
         var lang = this.getAttribute("data-lang-btn");
-        state.cfg.lang = lang;
-        applyUiLanguageAndTheme();
+        cfg.lang = lang;
+        render();
         BS.saveConfig({ lang: lang });
       });
     }
@@ -464,9 +671,9 @@
     var themeToggle = qs("theme-toggle");
     if (themeToggle) {
       themeToggle.addEventListener("click", function () {
-        var next = state.cfg.theme === "dark" ? "light" : "dark";
-        state.cfg.theme = next;
-        BS.applyTheme(next, state.cfg.lang);
+        var next = cfg.theme === "dark" ? "light" : "dark";
+        cfg.theme = next;
+        render();
         BS.saveConfig({ theme: next });
       });
     }
@@ -489,12 +696,24 @@
       });
     }
 
+    var manualInput = qs("manual-url");
+    if (manualInput) {
+      manualInput.addEventListener("input", function () {
+        if (sendState.status === "error" && sendState.key === "invalidUrl") {
+          sendState = { status: "idle" };
+          statusSource = "send";
+          copyStatus = null;
+          render();
+        }
+      });
+    }
+
     var presetBtns = document.querySelectorAll("[data-preset-btn]");
     for (var j = 0; j < presetBtns.length; j++) {
       presetBtns[j].addEventListener("click", function () {
         var preset = this.getAttribute("data-preset-btn");
-        state.cfg.preset = preset;
-        updateSegmented("data-preset-btn", preset);
+        cfg.preset = preset;
+        render();
         BS.saveConfig({ preset: preset });
       });
     }
@@ -503,8 +722,8 @@
     for (var k = 0; k < backendBtns.length; k++) {
       backendBtns[k].addEventListener("click", function () {
         var backend = this.getAttribute("data-backend-btn");
-        state.cfg.httpBackend = backend;
-        updateSegmented("data-backend-btn", backend);
+        cfg.httpBackend = backend;
+        render();
         BS.saveConfig({ httpBackend: backend });
       });
     }
@@ -512,7 +731,7 @@
     var connInput = qs("connections-input");
     function setConnections(val) {
       var clamped = BS.clampInt(val, 1, 16, 8);
-      state.cfg.connections = clamped;
+      cfg.connections = clamped;
       if (connInput) connInput.value = String(clamped);
       BS.saveConfig({ connections: clamped });
     }
@@ -525,13 +744,15 @@
     var decBtn = qs("conn-dec");
     if (decBtn) {
       decBtn.addEventListener("click", function () {
-        setConnections((parseInt(connInput.value, 10) || state.cfg.connections) - 1);
+        var curVal = connInput ? parseInt(connInput.value, 10) : cfg.connections;
+        setConnections((isNaN(curVal) ? cfg.connections : curVal) - 1);
       });
     }
     var incBtn = qs("conn-inc");
     if (incBtn) {
       incBtn.addEventListener("click", function () {
-        setConnections((parseInt(connInput.value, 10) || state.cfg.connections) + 1);
+        var curVal = connInput ? parseInt(connInput.value, 10) : cfg.connections;
+        setConnections((isNaN(curVal) ? cfg.connections : curVal) + 1);
       });
     }
 
@@ -546,11 +767,12 @@
   }
 
   function init() {
-    BS.loadConfig().then(function (cfg) {
-      state.cfg = cfg;
+    render();
+    BS.loadConfig().then(function (loaded) {
+      cfg = loaded;
       var connInput = qs("connections-input");
       if (connInput) connInput.value = String(cfg.connections);
-      applyUiLanguageAndTheme();
+      render();
       bindEvents();
       checkDaemonHealth();
       scanActiveTab();

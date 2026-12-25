@@ -3,6 +3,9 @@
   "use strict";
 
   if (window.__bloodstreamDetectorInstalled) {
+    if (typeof window.__bloodstreamRescan === "function") {
+      window.__bloodstreamRescan();
+    }
     return;
   }
   window.__bloodstreamDetectorInstalled = true;
@@ -185,21 +188,155 @@
     };
   }
 
-  function notifyBadge() {
+  var INITIAL_RESCAN_MS = 1500;
+  var MUTATION_RESCAN_MS = 350;
+  var ROUTE_RESCAN_MS = 250;
+  var MEDIA_TAG_RE = /^(VIDEO|AUDIO|SOURCE|A|META|SCRIPT)$/i;
+  var MEDIA_SELECTOR = "video,audio,source,a[href],meta[property^='og:'],script:not([src])";
+
+  // Explicit rescan timer FSM: { phase: "idle" | "scheduled", timerId, forcePending, lastUrl, lastCount }
+  var detectorState = {
+    phase: "idle",
+    timerId: null,
+    forcePending: false,
+    lastUrl: "",
+    lastCount: null
+  };
+
+  function clearRescanTimer() {
+    if (detectorState.timerId !== null) {
+      clearTimeout(detectorState.timerId);
+      detectorState.timerId = null;
+    }
+    detectorState.phase = "idle";
+    detectorState.forcePending = false;
+  }
+
+  function sendDetectedCount(count) {
     try {
-      var result = collectMedia();
       var runtime = (typeof browser !== "undefined" && browser && browser.runtime)
         ? browser.runtime
         : chrome.runtime;
       var maybePromise = runtime.sendMessage({
         type: "MEDIA_DETECTED",
-        count: result.items.length
+        count: count
       });
       if (maybePromise && typeof maybePromise.catch === "function") {
         maybePromise.catch(function () {});
       }
     } catch (_) {}
   }
+
+  function notifyBadge(force) {
+    try {
+      var result = collectMedia();
+      var urlChanged = result.pageUrl !== detectorState.lastUrl;
+      var countChanged = result.items.length !== detectorState.lastCount;
+      if (!force && !urlChanged && !countChanged) {
+        return;
+      }
+      detectorState.lastUrl = result.pageUrl;
+      detectorState.lastCount = result.items.length;
+      sendDetectedCount(result.items.length);
+    } catch (_) {}
+  }
+
+  function scheduleRescan(delayMs, force) {
+    var shouldForce = Boolean(force) || detectorState.forcePending;
+    clearRescanTimer();
+    detectorState.phase = "scheduled";
+    detectorState.forcePending = shouldForce;
+    detectorState.timerId = setTimeout(function () {
+      var runForced = detectorState.forcePending;
+      detectorState.timerId = null;
+      detectorState.phase = "idle";
+      detectorState.forcePending = false;
+      notifyBadge(runForced);
+    }, Math.max(0, delayMs));
+  }
+
+  function nodeHasMediaRelevance(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (MEDIA_TAG_RE.test(node.tagName)) return true;
+    try {
+      return typeof node.querySelector === "function" && Boolean(node.querySelector(MEDIA_SELECTOR));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function hasRelevantMutation(mutations) {
+    if (window.location.href !== detectorState.lastUrl) {
+      return { relevant: true, routeChanged: true };
+    }
+    for (var i = 0; i < mutations.length; i++) {
+      var rec = mutations[i];
+      if (rec.type === "attributes") {
+        if (rec.target && rec.target.nodeType === 1 && MEDIA_TAG_RE.test(rec.target.tagName)) {
+          return { relevant: true, routeChanged: false };
+        }
+        continue;
+      }
+      if (rec.type === "childList") {
+        for (var j = 0; j < rec.addedNodes.length; j++) {
+          if (nodeHasMediaRelevance(rec.addedNodes[j])) {
+            return { relevant: true, routeChanged: false };
+          }
+        }
+        for (var k = 0; k < rec.removedNodes.length; k++) {
+          if (nodeHasMediaRelevance(rec.removedNodes[k])) {
+            return { relevant: true, routeChanged: false };
+          }
+        }
+      }
+    }
+    return { relevant: false, routeChanged: false };
+  }
+
+  function setupObservers() {
+    if (typeof MutationObserver === "function") {
+      try {
+        var root = document.documentElement || document.body;
+        if (root) {
+          var observer = new MutationObserver(function (mutations) {
+            var check = hasRelevantMutation(mutations);
+            if (!check.relevant) return;
+            scheduleRescan(
+              check.routeChanged ? ROUTE_RESCAN_MS : MUTATION_RESCAN_MS,
+              check.routeChanged
+            );
+          });
+          observer.observe(root, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["src", "href", "content"]
+          });
+        }
+      } catch (_) {}
+    }
+
+    try {
+      window.addEventListener("popstate", function () {
+        scheduleRescan(ROUTE_RESCAN_MS, true);
+      });
+      window.addEventListener("hashchange", function () {
+        scheduleRescan(ROUTE_RESCAN_MS, true);
+      });
+      window.addEventListener("pageshow", function (event) {
+        if (event && event.persisted) {
+          scheduleRescan(ROUTE_RESCAN_MS, true);
+        }
+      });
+      window.addEventListener("pagehide", function () {
+        clearRescanTimer();
+      });
+    } catch (_) {}
+  }
+
+  window.__bloodstreamRescan = function () {
+    scheduleRescan(0, true);
+  };
 
   try {
     var api = (typeof browser !== "undefined" && browser && browser.runtime)
@@ -208,6 +345,8 @@
     api.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
       if (msg && msg.type === "GET_MEDIA") {
         var payload = collectMedia();
+        detectorState.lastUrl = payload.pageUrl;
+        detectorState.lastCount = payload.items.length;
         sendResponse(payload);
         return false;
       }
@@ -215,6 +354,7 @@
     });
   } catch (_) {}
 
-  notifyBadge();
-  setTimeout(notifyBadge, 1500);
+  setupObservers();
+  notifyBadge(true);
+  scheduleRescan(INITIAL_RESCAN_MS, false);
 })();

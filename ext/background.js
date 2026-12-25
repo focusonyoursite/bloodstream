@@ -14,8 +14,19 @@ var DEFAULT_SETTINGS = {
 
 var BADGE_ACCENT = "#f04862";
 var BADGE_OK = "#6cc08b";
+var BADGE_WARN = "#e0a856";
 var BADGE_FG = "#f3f5f8";
 var BADGE_DARK_FG = "#07080b";
+var BADGE_FLASH_MS = 2400;
+var BADGE_STORAGE_PREFIX = "badgeState:";
+var FLASH_ALARM_PREFIX = "bs-badge-flash:";
+var SW_INSTANCE_ID = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+
+var badgeTokenSeq = 0;
+var memoryBadgeStore = Object.create(null);
+var flashTimers = Object.create(null);
+var tabTransitionQueues = Object.create(null);
+var contextMenuRegistrationPromise = null;
 
 function hasBrowserPromiseApi() {
   return typeof browser !== "undefined" && Boolean(browser) && Boolean(browser.runtime);
@@ -205,38 +216,503 @@ async function sendDownload(payload) {
   }
 }
 
-function setCountBadge(tabId, count) {
-  if (typeof tabId !== "number" || tabId < 0) return;
+function isValidTabId(tabId) {
+  return typeof tabId === "number" && isFinite(tabId) && tabId >= 0;
+}
+
+function normalizeCount(count) {
+  var n = Math.floor(Number(count));
+  if (!isFinite(n) || n <= 0) return 0;
+  return n;
+}
+
+function nextBadgeToken() {
+  badgeTokenSeq += 1;
+  return SW_INSTANCE_ID + ":" + badgeTokenSeq;
+}
+
+function badgeStorageKey(tabId) {
+  return BADGE_STORAGE_PREFIX + String(tabId);
+}
+
+function parseTabIdFromStorageKey(key) {
+  if (typeof key !== "string" || key.indexOf(BADGE_STORAGE_PREFIX) !== 0) return null;
+  var id = parseInt(key.slice(BADGE_STORAGE_PREFIX.length), 10);
+  return isValidTabId(id) ? id : null;
+}
+
+function buildFlashAlarmName(tabId, token) {
+  return FLASH_ALARM_PREFIX + String(tabId) + ":" + token;
+}
+
+function parseFlashAlarmName(name) {
+  if (typeof name !== "string" || name.indexOf(FLASH_ALARM_PREFIX) !== 0) return null;
+  var rest = name.slice(FLASH_ALARM_PREFIX.length);
+  var sep = rest.indexOf(":");
+  if (sep <= 0) return null;
+  var tabId = parseInt(rest.slice(0, sep), 10);
+  var token = rest.slice(sep + 1);
+  if (!isValidTabId(tabId) || !token) return null;
+  return { tabId: tabId, token: token };
+}
+
+function countState(count) {
+  var n = normalizeCount(count);
+  if (n > 0) {
+    return { mode: "count", count: n };
+  }
+  return { mode: "empty", count: 0 };
+}
+
+function getSavedCount(state) {
+  if (!state || typeof state !== "object") return 0;
+  if (state.mode === "count") return normalizeCount(state.count);
+  if (state.mode === "sending" || state.mode === "flashing") {
+    return normalizeCount(state.savedCount);
+  }
+  return 0;
+}
+
+function normalizeBadgeState(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { mode: "empty", count: 0 };
+  }
+  if (raw.mode === "count") {
+    return countState(raw.count);
+  }
+  if (raw.mode === "sending") {
+    return {
+      mode: "sending",
+      savedCount: normalizeCount(raw.savedCount),
+      token: typeof raw.token === "string" ? raw.token : "",
+      swInstanceId: typeof raw.swInstanceId === "string" ? raw.swInstanceId : ""
+    };
+  }
+  if (raw.mode === "flashing") {
+    return {
+      mode: "flashing",
+      outcome: raw.outcome === "ok" ? "ok" : "error",
+      savedCount: normalizeCount(raw.savedCount),
+      token: typeof raw.token === "string" ? raw.token : "",
+      alarmName: typeof raw.alarmName === "string" ? raw.alarmName : "",
+      expiresAt: typeof raw.expiresAt === "number" && isFinite(raw.expiresAt) ? raw.expiresAt : 0
+    };
+  }
+  return { mode: "empty", count: 0 };
+}
+
+function getSessionStorage() {
+  var runtimeApi = getApi();
+  if (runtimeApi && runtimeApi.storage && runtimeApi.storage.session) {
+    return runtimeApi.storage.session;
+  }
+  return null;
+}
+
+function sessionGet(key) {
+  var session = getSessionStorage();
+  if (!session || typeof session.get !== "function") {
+    return Promise.resolve(memoryBadgeStore[key] || null);
+  }
+  return new Promise(function (resolve) {
+    var settled = false;
+    function finish(res) {
+      if (settled) return;
+      settled = true;
+      if (res && Object.prototype.hasOwnProperty.call(res, key)) {
+        memoryBadgeStore[key] = res[key];
+        resolve(res[key]);
+      } else {
+        delete memoryBadgeStore[key];
+        resolve(null);
+      }
+    }
+    function fallback() {
+      if (settled) return;
+      settled = true;
+      resolve(memoryBadgeStore[key] || null);
+    }
+    try {
+      if (hasBrowserPromiseApi()) {
+        session.get(key).then(finish, fallback);
+        return;
+      }
+      var maybePromise = session.get(key, function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          fallback();
+          return;
+        }
+        finish(res);
+      });
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(finish, fallback);
+      }
+    } catch (_) {
+      fallback();
+    }
+  });
+}
+
+function sessionGetAll() {
+  var session = getSessionStorage();
+  if (!session || typeof session.get !== "function") {
+    return Promise.resolve(Object.assign({}, memoryBadgeStore));
+  }
+  return new Promise(function (resolve) {
+    var settled = false;
+    function finish(res) {
+      if (settled) return;
+      settled = true;
+      resolve(res && typeof res === "object" ? res : Object.assign({}, memoryBadgeStore));
+    }
+    function fallback() {
+      if (settled) return;
+      settled = true;
+      resolve(Object.assign({}, memoryBadgeStore));
+    }
+    try {
+      if (hasBrowserPromiseApi()) {
+        session.get(null).then(finish, fallback);
+        return;
+      }
+      var maybePromise = session.get(null, function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          fallback();
+          return;
+        }
+        finish(res);
+      });
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(finish, fallback);
+      }
+    } catch (_) {
+      fallback();
+    }
+  });
+}
+
+function sessionSet(key, value) {
+  memoryBadgeStore[key] = value;
+  var session = getSessionStorage();
+  if (!session || typeof session.set !== "function") {
+    return Promise.resolve();
+  }
+  var payload = {};
+  payload[key] = value;
+  return new Promise(function (resolve) {
+    var settled = false;
+    function done() {
+      if (settled) return;
+      settled = true;
+      resolve();
+    }
+    try {
+      if (hasBrowserPromiseApi()) {
+        session.set(payload).then(done, done);
+        return;
+      }
+      var maybePromise = session.set(payload, function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+        done();
+      });
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(done, done);
+      }
+    } catch (_) {
+      done();
+    }
+  });
+}
+
+function sessionRemove(key) {
+  delete memoryBadgeStore[key];
+  var session = getSessionStorage();
+  if (!session || typeof session.remove !== "function") {
+    return Promise.resolve();
+  }
+  return new Promise(function (resolve) {
+    var settled = false;
+    function done() {
+      if (settled) return;
+      settled = true;
+      resolve();
+    }
+    try {
+      if (hasBrowserPromiseApi()) {
+        session.remove(key).then(done, done);
+        return;
+      }
+      var maybePromise = session.remove(key, function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+        done();
+      });
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(done, done);
+      }
+    } catch (_) {
+      done();
+    }
+  });
+}
+
+function readTabBadgeState(tabId) {
+  return sessionGet(badgeStorageKey(tabId)).then(normalizeBadgeState);
+}
+
+function persistTabBadgeState(tabId, state) {
+  var key = badgeStorageKey(tabId);
+  if (!state || state.mode === "empty") {
+    return sessionRemove(key);
+  }
+  return sessionSet(key, state);
+}
+
+function clearFlashTimer(tabId) {
+  var key = String(tabId);
+  if (flashTimers[key] != null) {
+    clearTimeout(flashTimers[key]);
+    delete flashTimers[key];
+  }
+}
+
+function clearAlarm(alarmName) {
+  if (!alarmName) return;
+  var alarms = getApi().alarms;
+  if (!alarms || typeof alarms.clear !== "function") return;
+  try {
+    var maybePromise = hasBrowserPromiseApi()
+      ? alarms.clear(alarmName)
+      : alarms.clear(alarmName, function () {
+          void (chrome.runtime && chrome.runtime.lastError);
+        });
+    if (maybePromise && typeof maybePromise.catch === "function") {
+      maybePromise.catch(function () {});
+    }
+  } catch (_) {}
+}
+
+function scheduleFlashExpiry(tabId, token, alarmName, delayMs, expiresAt) {
+  clearFlashTimer(tabId);
+  var safeDelay = Math.max(0, Math.floor(delayMs));
+  var alarms = getApi().alarms;
+  if (alarms && typeof alarms.create === "function" && alarmName) {
+    try {
+      alarms.create(alarmName, { when: expiresAt });
+    } catch (_) {}
+  }
+  var key = String(tabId);
+  flashTimers[key] = setTimeout(function () {
+    delete flashTimers[key];
+    transitionTabBadge(tabId, {
+      type: "FLASH_EXPIRED",
+      token: token,
+      alarmName: alarmName
+    });
+  }, safeDelay);
+}
+
+function swallowActionCall(maybePromise) {
+  if (maybePromise && typeof maybePromise.catch === "function") {
+    maybePromise.catch(function () {});
+  }
+}
+
+function renderTabBadge(tabId, state) {
+  if (!isValidTabId(tabId)) return;
   var action = getApi().action;
   if (!action) return;
-  var text = count > 0 ? String(Math.min(count, 99)) : "";
+
+  var text = "";
+  var bg = BADGE_ACCENT;
+  var fg = BADGE_FG;
+
+  if (state.mode === "count") {
+    text = String(Math.min(state.count, 99));
+    bg = BADGE_ACCENT;
+    fg = BADGE_FG;
+  } else if (state.mode === "sending") {
+    text = "...";
+    bg = BADGE_WARN;
+    fg = BADGE_DARK_FG;
+  } else if (state.mode === "flashing") {
+    if (state.outcome === "ok") {
+      text = "OK";
+      bg = BADGE_OK;
+      fg = BADGE_DARK_FG;
+    } else {
+      text = "!";
+      bg = BADGE_ACCENT;
+      fg = BADGE_FG;
+    }
+  }
+
   try {
-    action.setBadgeText({ tabId: tabId, text: text });
+    swallowActionCall(action.setBadgeText({ tabId: tabId, text: text }));
     if (text) {
-      action.setBadgeBackgroundColor({ tabId: tabId, color: BADGE_ACCENT });
+      swallowActionCall(action.setBadgeBackgroundColor({ tabId: tabId, color: bg }));
       if (typeof action.setBadgeTextColor === "function") {
-        action.setBadgeTextColor({ tabId: tabId, color: BADGE_FG });
+        swallowActionCall(action.setBadgeTextColor({ tabId: tabId, color: fg }));
       }
     }
   } catch (_) {}
 }
 
-function flashBadge(tabId, ok) {
-  if (typeof tabId !== "number" || tabId < 0) return;
-  var action = getApi().action;
-  if (!action) return;
-  try {
-    action.setBadgeText({ tabId: tabId, text: ok ? "OK" : "!" });
-    action.setBadgeBackgroundColor({ tabId: tabId, color: ok ? BADGE_OK : BADGE_ACCENT });
-    if (typeof action.setBadgeTextColor === "function") {
-      action.setBadgeTextColor({ tabId: tabId, color: ok ? BADGE_DARK_FG : BADGE_FG });
+function enqueueTabOp(tabId, fn) {
+  var key = String(tabId);
+  var prev = tabTransitionQueues[key] || Promise.resolve();
+  var next = prev.then(fn, fn);
+  var tail = next.then(function () {
+    if (tabTransitionQueues[key] === tail) {
+      delete tabTransitionQueues[key];
     }
-    setTimeout(function () {
-      try {
-        action.setBadgeText({ tabId: tabId, text: "" });
-      } catch (_) {}
-    }, 2400);
-  } catch (_) {}
+  }, function () {
+    if (tabTransitionQueues[key] === tail) {
+      delete tabTransitionQueues[key];
+    }
+  });
+  tabTransitionQueues[key] = tail;
+  return next;
+}
+
+function transitionTabBadge(tabId, event) {
+  if (!isValidTabId(tabId) || !event || !event.type) {
+    return Promise.resolve();
+  }
+  return enqueueTabOp(tabId, function () {
+    return readTabBadgeState(tabId).then(function (cur) {
+      if (event.type === "COUNT_UPDATED") {
+        var count = normalizeCount(event.count);
+        if (cur.mode === "sending") {
+          var updatedSending = {
+            mode: "sending",
+            savedCount: count,
+            token: cur.token,
+            swInstanceId: cur.swInstanceId
+          };
+          return persistTabBadgeState(tabId, updatedSending);
+        }
+        if (cur.mode === "flashing") {
+          var updatedFlashing = {
+            mode: "flashing",
+            outcome: cur.outcome,
+            savedCount: count,
+            token: cur.token,
+            alarmName: cur.alarmName,
+            expiresAt: cur.expiresAt
+          };
+          return persistTabBadgeState(tabId, updatedFlashing);
+        }
+        var nextCount = countState(count);
+        renderTabBadge(tabId, nextCount);
+        return persistTabBadgeState(tabId, nextCount);
+      }
+
+      if (event.type === "SEND_START") {
+        clearFlashTimer(tabId);
+        if (cur.mode === "flashing" && cur.alarmName) {
+          clearAlarm(cur.alarmName);
+        }
+        var sendingState = {
+          mode: "sending",
+          savedCount: getSavedCount(cur),
+          token: event.token,
+          swInstanceId: SW_INSTANCE_ID
+        };
+        renderTabBadge(tabId, sendingState);
+        return persistTabBadgeState(tabId, sendingState);
+      }
+
+      if (event.type === "SEND_COMPLETE") {
+        if (cur.mode !== "sending" || cur.token !== event.token) {
+          return;
+        }
+        clearFlashTimer(tabId);
+        var flashToken = nextBadgeToken();
+        var alarmName = buildFlashAlarmName(tabId, flashToken);
+        var expiresAt = Date.now() + BADGE_FLASH_MS;
+        var flashingState = {
+          mode: "flashing",
+          outcome: event.ok ? "ok" : "error",
+          savedCount: getSavedCount(cur),
+          token: flashToken,
+          alarmName: alarmName,
+          expiresAt: expiresAt
+        };
+        renderTabBadge(tabId, flashingState);
+        return persistTabBadgeState(tabId, flashingState).then(function () {
+          scheduleFlashExpiry(tabId, flashToken, alarmName, BADGE_FLASH_MS, expiresAt);
+        });
+      }
+
+      if (event.type === "FLASH_EXPIRED") {
+        if (cur.mode !== "flashing") return;
+        if (event.token && cur.token !== event.token) return;
+        if (event.alarmName && cur.alarmName !== event.alarmName) return;
+        clearFlashTimer(tabId);
+        if (cur.alarmName) {
+          clearAlarm(cur.alarmName);
+        }
+        var restored = countState(cur.savedCount);
+        renderTabBadge(tabId, restored);
+        return persistTabBadgeState(tabId, restored);
+      }
+
+      if (event.type === "RECONCILE") {
+        if (cur.mode === "flashing") {
+          var remaining = cur.expiresAt - Date.now();
+          if (!cur.expiresAt || remaining <= 0) {
+            clearFlashTimer(tabId);
+            if (cur.alarmName) clearAlarm(cur.alarmName);
+            var afterFlash = countState(cur.savedCount);
+            renderTabBadge(tabId, afterFlash);
+            return persistTabBadgeState(tabId, afterFlash);
+          }
+          renderTabBadge(tabId, cur);
+          scheduleFlashExpiry(tabId, cur.token, cur.alarmName, remaining, cur.expiresAt);
+          return;
+        }
+        if (cur.mode === "sending" && cur.swInstanceId !== SW_INSTANCE_ID) {
+          clearFlashTimer(tabId);
+          var afterCrash = countState(cur.savedCount);
+          renderTabBadge(tabId, afterCrash);
+          return persistTabBadgeState(tabId, afterCrash);
+        }
+        return;
+      }
+
+      if (event.type === "TAB_RESET") {
+        clearFlashTimer(tabId);
+        if (cur.mode === "flashing" && cur.alarmName) {
+          clearAlarm(cur.alarmName);
+        }
+        var emptyState = { mode: "empty", count: 0 };
+        renderTabBadge(tabId, emptyState);
+        return persistTabBadgeState(tabId, emptyState);
+      }
+
+      if (event.type === "TAB_REMOVED") {
+        clearFlashTimer(tabId);
+        if (cur.mode === "flashing" && cur.alarmName) {
+          clearAlarm(cur.alarmName);
+        }
+        return sessionRemove(badgeStorageKey(tabId));
+      }
+    });
+  });
+}
+
+function reconcilePersistedBadges() {
+  return sessionGetAll().then(function (all) {
+    if (!all || typeof all !== "object") return;
+    var keys = Object.keys(all);
+    var tasks = [];
+    for (var i = 0; i < keys.length; i++) {
+      var tabId = parseTabIdFromStorageKey(keys[i]);
+      if (tabId === null) continue;
+      tasks.push(transitionTabBadge(tabId, { type: "RECONCILE" }));
+    }
+    return Promise.all(tasks);
+  });
 }
 
 function getMsg(key, fallback) {
@@ -248,52 +724,140 @@ function getMsg(key, fallback) {
   }
 }
 
+function removeAllContextMenus(menus) {
+  return new Promise(function (resolve) {
+    try {
+      if (hasBrowserPromiseApi()) {
+        menus.removeAll().then(resolve, resolve);
+        return;
+      }
+      menus.removeAll(function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+        resolve();
+      });
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+function createContextMenuItem(menus, props) {
+  return new Promise(function (resolve) {
+    try {
+      if (hasBrowserPromiseApi()) {
+        var res = menus.create(props);
+        if (res && typeof res.then === "function") {
+          res.then(resolve, resolve);
+          return;
+        }
+        resolve();
+        return;
+      }
+      menus.create(props, function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+        resolve();
+      });
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
 function registerContextMenus() {
   var menus = getApi().contextMenus;
-  if (!menus) return;
-  function createItems() {
-    menus.create({
+  if (!menus) return Promise.resolve();
+  if (contextMenuRegistrationPromise) {
+    return contextMenuRegistrationPromise;
+  }
+  var items = [
+    {
       id: "bloodstream-send-page",
       title: getMsg("contextSendPage", "Send to Bloodstream"),
       contexts: ["page"]
-    });
-    menus.create({
+    },
+    {
       id: "bloodstream-send-link",
       title: getMsg("contextSendLink", "Send link to Bloodstream"),
       contexts: ["link"]
-    });
-    menus.create({
+    },
+    {
       id: "bloodstream-send-media",
       title: getMsg("contextSendMedia", "Send media to Bloodstream"),
       contexts: ["video", "audio"]
-    });
-  }
-  try {
-    if (hasBrowserPromiseApi()) {
-      menus.removeAll().then(createItems, createItems);
-      return;
     }
-    menus.removeAll(createItems);
-  } catch (_) {}
+  ];
+  contextMenuRegistrationPromise = removeAllContextMenus(menus)
+    .then(function () {
+      return items.reduce(function (chain, item) {
+        return chain.then(function () {
+          return createContextMenuItem(menus, item);
+        });
+      }, Promise.resolve());
+    })
+    .finally(function () {
+      contextMenuRegistrationPromise = null;
+    });
+  return contextMenuRegistrationPromise;
 }
 
 var api = getApi();
 
 api.runtime.onInstalled.addListener(function () {
   registerContextMenus();
+  reconcilePersistedBadges();
 });
 
 api.runtime.onStartup.addListener(function () {
   registerContextMenus();
+  reconcilePersistedBadges();
 });
+
+if (api.alarms && api.alarms.onAlarm && typeof api.alarms.onAlarm.addListener === "function") {
+  api.alarms.onAlarm.addListener(function (alarm) {
+    if (!alarm || typeof alarm.name !== "string") return;
+    var parsed = parseFlashAlarmName(alarm.name);
+    if (!parsed) return;
+    transitionTabBadge(parsed.tabId, {
+      type: "FLASH_EXPIRED",
+      token: parsed.token,
+      alarmName: alarm.name
+    });
+  });
+}
+
+if (api.tabs && api.tabs.onRemoved && typeof api.tabs.onRemoved.addListener === "function") {
+  api.tabs.onRemoved.addListener(function (tabId) {
+    transitionTabBadge(tabId, { type: "TAB_REMOVED" });
+  });
+}
+
+if (api.tabs && api.tabs.onUpdated && typeof api.tabs.onUpdated.addListener === "function") {
+  api.tabs.onUpdated.addListener(function (tabId, changeInfo) {
+    if (!changeInfo) return;
+    if (changeInfo.status === "loading" || typeof changeInfo.url === "string") {
+      transitionTabBadge(tabId, { type: "TAB_RESET" });
+    }
+  });
+}
 
 if (api.contextMenus && api.contextMenus.onClicked) {
   api.contextMenus.onClicked.addListener(function (info, tab) {
     var url = info.srcUrl || info.linkUrl || info.pageUrl || (tab && tab.url) || "";
     if (!isHttpUrl(url)) return;
-    sendDownload({ url: url }).then(function (result) {
-      if (tab && typeof tab.id === "number") {
-        flashBadge(tab.id, result.ok);
+    var tabId = tab && isValidTabId(tab.id) ? tab.id : null;
+    var sendToken = tabId !== null ? nextBadgeToken() : null;
+    var startOp = tabId !== null
+      ? transitionTabBadge(tabId, { type: "SEND_START", token: sendToken })
+      : Promise.resolve();
+    startOp.then(function () {
+      return sendDownload({ url: url });
+    }).then(function (result) {
+      if (tabId !== null) {
+        return transitionTabBadge(tabId, {
+          type: "SEND_COMPLETE",
+          token: sendToken,
+          ok: Boolean(result && result.ok)
+        });
       }
     });
   });
@@ -313,16 +877,28 @@ api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
 
   if (msg.type === "MEDIA_DETECTED") {
-    if (sender && sender.tab && typeof sender.tab.id === "number") {
-      setCountBadge(sender.tab.id, Number(msg.count) || 0);
+    if (sender && sender.tab && isValidTabId(sender.tab.id)) {
+      transitionTabBadge(sender.tab.id, {
+        type: "COUNT_UPDATED",
+        count: Number(msg.count) || 0
+      }).then(function () {
+        sendResponse({ ok: true });
+      });
+      return true;
     }
     sendResponse({ ok: true });
     return false;
   }
 
   if (msg.type === "SET_BADGE") {
-    if (typeof msg.tabId === "number") {
-      setCountBadge(msg.tabId, Number(msg.count) || 0);
+    if (isValidTabId(msg.tabId)) {
+      transitionTabBadge(msg.tabId, {
+        type: "COUNT_UPDATED",
+        count: Number(msg.count) || 0
+      }).then(function () {
+        sendResponse({ ok: true });
+      });
+      return true;
     }
     sendResponse({ ok: true });
     return false;
@@ -330,3 +906,5 @@ api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
   return false;
 });
+
+reconcilePersistedBadges();

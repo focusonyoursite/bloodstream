@@ -31,6 +31,7 @@
       rescanTitle: "Rescan current tab",
       currentPage: "Current page",
       detectedSuffix: "detected",
+      scanningNote: "Scanning current tab...",
       noStreamsNote: "No direct streams found; sending page URL.",
       restrictedNote: "Restricted tab. Paste an http(s) URL below.",
       manualUrlPlaceholder: "https://example.com/watch",
@@ -66,6 +67,7 @@
       daemonUrlLabel: "Daemon URL",
       daemonUrlHint: "Local HTTP endpoint started by bloodstream serve.",
       testConnBtn: "Test connection",
+      testingConnBtn: "Testing...",
       connOk: "Connected (v{version}, engine: {engine}, port {port})",
       connFail: "Unreachable: {error}",
       defaultPresetLabel: "Default preset",
@@ -82,7 +84,9 @@
       themeDark: "Dark",
       themeLight: "Light",
       saveBtn: "Save settings",
+      savingBtn: "Saving...",
       resetBtn: "Reset defaults",
+      resettingBtn: "Resetting...",
       savedOk: "Settings saved.",
       resetOk: "Defaults restored.",
       invalidDaemonUrl: "Daemon URL must start with http:// or https://."
@@ -99,6 +103,7 @@
       rescanTitle: "Huidig tabblad opnieuw scannen",
       currentPage: "Huidige pagina",
       detectedSuffix: "gevonden",
+      scanningNote: "Huidig tabblad scannen...",
       noStreamsNote: "Geen directe streams gevonden; pagina-URL wordt gebruikt.",
       restrictedNote: "Afgeschermd tabblad. Plak hieronder een http(s)-URL.",
       manualUrlPlaceholder: "https://example.com/watch",
@@ -134,6 +139,7 @@
       daemonUrlLabel: "Daemon-URL",
       daemonUrlHint: "Lokaal HTTP-adres gestart met bloodstream serve.",
       testConnBtn: "Test verbinding",
+      testingConnBtn: "Testen...",
       connOk: "Verbonden (v{version}, engine: {engine}, poort {port})",
       connFail: "Niet bereikbaar: {error}",
       defaultPresetLabel: "Standaard preset",
@@ -150,7 +156,9 @@
       themeDark: "Donker",
       themeLight: "Licht",
       saveBtn: "Opslaan",
+      savingBtn: "Opslaan...",
       resetBtn: "Standaardwaarden",
+      resettingBtn: "Herstellen...",
       savedOk: "Instellingen opgeslagen.",
       resetOk: "Standaardwaarden hersteld.",
       invalidDaemonUrl: "Daemon-URL moet beginnen met http:// of https://."
@@ -167,6 +175,7 @@
       rescanTitle: "重新扫描当前标签页",
       currentPage: "当前页面",
       detectedSuffix: "已检测",
+      scanningNote: "正在扫描当前标签页...",
       noStreamsNote: "未检测到直连流，将发送当前页面链接。",
       restrictedNote: "受限页面，请在下方粘贴 http(s) 链接。",
       manualUrlPlaceholder: "https://example.com/watch",
@@ -202,6 +211,7 @@
       daemonUrlLabel: "守护进程地址",
       daemonUrlHint: "由 bloodstream serve 启动的本地 HTTP 地址。",
       testConnBtn: "测试连接",
+      testingConnBtn: "测试中...",
       connOk: "已连接 (v{version}, 引擎: {engine}, 端口 {port})",
       connFail: "无法连接: {error}",
       defaultPresetLabel: "默认预设",
@@ -218,7 +228,9 @@
       themeDark: "深色",
       themeLight: "浅色",
       saveBtn: "保存设置",
+      savingBtn: "保存中...",
       resetBtn: "恢复默认",
+      resettingBtn: "恢复中...",
       savedOk: "设置已保存。",
       resetOk: "已恢复默认设置。",
       invalidDaemonUrl: "守护进程地址必须以 http:// 或 https:// 开头。"
@@ -393,6 +405,8 @@
     return typeof browser !== "undefined" && Boolean(browser) && Boolean(browser.runtime);
   }
 
+  var saveQueue = Promise.resolve();
+
   function loadConfig() {
     return new Promise(function (resolve) {
       try {
@@ -405,6 +419,10 @@
           return;
         }
         chrome.storage.local.get(DEFAULT_CONFIG, function (res) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve(normalizeConfig(DEFAULT_CONFIG));
+            return;
+          }
           resolve(normalizeConfig(res));
         });
       } catch (_) {
@@ -413,27 +431,37 @@
     });
   }
 
-  function saveConfig(partial) {
-    return loadConfig().then(function (current) {
-      var next = normalizeConfig(Object.assign({}, current, partial));
-      return new Promise(function (resolve) {
-        try {
-          if (hasBrowserPromiseApi() && browser.storage && browser.storage.local) {
-            browser.storage.local.set(next).then(function () {
-              resolve(next);
-            }, function () {
-              resolve(next);
-            });
-            return;
-          }
-          chrome.storage.local.set(next, function () {
+  function writeConfigToStorage(next) {
+    return new Promise(function (resolve) {
+      try {
+        if (hasBrowserPromiseApi() && browser.storage && browser.storage.local) {
+          browser.storage.local.set(next).then(function () {
+            resolve(next);
+          }, function () {
             resolve(next);
           });
-        } catch (_) {
-          resolve(next);
+          return;
         }
+        chrome.storage.local.set(next, function () {
+          void (chrome.runtime && chrome.runtime.lastError);
+          resolve(next);
+        });
+      } catch (_) {
+        resolve(next);
+      }
+    });
+  }
+
+  function saveConfig(partial) {
+    var patch = partial && typeof partial === "object" ? Object.assign({}, partial) : {};
+    var task = saveQueue.then(function () {
+      return loadConfig().then(function (current) {
+        var next = normalizeConfig(Object.assign({}, current, patch));
+        return writeConfigToStorage(next);
       });
     });
+    saveQueue = task.then(function () {}, function () {});
+    return task;
   }
 
   function sendRuntimeMessage(message) {
