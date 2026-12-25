@@ -498,6 +498,95 @@ pub fn MediaInfo.classify(info: MediaInfo) -> ExtractedMedia {
     }
 }
 
+@derive(Copy, Eq, Show)
+pub enum OverwritePolicy {
+    Default
+    Force
+    SkipExisting
+}
+
+@derive(Eq, Show)
+pub enum PlaylistPolicy {
+    SingleOnly
+    Playlist { items: Option<str> }
+}
+
+@derive(Copy, Eq, Show)
+pub enum LogVerbosity {
+    Quiet
+    Normal
+    Verbose
+}
+
+pub fn LogVerbosity.is_quiet(v: LogVerbosity) -> bool { v is .Quiet }
+pub fn LogVerbosity.is_verbose(v: LogVerbosity) -> bool { v is .Verbose }
+
+@derive(Copy, Eq, Show)
+pub enum ProgressUi {
+    Color
+    Plain
+    Hidden
+}
+
+@derive(Copy, Eq, Show)
+pub enum SubtitleTrackSource {
+    ManualOnly
+    AutoOnly
+    ManualAndAuto
+}
+
+@derive(Copy, Eq, Show)
+pub enum SubtitlePolicy {
+    Disabled
+    WriteSidecars(SubtitleTrackSource)
+    EmbedTempOnly
+    WriteAndEmbed(SubtitleTrackSource)
+}
+
+pub fn SubtitlePolicy.with_write_manual(p: SubtitlePolicy) -> SubtitlePolicy {
+    match p {
+        .Disabled => .WriteSidecars(.ManualOnly)
+        .EmbedTempOnly => .WriteAndEmbed(.ManualOnly)
+        .WriteSidecars(.ManualOnly) => .WriteSidecars(.ManualOnly)
+        .WriteSidecars(.AutoOnly | .ManualAndAuto) => .WriteSidecars(.ManualAndAuto)
+        .WriteAndEmbed(.ManualOnly) => .WriteAndEmbed(.ManualOnly)
+        .WriteAndEmbed(.AutoOnly | .ManualAndAuto) => .WriteAndEmbed(.ManualAndAuto)
+    }
+}
+
+pub fn SubtitlePolicy.with_write_auto(p: SubtitlePolicy) -> SubtitlePolicy {
+    match p {
+        .Disabled => .WriteSidecars(.AutoOnly)
+        .EmbedTempOnly => .WriteAndEmbed(.AutoOnly)
+        .WriteSidecars(.AutoOnly) => .WriteSidecars(.AutoOnly)
+        .WriteSidecars(.ManualOnly | .ManualAndAuto) => .WriteSidecars(.ManualAndAuto)
+        .WriteAndEmbed(.AutoOnly) => .WriteAndEmbed(.AutoOnly)
+        .WriteAndEmbed(.ManualOnly | .ManualAndAuto) => .WriteAndEmbed(.ManualAndAuto)
+    }
+}
+
+pub fn SubtitlePolicy.with_embed(p: SubtitlePolicy) -> SubtitlePolicy {
+    match p {
+        .Disabled | .EmbedTempOnly => .EmbedTempOnly
+        .WriteSidecars(src) | .WriteAndEmbed(src) => .WriteAndEmbed(src)
+    }
+}
+
+pub fn SubtitlePolicy.writes_sidecars(p: SubtitlePolicy) -> bool {
+    p is .WriteSidecars(_) || p is .WriteAndEmbed(_)
+}
+
+pub fn SubtitlePolicy.embeds(p: SubtitlePolicy) -> bool {
+    p is .EmbedTempOnly || p is .WriteAndEmbed(_)
+}
+
+pub fn SubtitlePolicy.sidecar_source(p: SubtitlePolicy) -> Option<SubtitleTrackSource> {
+    match p {
+        .WriteSidecars(s) | .WriteAndEmbed(s) => .Some(s)
+        _ => .None
+    }
+}
+
 pub struct DownloadOptions {
     pub urls: Vec<str> = []
     pub format_spec: str = ""
@@ -541,31 +630,28 @@ pub struct DownloadOptions {
     pub serve_host: str = "127.0.0.1"
     pub serve_web_dir: str = "site"
     pub serve_out_dir: str = "."
-    pub no_playlist: bool = false
-    pub yes_playlist: bool = false
-    pub playlist_items: str = ""
-    pub write_subs: bool = false
-    pub write_auto_subs: bool = false
+    pub playlist: PlaylistPolicy = .Playlist { items: .None }
+    pub subtitles: SubtitlePolicy = .Disabled
     pub sub_langs: Vec<str> = []
     pub sub_format: str = "vtt"
-    pub embed_subs: bool = false
     pub embed_thumbnail: bool = false
     pub embed_metadata: bool = false
     pub embed_chapters: bool = false
     pub write_thumbnail: bool = false
     pub write_info_json: bool = false
-    pub quiet: bool = false
-    pub verbose: bool = false
-    pub no_progress: bool = false
-    pub force_overwrites: bool = false
-    pub no_overwrites: bool = false
+    pub verbosity: LogVerbosity = .Normal
+    pub progress_ui: ProgressUi = .Color
+    pub overwrite: OverwritePolicy = .Default
     pub show_help: bool = false
     pub show_version: bool = false
-    pub no_color: bool = false
 }
 
 pub fn DownloadOptions.default() -> DownloadOptions {
     DownloadOptions {}
+}
+
+pub fn DownloadOptions.effective_continue(opts: DownloadOptions) -> bool {
+    opts.continue_dl && !(opts.overwrite is .Force)
 }
 
 @derive(Eq, Show)

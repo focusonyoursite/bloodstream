@@ -319,7 +319,8 @@ priv fn classify_chunk_state(existing: Option<u64>, expected: u64, continue_dl: 
 
 priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, dest_path: str, total_hint: Option<u64>, resumable: bool, opts: model.DownloadOptions, start_ns: u64) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
     let part_path = "${dest_path}.part"
-    if !opts.continue_dl {
+    let continue_dl = opts.effective_continue()
+    if !continue_dl {
         remove_quiet(part_path)
     }
     let policy = RetryPolicy.from_raw(opts.retries)
@@ -329,7 +330,7 @@ priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, de
             retry_sleep(attempt)?
         }
         let existing = file_size_if_exists(part_path)
-        let state = classify_single_stream_state(existing, total_hint, resumable, opts.continue_dl)
+        let state = classify_single_stream_state(existing, total_hint, resumable, continue_dl)
         match state {
             .AlreadyComplete(sz) => break .Resumed(sz)
             .Fresh => {
@@ -409,7 +410,7 @@ priv fn download_single_stream(fmt: model.Format, headers: Vec<model.Header>, de
 priv fn download_range_chunk(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions, part_path: str, start: u64, end: u64) -> u64 needs { model.HttpTransport, std.sys.Fs, std.tasks.Tasks } fails { model.AppError } {
     let expected = end - start + 1
     let existing = file_size_if_exists(part_path)
-    let state = classify_chunk_state(existing, expected, opts.continue_dl)
+    let state = classify_chunk_state(existing, expected, opts.effective_continue())
     let fetch_start: u64 = match state {
         .Complete => return expected
         .Partial(have) => start + have

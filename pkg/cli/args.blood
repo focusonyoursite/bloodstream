@@ -258,16 +258,18 @@ priv fn apply_long_flag(
         opts.show_version = true
     } else if name == "--quiet" {
         reject_value(name, eq_val)?
-        opts.quiet = true
+        opts.verbosity = .Quiet
     } else if name == "--verbose" {
         reject_value(name, eq_val)?
-        opts.verbose = true
+        opts.verbosity = .Verbose
     } else if name == "--no-progress" {
         reject_value(name, eq_val)?
-        opts.no_progress = true
+        opts.progress_ui = .Hidden
     } else if name == "--no-color" {
         reject_value(name, eq_val)?
-        opts.no_color = true
+        if opts.progress_ui is .Color {
+            opts.progress_ui = .Plain
+        }
     } else if name == "--format" {
         opts.format_spec = take_long_value(name, eq_val, argv, mut i)?
     } else if name == "--format-sort" {
@@ -381,20 +383,23 @@ priv fn apply_long_flag(
         opts.serve_out_dir = take_long_value(name, eq_val, argv, mut i)?
     } else if name == "--no-playlist" {
         reject_value(name, eq_val)?
-        opts.no_playlist = true
-        opts.yes_playlist = false
+        opts.playlist = .SingleOnly
     } else if name == "--yes-playlist" {
         reject_value(name, eq_val)?
-        opts.yes_playlist = true
-        opts.no_playlist = false
+        if opts.playlist is .SingleOnly {
+            opts.playlist = .Playlist { items: .None }
+        }
     } else if name == "--playlist-items" {
-        opts.playlist_items = take_long_value(name, eq_val, argv, mut i)?
+        let spec = take_long_value(name, eq_val, argv, mut i)?.trim()
+        opts.playlist = .Playlist {
+            items: if spec.is_empty() { .None } else { .Some(spec) },
+        }
     } else if name == "--write-subs" {
         reject_value(name, eq_val)?
-        opts.write_subs = true
+        opts.subtitles = opts.subtitles.with_write_manual()
     } else if name == "--write-auto-subs" {
         reject_value(name, eq_val)?
-        opts.write_auto_subs = true
+        opts.subtitles = opts.subtitles.with_write_auto()
     } else if name == "--sub-langs" {
         let raw = take_long_value(name, eq_val, argv, mut i)?
         push_csv_items(mut opts.sub_langs, raw)
@@ -402,7 +407,7 @@ priv fn apply_long_flag(
         opts.sub_format = take_long_value(name, eq_val, argv, mut i)?
     } else if name == "--embed-subs" {
         reject_value(name, eq_val)?
-        opts.embed_subs = true
+        opts.subtitles = opts.subtitles.with_embed()
     } else if name == "--embed-thumbnail" {
         reject_value(name, eq_val)?
         opts.embed_thumbnail = true
@@ -420,12 +425,10 @@ priv fn apply_long_flag(
         opts.write_info_json = true
     } else if name == "--force-overwrites" {
         reject_value(name, eq_val)?
-        opts.force_overwrites = true
-        opts.no_overwrites = false
+        opts.overwrite = .Force
     } else if name == "--no-overwrites" {
         reject_value(name, eq_val)?
-        opts.no_overwrites = true
-        opts.force_overwrites = false
+        opts.overwrite = .SkipExisting
     } else {
         fail model.config_err("unknown option: $name")
     }
@@ -460,9 +463,9 @@ priv fn apply_short_flags(
         if c == 'h' {
             opts.show_help = true
         } else if c == 'q' {
-            opts.quiet = true
+            opts.verbosity = .Quiet
         } else if c == 'v' {
-            opts.verbose = true
+            opts.verbosity = .Verbose
         } else if c == 'x' {
             opts.extract_audio = true
         } else if c == 'j' {

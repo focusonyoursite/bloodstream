@@ -1062,7 +1062,7 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
             if !init_cache.contains(mk) {
                 let init_idx = init_cache.len()
                 let init_path = "${dest_path}.part-Init$init_idx"
-                let init_state = inspect_fragment(init_path, opts.continue_dl)
+                let init_state = inspect_fragment(init_path, opts.effective_continue())
                 if !(init_state is .Committed { .. }) {
                     let init_bytes = fetch_hls_bytes(m.uri, m.byterange, headers, opts)?
                     let _ = commit_fragment_bytes(begin_fragment_write(init_state), init_bytes)?
@@ -1080,7 +1080,7 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         let seg = playlist.segments[i]
         let frag_path = "${dest_path}.part-Frag$i"
         let r: Result<u64, model.AppError> = try {
-            let frag_state = inspect_fragment(frag_path, opts.continue_dl)
+            let frag_state = inspect_fragment(frag_path, opts.effective_continue())
             let sz = match frag_state {
                 .Committed { size, .. } => size
                 .Pending { .. } | .WritingTemp { .. } => {

@@ -401,18 +401,16 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
         http_backend: .Blood,
         allow_private_ips: true,
         continue_dl: false,
-        quiet: true,
-        no_progress: true,
-        no_color: true,
+        verbosity: .Quiet,
+        progress_ui: .Hidden,
     }
     let par_opts = model.DownloadOptions {
         http_connections: connections,
         http_backend: .Blood,
         allow_private_ips: true,
         continue_dl: false,
-        quiet: true,
-        no_progress: true,
-        no_color: true,
+        verbosity: .Quiet,
+        progress_ui: .Hidden,
     }
 
     let run_result: Result<BenchmarkResponse, model.AppError> = scope {

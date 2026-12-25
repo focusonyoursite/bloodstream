@@ -295,7 +295,7 @@ test "select_subtitles defaults and empty flags" {
     assert select_subtitles(tracks, off).is_empty()
 
     let default_lang = model.DownloadOptions.default()
-    default_lang.write_subs = true
+    default_lang.subtitles = .WriteSidecars(.ManualOnly)
     let picked = select_subtitles(tracks, default_lang)
     assert picked.len() == 2
     assert picked[0].lang == "en"
@@ -328,7 +328,7 @@ test "run_postprocessors writes subtitles, thumbnail, and info json without ffmp
             ext: "mp4",
         }
         let opts = model.DownloadOptions.default()
-        opts.write_subs = true
+        opts.subtitles = .WriteSidecars(.ManualOnly)
         opts.sub_langs = ["en"]
         opts.sub_format = "srt"
         opts.write_thumbnail = true
@@ -356,7 +356,7 @@ test "select_subtitles handles manual, auto, all, wildcards, and exclusions" {
     ]
 
     let opts = model.DownloadOptions.default()
-    opts.write_subs = true
+    opts.subtitles = .WriteSidecars(.ManualOnly)
     opts.sub_langs = ["en.*", "nl"]
     let picked = select_subtitles(tracks, opts)
     assert picked.len() == 3
@@ -365,8 +365,7 @@ test "select_subtitles handles manual, auto, all, wildcards, and exclusions" {
     assert picked[2].lang == "nl"
 
     let opts_auto = model.DownloadOptions.default()
-    opts_auto.write_subs = true
-    opts_auto.write_auto_subs = true
+    opts_auto.subtitles = .WriteSidecars(.ManualAndAuto)
     opts_auto.sub_langs = ["all", "-live_chat"]
     let picked_auto = select_subtitles(tracks, opts_auto)
     assert picked_auto.len() == 4
@@ -387,7 +386,7 @@ test "download_subtitles works with stubbed transport" {
             model.SubtitleTrack { lang: "en", url: "https://example.com/en.vtt", ext: "vtt", is_auto: false },
         ]
         let opts = model.DownloadOptions.default()
-        opts.write_subs = true
+        opts.subtitles = .WriteSidecars(.ManualOnly)
         opts.sub_langs = ["en"]
         opts.sub_format = "srt"
         let paths = download_subtitles(info, "/tmp/demo.mp4", opts) catch { e => fail e }
@@ -485,17 +484,16 @@ test "BIO-17 subtitle state machines disambiguate manual/auto and reject non-VTT
     assert subtitle_selection_from_options(opts_off) == .Disabled
 
     let opts_manual = model.DownloadOptions.default()
-    opts_manual.write_subs = true
+    opts_manual.subtitles = .WriteSidecars(.ManualOnly)
     assert subtitle_selection_from_options(opts_manual) == .ManualOnly { patterns: ["en.*"] }
 
     let opts_auto = model.DownloadOptions.default()
-    opts_auto.write_auto_subs = true
+    opts_auto.subtitles = .WriteSidecars(.AutoOnly)
     opts_auto.sub_langs = ["nl"]
     assert subtitle_selection_from_options(opts_auto) == .AutoOnly { patterns: ["nl"] }
 
     let opts_both = model.DownloadOptions.default()
-    opts_both.write_subs = true
-    opts_both.write_auto_subs = true
+    opts_both.subtitles = .WriteSidecars(.ManualAndAuto)
     opts_both.sub_langs = ["en"]
     assert subtitle_selection_from_options(opts_both) == .ManualAndAuto { patterns: ["en"] }
 
@@ -538,8 +536,7 @@ test "BIO-17 subtitle state machines disambiguate manual/auto and reject non-VTT
             model.SubtitleTrack { lang: "es", url: "https://example.com/es.srt", ext: "srt", is_auto: false },
         ]
         let opts = model.DownloadOptions.default()
-        opts.write_subs = true
-        opts.write_auto_subs = true
+        opts.subtitles = .WriteSidecars(.ManualAndAuto)
         opts.sub_langs = ["all"]
         opts.sub_format = "srt"
 
@@ -657,7 +654,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
         ]
         let sel_avi = model.DownloadPlan.Single { format: mk_format("mpeg4", "mp3", "avi"), ext: "avi" }
         let opts_avi = model.DownloadOptions.default()
-        opts_avi.embed_subs = true
+        opts_avi.subtitles = .EmbedTempOnly
         opts_avi.embed_thumbnail = true
         opts_avi.embed_chapters = true
         let out_avi = run_postprocessors(info_avi, sel_avi, "/tmp/clip.avi", .None, opts_avi)?
@@ -685,7 +682,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
         let opts_ex = model.DownloadOptions.default()
         opts_ex.extract_audio = true
         opts_ex.audio_format = "m4a"
-        opts_ex.embed_subs = true
+        opts_ex.subtitles = .EmbedTempOnly
         assert subtitle_sidecar_policy(opts_ex, "m4a", .ExtractAudio) == .Disabled
         let out_ex = run_postprocessors(info_avi, sel_ex, "/tmp/ex.mp4", .None, opts_ex)?
         assert out_ex == "/tmp/ex.m4a"
@@ -721,7 +718,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
             model.Thumbnail { url: "https://example.com/best.png", width: 1280, height: 720, preference: 1 },
         ]
         let opts_ok = model.DownloadOptions.default()
-        opts_ok.embed_subs = true
+        opts_ok.subtitles = .EmbedTempOnly
         opts_ok.embed_thumbnail = true
         let out_ok = run_postprocessors(info_ok, sel_ex, "/tmp/ok.mp4", .None, opts_ok)?
         assert out_ok == "/tmp/ok.mp4"
@@ -782,7 +779,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             model.SubtitleTrack { lang: "en", url: "https://example.com/en.vtt", ext: "vtt", is_auto: false },
         ]
         let sub_opts = model.DownloadOptions.default()
-        sub_opts.embed_subs = true
+        sub_opts.subtitles = .EmbedTempOnly
         let sub_msg = try {
             let _ = run_postprocessors(info_sub, selected, "/tmp/sub.mp4", .None, sub_opts)?
             ""
@@ -801,7 +798,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             model.SubtitleTrack { lang: "nl", url: "https://example.com/fail.vtt", ext: "vtt", is_auto: false },
         ]
         let part_opts = model.DownloadOptions.default()
-        part_opts.embed_subs = true
+        part_opts.subtitles = .EmbedTempOnly
         part_opts.sub_langs = ["all"]
         let part_failed = try {
             let _ = run_postprocessors(info_part, selected, "/tmp/part.mp4", .None, part_opts)?

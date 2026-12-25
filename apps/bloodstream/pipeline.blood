@@ -10,7 +10,7 @@ priv fn log_stderr(msg: str) needs { std.sys.Stdio } {
 }
 
 priv fn log_verbose(opts: model.DownloadOptions, msg: str) needs { std.sys.Stdio } {
-    if opts.verbose && !opts.quiet {
+    if opts.verbosity.is_verbose() {
         std.sys.Stdio.eprintln("[bloodstream] $msg")
     }
 }
@@ -121,7 +121,7 @@ priv fn plan_pipeline_artifact(resolved: model.ResolvedDownload, opts: model.Dow
             let transform = postproc.plan_media_transform(raw_ext, false, opts)
             let need_pp_temp = resolved.ext != raw_ext || !(transform is .Passthrough)
                 || opts.embed_metadata || opts.embed_chapters
-                || opts.embed_thumbnail || opts.embed_subs
+                || opts.embed_thumbnail || opts.subtitles.embeds()
             let target: SingleDownloadTarget = if need_pp_temp {
                 .StagedTemp {
                     temp_path: temp_path_for(opts, out_path, "f${format.format_id}", raw_ext),
@@ -231,7 +231,7 @@ priv fn download_thumbnail_if_requested(
     match try model.HttpTransport.download_to_file(req, t_path, .Fresh) {
         .Ok(_) => {}
         .Err(e) => {
-            if !opts.quiet {
+            if !opts.verbosity.is_quiet() {
                 log_stderr("warning: failed to download thumbnail '$thumb_url': ${e.message()}")
             }
         }
@@ -287,7 +287,7 @@ pub fn process_single_media(
     match action {
         .Simulate => return
         .SidecarsOnly => {
-            let want_subs = opts.write_subs || opts.write_auto_subs
+            let want_subs = opts.subtitles.writes_sidecars()
             if opts.write_info_json || opts.write_thumbnail || want_subs {
                 ensure_parent_dir(out_path)?
             }
@@ -301,8 +301,8 @@ pub fn process_single_media(
         .Download => {}
     }
 
-    if opts.no_overwrites && (std.sys.Fs.exists(out_path) ?? false) {
-        if !opts.quiet {
+    if opts.overwrite is .SkipExisting && (std.sys.Fs.exists(out_path) ?? false) {
+        if !opts.verbosity.is_quiet() {
             log_stderr("[bloodstream] $out_path has already been downloaded")
         }
         return
@@ -329,11 +329,11 @@ pub fn process_single_media(
                     remove_file_quiet(audio_tmp)
                 }
             }
-            if !opts.quiet {
+            if !opts.verbosity.is_quiet() {
                 log_stderr("[download] video -> $video_tmp")
             }
             let _ = download.download_format(video, video_tmp, opts)?
-            if !opts.quiet {
+            if !opts.verbosity.is_quiet() {
                 log_stderr("[download] audio -> $audio_tmp")
             }
             let _ = download.download_format(audio, audio_tmp, opts)?
@@ -374,7 +374,7 @@ pub fn process_single_media(
 
     write_info_and_thumbnail_sidecars(info, target_out, opts)?
 
-    if !opts.quiet {
+    if !opts.verbosity.is_quiet() {
         log_stderr("[done] $target_out")
     }
 }
@@ -387,36 +387,41 @@ pub fn process_url_with_action(
     let info = extract_url(url, opts)?
     match info.classify() {
         .Playlist { info: playlist_info, entries } => {
-            if opts.no_playlist {
-                return process_single_media(playlist_info.with_fallback_format(), action, opts, 0)?
-            }
-            if action is .DumpSingleJson {
-                write_stdout_line(cli.format_json(playlist_info))
-                return
-            }
-            let indices = if opts.playlist_items.is_empty() {
-                let all: Vec<u64> = []
-                for i in 1..=entries.len() {
-                    all.push(i)
+            match opts.playlist {
+                .SingleOnly => {
+                    return process_single_media(playlist_info.with_fallback_format(), action, opts, 0)?
                 }
-                all
-            } else {
-                cli.parse_playlist_items(opts.playlist_items, entries.len())
-            }
-            for idx in indices {
-                if idx == 0 || idx > entries.len() {
-                    continue
+                .Playlist { items } => {
+                    if action is .DumpSingleJson {
+                        write_stdout_line(cli.format_json(playlist_info))
+                        return
+                    }
+                    let indices = match items {
+                        .None => {
+                            let all: Vec<u64> = []
+                            for i in 1..=entries.len() {
+                                all.push(i)
+                            }
+                            all
+                        }
+                        .Some(spec) => cli.parse_playlist_items(spec, entries.len())
+                    }
+                    for idx in indices {
+                        if idx == 0 || idx > entries.len() {
+                            continue
+                        }
+                        let entry = entries[idx - 1]
+                        let entry_url = entry.url.clone()
+                        if entry_url.is_empty() {
+                            continue
+                        }
+                        if !opts.verbosity.is_quiet() {
+                            log_stderr("[playlist] ($idx/${entries.len()}) ${entry.title}")
+                        }
+                        let child = extract_url(entry_url, opts)?
+                        process_single_media(child, action, opts, idx)?
+                    }
                 }
-                let entry = entries[idx - 1]
-                let entry_url = entry.url.clone()
-                if entry_url.is_empty() {
-                    continue
-                }
-                if !opts.quiet {
-                    log_stderr("[playlist] ($idx/${entries.len()}) ${entry.title}")
-                }
-                let child = extract_url(entry_url, opts)?
-                process_single_media(child, action, opts, idx)?
             }
         }
         .Single(single_info) => {
@@ -625,9 +630,9 @@ test "BC-2: Simulate writes nothing while SidecarsOnly writes info.json, thumbna
         opts.output_template = "%(title)s.%(ext)s"
         opts.write_info_json = true
         opts.write_thumbnail = true
-        opts.write_subs = true
+        opts.subtitles = .WriteSidecars(.ManualOnly)
         opts.sub_langs = ["en"]
-        opts.quiet = true
+        opts.verbosity = .Quiet
 
         provide {
             std.sys.MemFs,
@@ -667,7 +672,7 @@ test "BC-2: Download writes info.json and thumbnail once without postproc duplic
         opts.http_connections = 1
         opts.write_info_json = true
         opts.write_thumbnail = true
-        opts.quiet = true
+        opts.verbosity = .Quiet
 
         provide {
             std.sys.MemFs,
@@ -758,7 +763,7 @@ test "BC-4: defer cleans merge and staged temp files on ? failures and aligns co
             m_opts.output_template = "%(title)s.%(ext)s"
             m_opts.http_connections = 1
             m_opts.retries = 0
-            m_opts.quiet = true
+            m_opts.verbosity = .Quiet
             let m_res = try process_single_media(m_info, .Download, m_opts, 0)
             assert m_res.is_err()
             assert !(std.sys.Fs.exists("/bc4/mergefail.f137.mp4") ?? false)
@@ -775,11 +780,51 @@ test "BC-4: defer cleans merge and staged temp files on ? failures and aligns co
             s_opts.audio_format = "bogusfmt"
             s_opts.http_connections = 1
             s_opts.retries = 0
-            s_opts.quiet = true
+            s_opts.verbosity = .Quiet
             let s_res = try process_single_media(s_info, .Download, s_opts, 0)
             assert s_res.is_err()
             assert !(std.sys.Fs.exists("/bc4/stagefail.f137.mp4") ?? false)
             assert !(std.sys.Fs.exists("/bc4/stagefail.bogusfmt") ?? false)
+        }
+    }
+}
+
+test "BC-12: OverwritePolicy.SkipExisting skips existing file and Force overwrites ignoring stale .part" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let counts = std.sync.Shared.new_mutex<MockHttpCounts>(MockHttpCounts {})
+        defer std.sync.Shared.release_mutex(move counts)
+        let info = sample_pipeline_info()
+
+        provide {
+            std.sys.MemFs,
+            std.sys.Env.Test,
+            MockSidecarHttp(counts),
+            model.ProgressSink.Null,
+        } {
+            std.sys.Fs.make_dir_all("/ow")?
+            std.sys.write_text("/ow/clip.mp4", "OLD")?
+            std.sys.write_text("/ow/clip.mp4.part", "STALE")?
+
+            let skip_opts = model.DownloadOptions.default()
+            skip_opts.paths_home = "/ow"
+            skip_opts.output_template = "%(title)s.%(ext)s"
+            skip_opts.http_connections = 1
+            skip_opts.overwrite = .SkipExisting
+            skip_opts.verbosity = .Quiet
+            process_single_media(info, .Download, skip_opts, 0)?
+            assert std.sys.Fs.read_text("/ow/clip.mp4")? == "OLD"
+            assert read_mock_counts(counts).media_hits == 0
+
+            let force_opts = model.DownloadOptions.default()
+            force_opts.paths_home = "/ow"
+            force_opts.output_template = "%(title)s.%(ext)s"
+            force_opts.http_connections = 1
+            force_opts.overwrite = .Force
+            force_opts.verbosity = .Quiet
+            assert !force_opts.effective_continue()
+            process_single_media(info, .Download, force_opts, 0)?
+            assert std.sys.Fs.read_text("/ow/clip.mp4")? == "MP4BYTES"
+            assert read_mock_counts(counts).media_hits == 1
         }
     }
 }

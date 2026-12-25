@@ -73,9 +73,13 @@ pub fn planned_output_ext(plan: model.DownloadPlan, options: model.DownloadOptio
 
 /// Derive the subtitle `SidecarPolicy` after checking container and transform embedding support.
 pub fn subtitle_sidecar_policy(options: model.DownloadOptions, cur_ext: str, transform: MediaTransform) -> SidecarPolicy {
-    let write_sidecar = options.write_subs || options.write_auto_subs
     let can_embed = !(transform is .ExtractAudio) && supports_embed_subs(cur_ext)
-    resolve_sidecar_policy(write_sidecar, options.embed_subs, can_embed)
+    match options.subtitles {
+        .Disabled => .Disabled
+        .WriteSidecars(_) => .WriteOnly
+        .EmbedTempOnly => if can_embed { .EmbedAndCleanup } else { .Disabled }
+        .WriteAndEmbed(_) => if can_embed { .WriteAndEmbed } else { .WriteOnly }
+    }
 }
 
 /// Derive the thumbnail `SidecarPolicy` after checking container embedding support.
@@ -285,13 +289,9 @@ priv fn run_subtitles_stage(
         return
     }
     let sub_opts = model.DownloadOptions.default()
-    sub_opts.write_subs = match policy {
-        .EmbedAndCleanup => true
-        _ => options.write_subs
-    }
-    sub_opts.write_auto_subs = match policy {
-        .EmbedAndCleanup => false
-        _ => options.write_auto_subs
+    sub_opts.subtitles = match policy {
+        .EmbedAndCleanup => .WriteSidecars(.ManualOnly)
+        _ => options.subtitles
     }
     sub_opts.sub_langs = options.sub_langs.clone()
     sub_opts.sub_format = options.sub_format.clone()

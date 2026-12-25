@@ -65,12 +65,13 @@ pub enum TerminalProgressMode {
 
 /// Derive `TerminalProgressMode` from parsed CLI `DownloadOptions`.
 pub fn TerminalProgressMode.from_options(opts: model.DownloadOptions) -> TerminalProgressMode {
-    if opts.quiet || opts.no_progress {
-        .Silent
-    } else if opts.no_color {
-        .Plain
-    } else {
-        .AnsiColor
+    if opts.verbosity.is_quiet() {
+        return .Silent
+    }
+    match opts.progress_ui {
+        .Hidden => .Silent
+        .Plain => .Plain
+        .Color => .AnsiColor
     }
 }
 

@@ -198,10 +198,8 @@ test "parse_args handles short, combined, long, equals, and end-of-options" {
     assert opts.allow_private_ips
     assert !opts.continue_dl
     assert opts.retries == std.u64.MAX
-    assert opts.no_playlist
-    assert !opts.yes_playlist
-    assert opts.force_overwrites
-    assert !opts.no_overwrites
+    assert opts.playlist == .SingleOnly
+    assert opts.overwrite == .Force
     assert opts.urls.len() == 2
     assert opts.urls[0] == "-not-a-flag"
     assert opts.urls[1] == "https://example.com/watch?v=1"
@@ -243,8 +241,7 @@ test "parse_args covers remaining major flags and errors" {
     ])?
     assert opts.show_help
     assert opts.show_version
-    assert opts.quiet
-    assert opts.verbose
+    assert opts.verbosity == .Verbose
     assert opts.extract_audio
     assert opts.dump_single_json
     assert opts.get_url
@@ -254,8 +251,7 @@ test "parse_args covers remaining major flags and errors" {
     assert opts.simulate
     assert opts.skip_download
     assert opts.continue_dl
-    assert opts.no_progress
-    assert opts.no_color
+    assert opts.progress_ui == .Hidden
     assert opts.audio_format == "opus"
     assert opts.audio_quality == "0"
     assert opts.merge_output_format == "mkv"
@@ -268,20 +264,15 @@ test "parse_args covers remaining major flags and errors" {
     assert opts.proxy == "http://127.0.0.1:8888"
     assert opts.user_agent == "BloodBot/1.0"
     assert opts.referer == "https://example.com/"
-    assert opts.yes_playlist
-    assert !opts.no_playlist
-    assert opts.playlist_items == "1,3-5"
-    assert opts.write_subs
-    assert opts.write_auto_subs
+    assert opts.playlist == .Playlist { items: .Some("1,3-5") }
+    assert opts.subtitles == .WriteAndEmbed(.ManualAndAuto)
     assert opts.sub_format == "srt"
-    assert opts.embed_subs
     assert opts.embed_thumbnail
     assert opts.embed_metadata
     assert opts.embed_chapters
     assert opts.write_thumbnail
     assert opts.write_info_json
-    assert opts.no_overwrites
-    assert !opts.force_overwrites
+    assert opts.overwrite == .SkipExisting
 
     let bad = try parse_args(["--unknown-flag"])
     assert bad.is_err()
@@ -519,7 +510,7 @@ test "BC-2: config file tokens do not break serve subcommand" {
     let cfg: Vec<str> = ["-q", "-N", "4", "--proxy", "http://127.0.0.1:8888", "--port", "9000", "--out-dir", "/srv/cfg"]
     let (cmd, opts) = parse_command_with_config(cfg, ["serve", "--port", "8080", "--host", "127.0.0.1"])?
     assert opts.urls.is_empty()
-    assert opts.quiet
+    assert opts.verbosity == .Quiet
     assert opts.concurrent_fragments == 4
     assert opts.proxy == "http://127.0.0.1:8888"
     match cmd {
@@ -641,4 +632,49 @@ test "BC-8: optional truthy [height?] filter, field alignment, and typed predica
     assert (try select_formats(info, "bv[has_video=maybe]", [], "")).is_err()
     assert (try select_formats(info, "bv[has_video<true]", [], "")).is_err()
     assert (try select_formats(info, "bv[height=notanumber]", [], "")).is_err()
+}
+
+test "BC-12: DownloadOptions policy FSM flag precedence and subtitle transitions" {
+    let v_then_q = parse_args(["-v", "-q"])?
+    assert v_then_q.verbosity == .Quiet
+    let q_then_v = parse_args(["-q", "-v"])?
+    assert q_then_v.verbosity == .Verbose
+
+    let hidden_then_nc = parse_args(["--no-progress", "--no-color"])?
+    assert hidden_then_nc.progress_ui == .Hidden
+    let nc_only = parse_args(["--no-color"])?
+    assert nc_only.progress_ui == .Plain
+
+    let force_then_skip = parse_args(["--force-overwrites", "--no-overwrites"])?
+    assert force_then_skip.overwrite == .SkipExisting
+    assert force_then_skip.effective_continue()
+    let skip_then_force = parse_args(["--no-overwrites", "--force-overwrites"])?
+    assert skip_then_force.overwrite == .Force
+    assert !skip_then_force.effective_continue()
+
+    let pl_re_enable = parse_args(["--no-playlist", "--yes-playlist"])?
+    assert pl_re_enable.playlist == .Playlist { items: .None }
+    let pl_keep_items = parse_args(["--playlist-items", "2,4", "--yes-playlist"])?
+    assert pl_keep_items.playlist == .Playlist { items: .Some("2,4") }
+    let pl_empty_items = parse_args(["--playlist-items", "   "])?
+    assert pl_empty_items.playlist == .Playlist { items: .None }
+
+    assert (parse_args(["--write-subs"])?).subtitles == .WriteSidecars(.ManualOnly)
+    assert (parse_args(["--write-auto-subs"])?).subtitles == .WriteSidecars(.AutoOnly)
+    assert (parse_args(["--embed-subs"])?).subtitles == .EmbedTempOnly
+    assert (parse_args(["--embed-subs", "--write-auto-subs"])?).subtitles == .WriteAndEmbed(.AutoOnly)
+    assert (parse_args(["--write-auto-subs", "--write-subs", "--embed-subs"])?).subtitles == .WriteAndEmbed(.ManualAndAuto)
+    assert (parse_args(["--embed-subs", "--write-subs", "--write-auto-subs"])?).subtitles == .WriteAndEmbed(.ManualAndAuto)
+}
+
+test "BC-13: TemplateTarget, IntPad, and TemplateConv handle alignment, zero-pad, and url field" {
+    let info = sample_info()
+    let fmt = info.formats[1].clone()
+    assert expand_template_for("%(url)s", info, fmt, "", 0, .Filename) == ""
+    assert expand_template_for("%(url)s", info, fmt, "", 0, .Print) == "https://cdn.example.com/137.mp4"
+    assert expand_template_for("%(playlist_index)-05d|", info, fmt, "", 7, .Print) == "7    |"
+    assert expand_template_for("%(playlist_index)0-5d|", info, fmt, "", 7, .Print) == "7    |"
+    assert expand_template_for("%(playlist_index)05d", info, fmt, "", 7, .Print) == "00007"
+    assert expand_template_for("%(id)010s", info, fmt, "", 0, .Print) == "  bsDemo01"
+    assert expand_template_for("%(tbr)06.1f", info, fmt, "", 0, .Print) == "  4000"
 }

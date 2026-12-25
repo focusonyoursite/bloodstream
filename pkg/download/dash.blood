@@ -1071,7 +1071,7 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
 
     if !track.init_url.is_empty() {
         let init_path = "${dest_path}.part-Init"
-        let init_state = inspect_fragment(init_path, opts.continue_dl)
+        let init_state = inspect_fragment(init_path, opts.effective_continue())
         if !(init_state is .Committed { .. }) {
             let init_bytes = fetch_dash_bytes(track.init_url, track.init_range, headers, opts)?
             let _ = commit_fragment_bytes(begin_fragment_write(init_state), init_bytes)?
@@ -1089,7 +1089,7 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
         let seg = track.segments[i]
         let frag_path = "${dest_path}.part-Frag$i"
         let r: Result<u64, model.AppError> = try {
-            let frag_state = inspect_fragment(frag_path, opts.continue_dl)
+            let frag_state = inspect_fragment(frag_path, opts.effective_continue())
             let sz = match frag_state {
                 .Committed { size, .. } => size
                 .Pending { .. } | .WritingTemp { .. } => {

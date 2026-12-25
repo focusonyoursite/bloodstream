@@ -204,7 +204,7 @@ pub fn print_lines_at(
         } else if tmpl == "filename" || tmpl == "filepath" {
             lines.push(resolved.output_path.clone())
         } else {
-            let val = lookup_template_field(tmpl.trim(), info, primary, resolved.ext, playlist_index, true) ?? tmpl.clone()
+            let val = lookup_template_field(tmpl.trim(), info, primary, resolved.ext, playlist_index, .Print) ?? tmpl.clone()
             lines.push(val)
         }
     }

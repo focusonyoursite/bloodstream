@@ -104,20 +104,16 @@ pub struct DownloadedSubtitle {
 
 /// Derive a typed `SubtitleSelection` from `DownloadOptions`.
 pub fn subtitle_selection_from_options(options: model.DownloadOptions) -> SubtitleSelection {
-    if !options.write_subs && !options.write_auto_subs {
-        return .Disabled
-    }
+    let .Some(src) = options.subtitles.sidecar_source() else { return .Disabled }
     let patterns: Vec<str> = if options.sub_langs.is_empty() {
         ["en.*"]
     } else {
         options.sub_langs.clone()
     }
-    if options.write_subs && options.write_auto_subs {
-        .ManualAndAuto { patterns }
-    } else if options.write_subs {
-        .ManualOnly { patterns }
-    } else {
-        .AutoOnly { patterns }
+    match src {
+        .ManualOnly => .ManualOnly { patterns }
+        .AutoOnly => .AutoOnly { patterns }
+        .ManualAndAuto => .ManualAndAuto { patterns }
     }
 }
 
@@ -142,7 +138,7 @@ priv fn selection_matches_track(selection: SubtitleSelection, track: model.Subti
     }
 }
 
-/// Select subtitle tracks matching `opts.write_subs`, `opts.write_auto_subs`, and `opts.sub_langs`.
+/// Select subtitle tracks matching `opts.subtitles` and `opts.sub_langs`.
 /// When `opts.sub_langs` is empty, defaults to `["en.*"]`. Supports `"all"`, wildcards (`"en.*"`),
 /// and exclusions prefixed with `"-"` (e.g. `"-live_chat"`).
 pub fn select_subtitles(tracks: Vec<model.SubtitleTrack>, opts: model.DownloadOptions) -> Vec<model.SubtitleTrack> {

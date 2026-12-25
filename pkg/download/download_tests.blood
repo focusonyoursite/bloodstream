@@ -110,15 +110,20 @@ test "format_progress_line plain, colored, and silent output" {
     assert post.contains("muxing")
 
     let q_opts = model.DownloadOptions.default()
-    q_opts.quiet = true
+    q_opts.verbosity = .Quiet
     assert TerminalProgressMode.from_options(q_opts) == .Silent
     let np_opts = model.DownloadOptions.default()
-    np_opts.no_progress = true
+    np_opts.progress_ui = .Hidden
     assert TerminalProgressMode.from_options(np_opts) == .Silent
     let nc_opts = model.DownloadOptions.default()
-    nc_opts.no_color = true
+    nc_opts.progress_ui = .Plain
     assert TerminalProgressMode.from_options(nc_opts) == .Plain
     assert TerminalProgressMode.from_options(model.DownloadOptions.default()) == .AnsiColor
+
+    let force_opts = model.DownloadOptions.default()
+    force_opts.continue_dl = true
+    force_opts.overwrite = .Force
+    assert !force_opts.effective_continue()
 }
 
 test "ProgressSink.TerminalWith writes stderr and respects TerminalProgressMode.Silent" {
