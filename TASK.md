@@ -11,12 +11,12 @@ Replace all 54 verified implicit state machines in Bloodstream with explicit Blo
 
 ## Current Baseline (2026-12-25)
 - **Toolchain:** Blood `v0.0.22` (`~/.blood/bin/blood`)
-- **Codebase:** `53` `.blood` files, `18,373` Blood LOC
-- **Binary:** `./bloodstream` (`9.6 MiB`, gitignored)
-- **Tests:** `122/122` passed, `0` lint errors / `0` lint warnings
-- **Branch:** `master` (clean, synced with `origin/master`)
+- **Codebase:** `53` `.blood` files, `19,760` Blood LOC
+- **Binary:** `./bloodstream` (`9.6 MiB`, `10,082,360` bytes, gitignored)
+- **Tests:** `130/130` passed, `0` lint errors / `0` lint warnings
+- **Branch:** `master` (5 local commits ahead of `origin/master`, clean)
 
-## Completed (`34 / 54`)
+## Completed (`47 / 54`)
 
 ### Wave 1: Blood Core & IO (`15` items, 4 commits)
 - [x] `639c95f1a` (`pkg/net/`): `BIO-5` (`CurlTransferMode`, `Accept-Encoding: identity`), `BIO-6` (`HeaderBlockParser` / `ParsedCurlHeaders`), `BIO-7` (`TransportPlan`, blocks `.Blood` + proxy)
@@ -29,24 +29,13 @@ Replace all 54 verified implicit state machines in Bloodstream with explicit Blo
 - [x] `cf071d712` (`site/app/`): `AE-1`, `AE-2`, `AE-3`, `AE-6`, `AE-7`, `AE-9` (`DaemonConnection` / `DaemonPopover`, `InspectState` / `FormatSelection`, `DownloadSubmitState` / `DaemonJob` / `DemoJob` with reload normalization, keyed `CopyState`, atomic `CORE_SHELL` SW `v4`, `InstallPromptState`)
 - [x] `942279382` + `c718f9cc9` (`ext/`): `AE-4`, `AE-5`, `AE-8` (`TabBadgeState` + `alarms` permission + SW-wake reconcile, Popup FSMs, Options FSM + serialized `BS.saveConfig()` promise queue)
 
-## Remaining Backlog (`20 / 54` — Blood Medium & Low)
+### Wave 3: Blood Medium (`13` items, 4 commits)
+- [x] `065f0d5c6` (`pkg/model/`, callers): `BC-5` (`DownloadPlan` / `ResolvedDownload`), `BC-6` (`StreamKind` / `FormatAccess` / `FileSize`), `BC-7` (`MediaDuration` / `ExtractedMedia` / shared `MediaInfo.with_fallback_format`), `BC-11` (`ByteRange` / `TransferStart` / `TransferWrite` / `ResolvedBackend`), `BIO-13` (`ProgressUnits` / `ProgressState` / `TerminalProgressMode`)
+- [x] `2a57195c9` (`pkg/net/`, `apps/bloodstream/pipeline.blood`): `BIO-9` (shared `RedirectStep`, `FileWriteMode`, `parse_content_range_start`, `resolve_file_write_mode`), `BIO-14` (`CookieExpiry`, `CookieDomainScope`, `BrowserCookieSource`, `OpenedCookieDb` with unique PID/nonce temp DB path + `errdefer` cleanup)
+- [x] `2813363e0` (`pkg/download/`, `pkg/extract_core/`): `BIO-10` (`HlsPlaylistParse` / `HlsPlaylistKind` / `classify_hls_playlist`), `BIO-11` (`FragmentState` atomic `.tmp` + rename, `Map` caches, `InitTracker`), `BIO-12` (`HeadProbeResult` / `ContentProbe`), `BIO-15` (`JsonDelimiter` / `JsonScanState`)
+- [x] `824207c59` (`pkg/cli/`, `pkg/postproc/`, `apps/bloodstream/`): `BC-9` (`ConfigLexState`, strict EOF quote/escape errors), `BC-4` (`PipelineArtifact` / `SingleDownloadTarget` + `defer`/`errdefer` cleanup + `postproc.planned_output_ext`)
 
-> **Coordination note:** Wave 3 touches shared `pkg/model/types.blood` (`BC-5`, `BC-6`, `BC-7`, `BC-11`, `BIO-13`). Land the `pkg/model` contract commit first (or update all dependent callers together) before fanning out parallel `pkg/*` workers.
-
-### Wave 3: Blood Medium (`13` items)
-- [ ] `BC-4` (`apps/bloodstream/pipeline.blood`): outer `MediaTransform` / `PipelineArtifact` + `defer` temp cleanup on `?` error paths (`video_tmp`/`audio_tmp`/`dl_path`) & container precedence alignment with `select_formats_for_opts`.
-- [ ] `BC-5` (`pkg/model/types.blood`, `pkg/cli/format_select.blood`, `apps/bloodstream/pipeline.blood`, `pkg/cli/output.blood`): `DownloadPlan { Single | Merge }` -> `ResolvedDownload` (eliminate `needs_merge` vs `audio: Option<Format>` invariant & empty `output_path` sentinel).
-- [ ] `BC-6` (`pkg/model/types.blood`, `pkg/cli/format_select.blood`, `pkg/cli/output.blood`): `StreamKind`, `FormatAccess { Playable | DrmProtected }`, `FileSize { Unknown | Approx | Exact }`.
-- [ ] `BC-7` (`pkg/model/types.blood`, `apps/bloodstream/pipeline.blood`, `pkg/server/api.blood`): `ExtractedMedia { Single | Playlist }` + `MediaDuration { Live | Vod | Unknown }` + deduplicate `ensure_fallback_format`.
-- [ ] `BC-9` (`pkg/cli/args.blood`): `ConfigLexState` (fail on unterminated quote or trailing `\` at EOL).
-- [ ] `BC-11` (`pkg/model/types.blood`, `pkg/model/transport.blood`, `pkg/net/blood_transport.blood`): `ByteRange`, `TransferStart { Fresh | ResumeFrom }`, `ResolvedBackend { Blood | Curl }`.
-- [ ] `BIO-9` (`pkg/net/blood_transport.blood`): shared `RedirectStep` + `FileWriteMode { Truncate | ResumeAt }` verifying `206` `Content-Range` start & surfacing `200 OK` downgrade.
-- [ ] `BIO-10` (`pkg/download/hls.blood`): `HlsPlaylistParse { Undetermined | Master | Media }` in `parse_hls_formats`.
-- [ ] `BIO-11` (`pkg/download/hls.blood`, `pkg/download/dash.blood`): atomic `FragmentState { Pending | WritingTemp | Committed }`, `InitTracker`, `Map` caches instead of parallel `Vec`s.
-- [ ] `BIO-12` (`pkg/download/http_dl.blood`): `HeadProbeResult` -> `ContentProbe` (avoid `GET Range: bytes=0-0` after explicit `Accept-Ranges: none`).
-- [ ] `BIO-13` (`pkg/model/types.blood`, `pkg/download/progress.blood`): `ProgressState` + `TerminalProgressMode { Silent | Plain | AnsiColor }`.
-- [ ] `BIO-14` (`pkg/net/cookies.blood`): `BrowserCookieSource`, `OpenedCookieDb` (PID/nonce unique temp DB path), `CookieExpiry { Session | Expired | AtUnix }`, `CookieDomainScope`.
-- [ ] `BIO-15` (`pkg/extract_core/html_scan.blood`): `JsonScanState` with delimiter stack in `extract_balanced_json`.
+## Remaining Backlog (`7 / 54` — Blood Low)
 
 ### Wave 4: Blood Low (`7` items)
 - [ ] `BC-12` (`pkg/model/types.blood`, `pkg/cli/args.blood`): `OverwritePolicy`, `PlaylistPolicy`, `LogVerbosity`, `ProgressUi`, `SubtitlePolicy` (remove or wire dead `force_overwrites` / `yes_playlist`).
