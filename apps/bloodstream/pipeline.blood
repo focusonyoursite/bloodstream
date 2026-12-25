@@ -389,7 +389,7 @@ pub fn process_url(
     process_url_with_action(url, cli.resolve_media_action(opts), opts)?
 }
 
-pub fn build_net_config(opts: model.DownloadOptions) -> net.NetConfig needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn build_net_config(opts: model.DownloadOptions) -> net.NetConfig needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
     let cfg = net.NetConfig.default()
     if !opts.user_agent.is_empty() {
         cfg = cfg.with_user_agent(opts.user_agent)

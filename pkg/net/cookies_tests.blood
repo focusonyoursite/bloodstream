@@ -136,8 +136,54 @@ test "parse_browser_spec and missing db error" {
     let (b2, p2) = parse_browser_spec("brave")
     assert b2 == "brave" && p2 == ""
 
-    provide { std.sys.MemFs, std.sys.Env.Empty } {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Clock.Fixed } {
         let res = try load_browser_cookies("/does/not/exist.sqlite")
         assert res is .Err(e) && e.kind is .Config
     }
+}
+
+test "BIO-14: BrowserCookieSource, CookieExpiry, CookieDomainScope, and unique temp DB paths" {
+    assert (parse_browser_cookie_source("Firefox:default-release+gnomekeyring")?) == .FirefoxProfile { profile: "default-release" }
+    assert (parse_browser_cookie_source("brave")?) == .ChromiumProfile { browser: .Brave, profile: "" }
+    assert (parse_browser_cookie_source("edge:Profile 1")?) == .ChromiumProfile { browser: .Edge, profile: "Profile 1" }
+    assert (parse_browser_cookie_source("/home/user/cookies.sqlite")?) == .DirectPath { path: "/home/user/cookies.sqlite", schema: .Firefox }
+    assert (parse_browser_cookie_source("/home/user/Default/Cookies")?) == .DirectPath { path: "/home/user/Default/Cookies", schema: .Chromium }
+    assert (try parse_browser_cookie_source("unknown-browser")).is_err()
+
+    // CookieExpiry.Expired is expired even when now_unix == 0.
+    assert CookieExpiry.from_raw(0) == .Session
+    assert !CookieExpiry.Session.is_expired_at(999999)
+    assert CookieExpiry.from_raw(1) == .Expired
+    assert CookieExpiry.from_max_age(0, 1000) == .Expired
+    assert CookieExpiry.from_max_age(-5, 1000) == .Expired
+    assert CookieExpiry.Expired.is_expired_at(0)
+    assert CookieExpiry.Expired.to_raw() == 1
+    assert CookieExpiry.from_raw(1500) == .AtUnix(1500)
+    assert CookieExpiry.AtUnix(1500).is_expired_at(1500)
+    assert !CookieExpiry.AtUnix(1500).is_expired_at(1499)
+
+    let expired_cookie = model.Cookie {
+        domain: "example.com",
+        expires: CookieExpiry.Expired.to_raw(),
+        name: "dead",
+        value: "1",
+    }
+    assert !cookie_matches(expired_cookie, "example.com", "/", true, 0)
+
+    let host_only = CookieDomainScope.from_cookie(model.Cookie { domain: "api.example.com", include_subdomains: false, name: "k", value: "v" })
+    assert host_only == .Some(.HostOnly("api.example.com"))
+    assert CookieDomainScope.HostOnly("api.example.com").matches_host("API.EXAMPLE.COM")
+    assert !CookieDomainScope.HostOnly("api.example.com").matches_host("sub.api.example.com")
+
+    let sub_scope = CookieDomainScope.from_cookie(model.Cookie { domain: ".example.com", include_subdomains: false, name: "k", value: "v" })
+    assert sub_scope == .Some(.DomainWithSubdomains("example.com"))
+    assert CookieDomainScope.DomainWithSubdomains("example.com").matches_host("example.com")
+    assert CookieDomainScope.DomainWithSubdomains("example.com").matches_host("a.b.example.com")
+    assert !CookieDomainScope.DomainWithSubdomains("example.com").matches_host("notexample.com")
+
+    let p0 = unique_cookie_temp_path("/tmp/", 42u32, 999u64, 0u64)
+    let p1 = unique_cookie_temp_path("/tmp/", 42u32, 999u64, 1u64)
+    assert p0 == "/tmp/bloodstream-cookies-42-999-0.sqlite"
+    assert p1 == "/tmp/bloodstream-cookies-42-999-1.sqlite"
+    assert p0 != p1
 }

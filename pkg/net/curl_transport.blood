@@ -590,14 +590,28 @@ pub fn curl_download_to_file_in(
         std.sys.IoError { .. } => fail model.network_err("cannot read curl download headers for ${req.url}"),
         std.Malformed { .. } => fail model.parse_err("curl download headers are not valid UTF-8 for ${req.url}"),
     }
-    let status = parse_curl_download_status(hdr_text, req.url)?
+    let (status, headers) = require_curl_headers(parse_curl_headers_dump(hdr_text), req.url)?
+    if status >= 400 {
+        fail model.http_status_err(status, "curl download failed for ${req.url}")
+    }
     let st = std.sys.Fs.stat(dest_path) catch {
         e => fail model.io_err("cannot stat downloaded file $dest_path: ${std.text.show(e)}")
     }
     match resume {
         .ResumeAt(offset) => {
-            if offset > 0 && status == 206 && st.len >= offset {
-                .Resumed { offset, written: st.len - offset }
+            if status == 206 {
+                if model.header_get(headers, "content-range") is .Some(cr) {
+                    let actual = parse_content_range_start(cr)
+                        ?? fail model.download_err("curl 206 response has invalid Content-Range '$cr'")
+                    if actual != offset {
+                        fail model.download_err("curl 206 Content-Range start $actual does not match requested offset $offset")
+                    }
+                }
+                if st.len >= offset {
+                    .Resumed { offset, written: st.len - offset }
+                } else {
+                    .DowngradedToFull(st.len)
+                }
             } else {
                 .DowngradedToFull(st.len)
             }

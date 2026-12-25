@@ -172,26 +172,127 @@ priv fn extract_url_path(url: str) -> str {
     if end == 0 { "/" } else { tail[0..end].clone() }
 }
 
-/// Whether `c` matches `(host, path, is_https)` at Unix timestamp `now_unix` per RFC 6265.
-pub fn cookie_matches(c: model.Cookie, host: str, path: str, is_https: bool, now_unix: i64) -> bool {
-    if c.name.is_empty() { return false }
-    if c.expires > 0 && now_unix > 0 && c.expires <= now_unix { return false }
-    if c.secure && !is_https { return false }
-    let req_host = model.ascii_lower(host.trim())
+/// Explicit expiration state for an HTTP cookie.
+/// `.Expired` is always treated as expired regardless of `now_unix` (including `0`).
+@derive(Copy, Eq, Show)
+pub enum CookieExpiry {
+    Session
+    Expired
+    AtUnix(i64)
+}
+
+pub fn CookieExpiry.from_raw(raw: i64) -> CookieExpiry {
+    if raw == 0 {
+        .Session
+    } else if raw < 0 || raw == 1 {
+        .Expired
+    } else {
+        .AtUnix(raw)
+    }
+}
+
+pub fn CookieExpiry.from_max_age(secs: i64, now_unix: i64) -> CookieExpiry {
+    if secs <= 0 {
+        .Expired
+    } else {
+        .AtUnix(now_unix + secs)
+    }
+}
+
+pub fn CookieExpiry.to_raw(exp: CookieExpiry) -> i64 {
+    match exp {
+        .Session => 0,
+        .Expired => 1,
+        .AtUnix(ts) => ts,
+    }
+}
+
+pub fn CookieExpiry.is_expired_at(exp: CookieExpiry, now_unix: i64) -> bool {
+    match exp {
+        .Session => false,
+        .Expired => true,
+        .AtUnix(ts) => now_unix > 0 && ts <= now_unix,
+    }
+}
+
+/// Explicit host/domain scope for RFC 6265 cookie matching.
+@derive(Eq, Show)
+pub enum CookieDomainScope {
+    HostOnly(str)
+    DomainWithSubdomains(str)
+}
+
+pub fn CookieDomainScope.from_cookie(c: model.Cookie) -> Option<CookieDomainScope> {
     let raw_dom = model.ascii_lower(c.domain.trim())
-    if req_host.is_empty() || raw_dom.is_empty() { return false }
+    if raw_dom.is_empty() {
+        return .None
+    }
     let starts_dot = raw_dom.starts_with(".")
     let clean_dom = if starts_dot && raw_dom.len() > 1 {
         raw_dom[1..raw_dom.len()].clone()
+    } else if starts_dot {
+        return .None
     } else {
-        raw_dom.clone()
+        raw_dom
     }
-    let domain_ok = if c.include_subdomains || starts_dot {
-        req_host == clean_dom || (req_host.len() > clean_dom.len() && req_host.ends_with(".$clean_dom"))
+    if c.include_subdomains || starts_dot {
+        .Some(.DomainWithSubdomains(clean_dom))
     } else {
-        req_host == clean_dom
+        .Some(.HostOnly(clean_dom))
     }
-    if !domain_ok { return false }
+}
+
+pub fn CookieDomainScope.matches_host(scope: CookieDomainScope, host: str) -> bool {
+    let req_host = model.ascii_lower(host.trim())
+    if req_host.is_empty() {
+        return false
+    }
+    match scope {
+        .HostOnly(dom) => req_host == dom,
+        .DomainWithSubdomains(dom) => req_host == dom || (req_host.len() > dom.len() && req_host.ends_with(".$dom")),
+    }
+}
+
+/// Supported Chromium-family browsers for cookie import.
+@derive(Copy, Eq, Show)
+pub enum ChromiumBrowser {
+    Chrome
+    Chromium
+    Brave
+    Edge
+}
+
+pub fn ChromiumBrowser.as_str(b: ChromiumBrowser) -> str {
+    match b {
+        .Chrome => "chrome",
+        .Chromium => "chromium",
+        .Brave => "brave",
+        .Edge => "edge",
+    }
+}
+
+/// SQLite cookie database schema.
+@derive(Copy, Eq, Show)
+pub enum CookieDbSchema {
+    Firefox
+    Chromium
+}
+
+/// Explicit parsed source for `--cookies-from-browser`.
+@derive(Eq, Show)
+pub enum BrowserCookieSource {
+    DirectPath { path: str, schema: CookieDbSchema }
+    FirefoxProfile { profile: str }
+    ChromiumProfile { browser: ChromiumBrowser, profile: str }
+}
+
+/// Whether `c` matches `(host, path, is_https)` at Unix timestamp `now_unix` per RFC 6265.
+pub fn cookie_matches(c: model.Cookie, host: str, path: str, is_https: bool, now_unix: i64) -> bool {
+    if c.name.is_empty() { return false }
+    if CookieExpiry.from_raw(c.expires).is_expired_at(now_unix) { return false }
+    if c.secure && !is_https { return false }
+    let scope = CookieDomainScope.from_cookie(c) ?? return false
+    if !scope.matches_host(host) { return false }
     let c_path = if c.path.is_empty() { "/" } else { c.path }
     let req_path = if path.is_empty() { "/" } else { path }
     if req_path == c_path { return true }
@@ -266,7 +367,7 @@ pub fn parse_set_cookie(set_cookie_val: str, req_url: str, now_unix: i64) -> Opt
     let include_subdomains = false
     let path = default_cookie_path(extract_url_path(req_url))
     let secure = false
-    let expires: i64 = 0
+    let expiry: CookieExpiry = .Session
     for i in 1..parts.len() {
         let attr = parts[i].trim()
         if attr.is_empty() { continue }
@@ -290,7 +391,7 @@ pub fn parse_set_cookie(set_cookie_val: str, req_url: str, now_unix: i64) -> Opt
         } else if k == "max-age" {
             match (try std.num.parse_i64(v)).ok() {
                 .Some(secs) => {
-                    expires = if secs <= 0 { 1 } else { now_unix + secs }
+                    expiry = CookieExpiry.from_max_age(secs, now_unix)
                 },
                 .None => {},
             }
@@ -302,7 +403,7 @@ pub fn parse_set_cookie(set_cookie_val: str, req_url: str, now_unix: i64) -> Opt
         include_subdomains,
         path,
         secure,
-        expires,
+        expires: expiry.to_raw(),
         name,
         value,
     })
@@ -466,13 +567,12 @@ priv fn find_firefox_cookies_db(home: str, profile: str) -> Option<str> needs { 
     fallback
 }
 
-priv fn find_chromium_cookies_db(browser: str, config_home: str, profile: str) -> Option<str> needs { std.sys.Fs } {
+priv fn find_chromium_cookies_db(browser: ChromiumBrowser, config_home: str, profile: str) -> Option<str> needs { std.sys.Fs } {
     let base = match browser {
-        "chrome" => "$config_home/google-chrome",
-        "chromium" => "$config_home/chromium",
-        "brave" => "$config_home/BraveSoftware/Brave-Browser",
-        "edge" => "$config_home/microsoft-edge",
-        _ => return .None,
+        .Chrome => "$config_home/google-chrome",
+        .Chromium => "$config_home/chromium",
+        .Brave => "$config_home/BraveSoftware/Brave-Browser",
+        .Edge => "$config_home/microsoft-edge",
     }
     let prof = if profile.is_empty() { "Default" } else { profile }
     if prof.contains("/") {
@@ -484,35 +584,121 @@ priv fn find_chromium_cookies_db(browser: str, config_home: str, profile: str) -
     ])
 }
 
-/// Copy `db_path` (plus `-wal` and `-shm` sidecars if present) to a temp path and open with `bsqlite`.
-priv fn load_cookies_from_sqlite_path(db_path: str, is_firefox: bool) -> CookieJar needs { std.sys.Fs, std.sys.Env } fails { model.AppError } {
+/// Parse `--cookies-from-browser` into an explicit `BrowserCookieSource`.
+pub fn parse_browser_cookie_source(spec: str) -> BrowserCookieSource fails { model.AppError } {
+    let trimmed = spec.trim()
+    if trimmed.is_empty() {
+        fail model.config_err("empty --cookies-from-browser specification")
+    }
+    if trimmed.contains("/") || trimmed.ends_with(".sqlite") {
+        let schema: CookieDbSchema = if model.ascii_lower(trimmed).ends_with("/cookies") {
+            .Chromium
+        } else {
+            .Firefox
+        }
+        return .DirectPath { path: trimmed.clone(), schema }
+    }
+    let (browser, profile) = parse_browser_spec(trimmed)
+    if browser == "firefox" || browser == "librewolf" || browser == "zen" {
+        return .FirefoxProfile { profile }
+    }
+    if browser == "chrome" {
+        return .ChromiumProfile { browser: .Chrome, profile }
+    }
+    if browser == "chromium" {
+        return .ChromiumProfile { browser: .Chromium, profile }
+    }
+    if browser == "brave" {
+        return .ChromiumProfile { browser: .Brave, profile }
+    }
+    if browser == "edge" {
+        return .ChromiumProfile { browser: .Edge, profile }
+    }
+    fail model.config_err("unsupported browser '$browser' (supported: firefox, chrome, chromium, brave, edge)")
+}
+
+priv enum CookieDbStorage {
+    Direct
+    TempCopy {
+        db_path: str
+        wal_path: str
+        shm_path: str
+    }
+}
+
+priv struct OpenedCookieDb {
+    db: bsqlite.Database
+    storage: CookieDbStorage
+}
+
+priv fn trim_cookie_tmp_dir(tmp_dir: str) -> str {
+    let t = tmp_dir.trim()
+    if t.is_empty() {
+        return "/tmp"
+    }
+    let end = t.len()
+    while end > 1 && t.byte(end - 1) == '/' {
+        end -= 1
+    }
+    t[0..end].clone()
+}
+
+/// Build a collision-free temp path for a locked browser SQLite cookie DB copy.
+pub fn unique_cookie_temp_path(tmp_dir: str, pid: u32, nonce: u64, attempt: u64) -> str {
+    let base = trim_cookie_tmp_dir(tmp_dir)
+    "$base/bloodstream-cookies-$pid-$nonce-$attempt.sqlite"
+}
+
+priv fn remove_cookie_temp_files(db_path: str, wal_path: str, shm_path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(db_path)
+    let _ = try std.sys.Fs.remove(wal_path)
+    let _ = try std.sys.Fs.remove(shm_path)
+}
+
+priv fn pick_unique_cookie_temp_path(tmp_dir: str, pid: u32, nonce: u64) -> str needs { std.sys.Fs } fails { model.AppError } {
+    let attempt: u64 = 0
+    while attempt < 1024u64 {
+        let cand = unique_cookie_temp_path(tmp_dir, pid, nonce, attempt)
+        let db_exists = (try std.sys.Fs.exists(cand)).ok() ?? false
+        let wal_exists = (try std.sys.Fs.exists("$cand-wal")).ok() ?? false
+        let shm_exists = (try std.sys.Fs.exists("$cand-shm")).ok() ?? false
+        if !db_exists && !wal_exists && !shm_exists {
+            return cand
+        }
+        attempt += 1u64
+    }
+    fail model.io_err("unable to allocate unique temporary cookie database path")
+}
+
+priv fn close_cookie_db(move opened: OpenedCookieDb) needs { std.sys.Fs } {
+    bsqlite.Database.close(move opened.db)
+    match opened.storage {
+        .Direct => {},
+        .TempCopy { db_path, wal_path, shm_path } => {
+            remove_cookie_temp_files(db_path, wal_path, shm_path)
+        },
+    }
+}
+
+priv fn open_cookie_db(db_path: str) -> OpenedCookieDb needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { model.AppError } {
     let exists = (try std.sys.Fs.exists(db_path)).ok() ?? false
     if !exists {
         fail model.config_err("browser cookie database not found: $db_path")
     }
-    // Try opening directly first; if locked/busy, copy to a temp file and retry.
-    let copied = false
-    let tmp_dir = std.sys.Env.var("TMPDIR") ?? "/tmp"
-    let tmp_db = "$tmp_dir/bloodstream-cookies-copy.sqlite"
-    let tmp_wal = "$tmp_db-wal"
-    let tmp_shm = "$tmp_db-shm"
-    defer {
-        if copied {
-            let _ = try std.sys.Fs.remove(tmp_db)
-            let _ = try std.sys.Fs.remove(tmp_wal)
-            let _ = try std.sys.Fs.remove(tmp_shm)
-        }
-    }
-    let db = match (try bsqlite.Database.open(db_path)) {
-        .Ok(d) => move d,
+    match (try bsqlite.Database.open(db_path)) {
+        .Ok(d) => return OpenedCookieDb { db: move d, storage: .Direct },
         .Err(first_err) => {
             if !(first_err is .Busy) && !(first_err is .Io) {
                 fail model.config_err("cannot open cookie database $db_path: ${bsqlite.error_text(first_err)}")
             }
+            let tmp_dir = std.sys.Env.var("TMPDIR") ?? "/tmp"
+            let tmp_db = pick_unique_cookie_temp_path(tmp_dir, std.sys.Process.pid(), std.sys.Clock.now())?
+            let tmp_wal = "$tmp_db-wal"
+            let tmp_shm = "$tmp_db-shm"
+            errdefer remove_cookie_temp_files(tmp_db, tmp_wal, tmp_shm)
             let _ = std.sys.Fs.copy_file(db_path, tmp_db) catch {
                 e => fail model.io_err("cookie DB $db_path is locked and copy failed: ${std.text.show(e)}")
             }
-            copied = true
             let wal_src = "$db_path-wal"
             if ((try std.sys.Fs.exists(wal_src)).ok() ?? false) {
                 match (try std.sys.Fs.copy_file(wal_src, tmp_wal)) {
@@ -527,46 +713,61 @@ priv fn load_cookies_from_sqlite_path(db_path: str, is_firefox: bool) -> CookieJ
                     .Err(_) => {},
                 }
             }
-            bsqlite.Database.open(tmp_db) catch {
+            let copied_db = bsqlite.Database.open(tmp_db) catch {
                 e => fail model.config_err("cannot open copied cookie database $db_path: ${bsqlite.error_text(e)}")
+            }
+            OpenedCookieDb {
+                db: move copied_db,
+                storage: .TempCopy {
+                    db_path: tmp_db,
+                    wal_path: tmp_wal,
+                    shm_path: tmp_shm,
+                },
             }
         },
     }
-    defer bsqlite.Database.close(move db)
-    if is_firefox {
-        return read_firefox_cookies_db(mut db)?
+}
+
+priv fn load_cookies_from_sqlite_path(
+    db_path: str,
+    schema: CookieDbSchema,
+) -> CookieJar needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { model.AppError } {
+    let opened = open_cookie_db(db_path)?
+    defer close_cookie_db(move opened)
+    match schema {
+        .Firefox => read_firefox_cookies_db(mut opened.db)?,
+        .Chromium => {
+            let (jar, encrypted_skipped) = read_chromium_cookies_db(mut opened.db)?
+            if jar.is_empty() && encrypted_skipped > 0 {
+                fail model.config_err("found $encrypted_skipped encrypted Chromium cookies in $db_path; OS keyring decryption is not supported in Blood: export Netscape cookies.txt or use Firefox")
+            }
+            jar
+        },
     }
-    let (jar, encrypted_skipped) = read_chromium_cookies_db(mut db)?
-    if jar.is_empty() && encrypted_skipped > 0 {
-        fail model.config_err("found $encrypted_skipped encrypted Chromium cookies in $db_path; OS keyring decryption is not supported in Blood: export Netscape cookies.txt or use Firefox")
-    }
-    jar
 }
 
 /// Load cookies from a browser profile spec (`firefox`, `chrome`, `chromium`, `brave`, `edge`,
 /// optionally `:profile`), or a direct path to a `.sqlite` database.
-pub fn load_browser_cookies(spec: str) -> CookieJar needs { std.sys.Fs, std.sys.Env } fails { model.AppError } {
-    let trimmed = spec.trim()
-    if trimmed.is_empty() {
-        fail model.config_err("empty --cookies-from-browser specification")
+pub fn load_browser_cookies(spec: str) -> CookieJar needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { model.AppError } {
+    match parse_browser_cookie_source(spec)? {
+        .DirectPath { path, schema } => load_cookies_from_sqlite_path(path, schema)?,
+        .FirefoxProfile { profile } => {
+            let home = std.sys.Env.var("HOME") ?? ""
+            if home.is_empty() {
+                fail model.config_err("HOME is not set; cannot locate browser profile for 'firefox'")
+            }
+            let db_path = find_firefox_cookies_db(home, profile) ?? fail model.config_err("Firefox cookies.sqlite not found under $home/.mozilla/firefox")
+            load_cookies_from_sqlite_path(db_path, .Firefox)?
+        },
+        .ChromiumProfile { browser, profile } => {
+            let home = std.sys.Env.var("HOME") ?? ""
+            if home.is_empty() {
+                fail model.config_err("HOME is not set; cannot locate browser profile for '${browser.as_str()}'")
+            }
+            let config_home = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+            let prof_label = if profile.is_empty() { "Default" } else { profile }
+            let db_path = find_chromium_cookies_db(browser, config_home, profile) ?? fail model.config_err("Chromium cookies database not found for '${browser.as_str()}' (profile '$prof_label')")
+            load_cookies_from_sqlite_path(db_path, .Chromium)?
+        },
     }
-    if trimmed.contains("/") || trimmed.ends_with(".sqlite") {
-        let is_ff = !model.ascii_lower(trimmed).ends_with("/cookies")
-        return load_cookies_from_sqlite_path(trimmed, is_ff)?
-    }
-    let (browser, profile) = parse_browser_spec(trimmed)
-    let home = std.sys.Env.var("HOME") ?? ""
-    if home.is_empty() {
-        fail model.config_err("HOME is not set; cannot locate browser profile for '$browser'")
-    }
-    let config_home = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
-    if browser == "firefox" || browser == "librewolf" || browser == "zen" {
-        let db_path = find_firefox_cookies_db(home, profile) ?? fail model.config_err("Firefox cookies.sqlite not found under $home/.mozilla/firefox")
-        return load_cookies_from_sqlite_path(db_path, true)?
-    }
-    if browser == "chrome" || browser == "chromium" || browser == "brave" || browser == "edge" {
-        let db_path = find_chromium_cookies_db(browser, config_home, profile) ?? fail model.config_err("Chromium cookies database not found for '$browser' (profile '${if profile.is_empty() { "Default" } else { profile }}')")
-        return load_cookies_from_sqlite_path(db_path, false)?
-    }
-    fail model.config_err("unsupported browser '$browser' (supported: firefox, chrome, chromium, brave, edge)")
 }

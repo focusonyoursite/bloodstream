@@ -118,6 +118,132 @@ priv fn same_origin_urls(a: str, b: str) -> bool {
     model.extract_scheme(a) == model.extract_scheme(b) && model.extract_host(a) == model.extract_host(b)
 }
 
+priv enum RedirectStep {
+    Follow {
+        next_url: str
+        next_method: model.HttpMethod
+        clear_body: bool
+        strip_sensitive_headers: bool
+    }
+    Done
+}
+
+priv fn evaluate_redirect(
+    status: u16,
+    headers: Vec<model.Header>,
+    cur_url: str,
+    cur_method: model.HttpMethod,
+    hops: u64,
+    max_redirects: u64,
+    original_url: str,
+) -> RedirectStep fails { model.AppError } {
+    if !is_redirect_status(status) {
+        return .Done
+    }
+    let loc = match model.header_get(headers, "location") {
+        .Some(v) => v
+        .None => return .Done
+    }
+    if hops >= max_redirects {
+        fail model.network_err("too many redirects (> $max_redirects) for $original_url")
+    }
+    let next_url = model.url_resolve(cur_url, loc)
+    let strip_sensitive_headers = !same_origin_urls(cur_url, next_url)
+    let switch_to_get = status == 303 || ((status == 301 || status == 302) && !(cur_method is .Get) && !(cur_method is .Head))
+    let next_method: model.HttpMethod = if switch_to_get { .Get } else { cur_method }
+    .Follow {
+        next_url,
+        next_method,
+        clear_body: switch_to_get,
+        strip_sensitive_headers,
+    }
+}
+
+/// Explicit file write strategy resolved from `model.TransferStart` and HTTP response headers.
+@derive(Copy, Eq, Show)
+pub enum FileWriteMode {
+    Truncate
+    ResumeAt(u64)
+    DowngradedTruncate
+}
+
+priv fn is_all_ascii_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+/// Parse the starting byte offset from an RFC 9110 `Content-Range` header (`bytes <start>-<end>/<total|*>`).
+/// Rejects `bytes */<total>`, non-bytes units, malformed bounds, and `end < start` / `end >= total`.
+pub fn parse_content_range_start(header_val: str) -> Option<u64> {
+    let s = model.ascii_lower(header_val.trim())
+    if !s.starts_with("bytes ") {
+        return .None
+    }
+    let rest = s[6..s.len()].trim()
+    let slash = (try rest.find("/")).ok() ?? return .None
+    let range_part = rest[0..slash].trim()
+    let total_part = rest[(slash + 1)..rest.len()].trim()
+    if range_part.is_empty() || range_part == "*" || total_part.is_empty() {
+        return .None
+    }
+    let dash = (try range_part.find("-")).ok() ?? return .None
+    let start_s = range_part[0..dash].trim()
+    let end_s = range_part[(dash + 1)..range_part.len()].trim()
+    if !is_all_ascii_digits(start_s) || !is_all_ascii_digits(end_s) {
+        return .None
+    }
+    let start = (try std.num.parse_u64(start_s)).ok() ?? return .None
+    let end = (try std.num.parse_u64(end_s)).ok() ?? return .None
+    if end < start {
+        return .None
+    }
+    if total_part != "*" {
+        if !is_all_ascii_digits(total_part) {
+            return .None
+        }
+        let total = (try std.num.parse_u64(total_part)).ok() ?? return .None
+        if total == 0 || end >= total {
+            return .None
+        }
+    }
+    .Some(start)
+}
+
+/// Resolve how a download response should be written to disk before touching the file.
+/// For `.ResumeFrom(expected)`: requires `206` to carry a matching `Content-Range` start,
+/// treats `200` as `.DowngradedTruncate`, and rejects unexpected `2xx` statuses.
+pub fn resolve_file_write_mode(
+    start: model.TransferStart,
+    status: u16,
+    headers: Vec<model.Header>,
+) -> FileWriteMode fails { model.AppError } {
+    match start {
+        .Fresh => .Truncate,
+        .ResumeFrom(expected) => {
+            if status == 206 {
+                let cr = model.header_get(headers, "content-range")
+                    ?? fail model.download_err("HTTP 206 response missing Content-Range header for resume at offset $expected")
+                let actual = parse_content_range_start(cr)
+                    ?? fail model.download_err("HTTP 206 response has invalid Content-Range header '$cr'")
+                if actual != expected {
+                    fail model.download_err("HTTP 206 Content-Range start $actual does not match requested offset $expected")
+                }
+                .ResumeAt(expected)
+            } else if status == 200 {
+                .DowngradedTruncate
+            } else {
+                fail model.download_err("unexpected HTTP $status response for resumed transfer at offset $expected")
+            }
+        },
+    }
+}
+
 priv fn build_http_request(
     config: NetConfig,
     url: str,
@@ -266,30 +392,31 @@ pub fn blood_send_with_client(
         let opened = open_with_retry(creq, cur_method)?
         let (status, resp_hdrs, body_handle) = http.OpenedResponse.into_parts(move opened)
         let headers = convert_http_headers(resp_hdrs)
-        if is_redirect_status(status) {
-            match model.header_get(headers, "location") {
-                .Some(loc) => {
-                    http.Client.close_body_quiet(move body_handle)
-                    if hops >= req.max_redirects {
-                        fail model.network_err("too many redirects (> ${req.max_redirects}) for ${req.url}")
-                    }
-                    let next_url = model.url_resolve(cur_url, loc)
-                    if !same_origin_urls(cur_url, next_url) {
-                        remove_header(mut cur_headers, "authorization")
-                        remove_header(mut cur_headers, "cookie")
-                    }
-                    if status == 303 || ((status == 301 || status == 302) && !(cur_method is .Get) && !(cur_method is .Head)) {
-                        cur_method = .Get
-                        cur_body = []
-                        remove_header(mut cur_headers, "content-length")
-                        remove_header(mut cur_headers, "content-type")
-                    }
-                    cur_url = next_url
-                    hops += 1
-                    continue
-                },
-                .None => {},
-            }
+        let redir_step = match try evaluate_redirect(status, headers, cur_url, cur_method, hops, req.max_redirects, req.url) {
+            .Ok(step) => step,
+            .Err(err) => {
+                http.Client.close_body_quiet(move body_handle)
+                fail err
+            },
+        }
+        match redir_step {
+            .Follow { next_url, next_method, clear_body, strip_sensitive_headers } => {
+                http.Client.close_body_quiet(move body_handle)
+                if strip_sensitive_headers {
+                    remove_header(mut cur_headers, "authorization")
+                    remove_header(mut cur_headers, "cookie")
+                }
+                if clear_body {
+                    cur_body = []
+                    remove_header(mut cur_headers, "content-length")
+                    remove_header(mut cur_headers, "content-type")
+                }
+                cur_method = next_method
+                cur_url = next_url
+                hops += 1
+                continue
+            },
+            .Done => {},
         }
         let body = if cur_method is .Head {
             http.Client.close_body_quiet(move body_handle)
@@ -357,24 +484,25 @@ pub fn blood_download_with_client(
         let opened = open_with_retry(creq, .Get)?
         let (status, resp_hdrs, body_handle) = http.OpenedResponse.into_parts(move opened)
         let headers = convert_http_headers(resp_hdrs)
-        if is_redirect_status(status) {
-            match model.header_get(headers, "location") {
-                .Some(loc) => {
-                    http.Client.close_body_quiet(move body_handle)
-                    if hops >= req.max_redirects {
-                        fail model.network_err("too many redirects (> ${req.max_redirects}) for ${req.url}")
-                    }
-                    let next_url = model.url_resolve(cur_url, loc)
-                    if !same_origin_urls(cur_url, next_url) {
-                        remove_header(mut cur_headers, "authorization")
-                        remove_header(mut cur_headers, "cookie")
-                    }
-                    cur_url = next_url
-                    hops += 1
-                    continue
-                },
-                .None => {},
-            }
+        let redir_step = match try evaluate_redirect(status, headers, cur_url, .Get, hops, req.max_redirects, req.url) {
+            .Ok(step) => step,
+            .Err(err) => {
+                http.Client.close_body_quiet(move body_handle)
+                fail err
+            },
+        }
+        match redir_step {
+            .Follow { next_url, strip_sensitive_headers, .. } => {
+                http.Client.close_body_quiet(move body_handle)
+                if strip_sensitive_headers {
+                    remove_header(mut cur_headers, "authorization")
+                    remove_header(mut cur_headers, "cookie")
+                }
+                cur_url = next_url
+                hops += 1
+                continue
+            },
+            .Done => {},
         }
         if is_bot_challenge(status, headers, []) {
             http.Client.close_body_quiet(move body_handle)
@@ -388,9 +516,11 @@ pub fn blood_download_with_client(
             fail model.http_status_err(status, "download failed for $cur_url")
         }
         defer http.Client.close_body_quiet(move body_handle)
-        let req_offset = start.offset()
-        let start_offset: u64 = if req_offset > 0 && status == 206 { req_offset } else { 0 }
-        let open_how = if start_offset > 0 { std.sys.OpenHow.ReadWriteCreate } else { std.sys.OpenHow.Truncate }
+        let write_mode = resolve_file_write_mode(start, status, headers)?
+        let (start_offset, open_how): (u64, std.sys.OpenHow) = match write_mode {
+            .Truncate | .DowngradedTruncate => (0u64, std.sys.OpenHow.Truncate),
+            .ResumeAt(offset) => (offset, std.sys.OpenHow.ReadWriteCreate),
+        }
         let fd = std.sys.Fs.open(dest_path, open_how) catch {
             e => fail model.io_err("cannot open destination $dest_path: ${std.text.show(e)}")
         }
@@ -406,15 +536,10 @@ pub fn blood_download_with_client(
             }
             if chunk.done { break }
         }
-        return match start {
-            .Fresh => .Fresh(written),
-            .ResumeFrom(offset) => {
-                if status == 206 {
-                    .Resumed { offset, written }
-                } else {
-                    .DowngradedToFull(written)
-                }
-            },
+        return match write_mode {
+            .Truncate => .Fresh(written),
+            .ResumeAt(offset) => .Resumed { offset, written },
+            .DowngradedTruncate => .DowngradedToFull(written),
         }
     }
 }
