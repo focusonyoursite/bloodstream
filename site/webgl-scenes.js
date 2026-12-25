@@ -1,16 +1,50 @@
 /* Bloodstream WebGL2 (GLSL 300 es) visual engine with Canvas2D fallbacks.
- * Zero external dependencies, DPR capped at 2, pauses offscreen, honors reduced motion.
+ * Explicit SceneLifecycle FSM:
+ *   Backend:   "WebGL2" | "ContextLost" | "Canvas2D" | "Unavailable"
+ *   LoopState: "Suspended" | "IdleVisible" | "Running" | "SingleShot" | "Destroyed"
+ * Zero external dependencies, DPR capped at 2, pauses offscreen/hidden, honors reduced motion.
  */
 (function () {
   "use strict";
 
-  var REDUCED_MOTION = (function () {
-    try {
-      return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    } catch (_) {
-      return false;
+  var reducedMotionMql = null;
+  var reducedMotion = false;
+  var reducedMotionListeners = [];
+
+  try {
+    if (window.matchMedia) {
+      reducedMotionMql = window.matchMedia("(prefers-reduced-motion: reduce)");
+      reducedMotion = Boolean(reducedMotionMql.matches);
+      var onMotionChange = function (ev) {
+        reducedMotion = Boolean(ev.matches);
+        var list = reducedMotionListeners.slice();
+        for (var i = 0; i < list.length; i++) {
+          try {
+            list[i](reducedMotion);
+          } catch (_) {}
+        }
+      };
+      if (reducedMotionMql.addEventListener) {
+        reducedMotionMql.addEventListener("change", onMotionChange);
+      } else if (reducedMotionMql.addListener) {
+        reducedMotionMql.addListener(onMotionChange);
+      }
     }
-  })();
+  } catch (_) {
+    reducedMotion = false;
+  }
+
+  function onReducedMotionChange(fn) {
+    if (typeof fn !== "function") return function () {};
+    reducedMotionListeners.push(fn);
+    var active = true;
+    return function () {
+      if (!active) return;
+      active = false;
+      var idx = reducedMotionListeners.indexOf(fn);
+      if (idx !== -1) reducedMotionListeners.splice(idx, 1);
+    };
+  }
 
   function getThemeIsDark() {
     return document.documentElement.getAttribute("data-theme") !== "light";
@@ -18,6 +52,20 @@
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function subscribeThemeChange(fn) {
+    var ui = window.BloodstreamUI;
+    if (ui && typeof ui.onThemeChange === "function") {
+      return ui.onThemeChange(function () {
+        fn();
+      });
+    }
+    var handler = function () { fn(); };
+    window.addEventListener("bs-theme-change", handler);
+    return function () {
+      window.removeEventListener("bs-theme-change", handler);
+    };
   }
 
   function createShader(gl, type, source) {
@@ -41,6 +89,11 @@
       return null;
     }
     var prog = gl.createProgram();
+    if (!prog) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return null;
+    }
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
@@ -73,7 +126,9 @@
       return function () {};
     }
     var io = new IntersectionObserver(function (entries) {
-      if (entries.length > 0) cb(entries[0].isIntersecting);
+      if (entries.length > 0) {
+        cb(Boolean(entries[0].isIntersecting));
+      }
     }, { threshold: 0.01 });
     io.observe(el);
     return function () { io.disconnect(); };
@@ -90,6 +145,193 @@
       return { w: w, h: h, cw: rect.width, ch: rect.height, dpr: dpr, changed: true };
     }
     return { w: w, h: h, cw: rect.width, ch: rect.height, dpr: dpr, changed: false };
+  }
+
+  /* =========================================================================
+   * Shared SceneLifecycle FSM
+   *   Backend:   "WebGL2" | "ContextLost" | "Canvas2D" | "Unavailable"
+   *   LoopState: "Suspended" | "IdleVisible" | "Running" | "SingleShot" | "Destroyed"
+   * ========================================================================= */
+  function createSceneLifecycle(opts) {
+    var backend = opts.initialBackend || "Unavailable";
+    var loopState = "Suspended";
+    var rafId = 0;
+    var visible = false;
+    var pageVisible = typeof document === "undefined" ? true : !document.hidden;
+    var needsInitialPaint = true;
+    var dirtyWhileSuspended = false;
+    var lastTickMs = 0;
+    var inTick = false;
+
+    function canDraw() {
+      if (opts.canDrawBackend) return Boolean(opts.canDrawBackend(backend));
+      return backend === "WebGL2" || backend === "Canvas2D";
+    }
+
+    function cancelPendingRaf() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    function scheduleTick(nextLoopState) {
+      loopState = nextLoopState;
+      if (rafId === 0) {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    function tick(now) {
+      // Clear RAF handle unconditionally before drawing so offscreen suspend/resume never freezes.
+      rafId = 0;
+      if (loopState === "Destroyed") return;
+      if (!visible || !pageVisible || !canDraw()) {
+        lastTickMs = 0;
+        loopState = "Suspended";
+        return;
+      }
+
+      var dt = lastTickMs > 0 ? clamp(now - lastTickMs, 0, 100) : 0;
+      lastTickMs = now;
+
+      inTick = true;
+      try {
+        opts.onRender(now, dt, backend);
+      } finally {
+        inTick = false;
+      }
+
+      if (loopState === "Destroyed") {
+        cancelPendingRaf();
+        return;
+      }
+      if (!visible || !pageVisible || !canDraw()) {
+        cancelPendingRaf();
+        lastTickMs = 0;
+        loopState = "Suspended";
+        return;
+      }
+
+      var wantMore = !reducedMotion && Boolean(opts.wantsContinuous && opts.wantsContinuous(now));
+      if (wantMore) {
+        scheduleTick("Running");
+      } else {
+        cancelPendingRaf();
+        lastTickMs = 0;
+        loopState = "IdleVisible";
+      }
+    }
+
+    function reconcile(reason) {
+      if (loopState === "Destroyed") return;
+      if (inTick) return;
+      if (!visible || !pageVisible || !canDraw()) {
+        cancelPendingRaf();
+        lastTickMs = 0;
+        loopState = "Suspended";
+        return;
+      }
+
+      var shouldRun = !reducedMotion && Boolean(opts.wantsContinuous && opts.wantsContinuous(performance.now()));
+      if (shouldRun) {
+        dirtyWhileSuspended = false;
+        needsInitialPaint = false;
+        scheduleTick("Running");
+        return;
+      }
+
+      if (needsInitialPaint || dirtyWhileSuspended || reason === "singleShot" || reason === "reducedMotion") {
+        dirtyWhileSuspended = false;
+        needsInitialPaint = false;
+        scheduleTick("SingleShot");
+        return;
+      }
+
+      cancelPendingRaf();
+      lastTickMs = 0;
+      loopState = "IdleVisible";
+    }
+
+    function requestSingleShot() {
+      if (loopState === "Destroyed") return;
+      if (inTick) return;
+      if (!visible || !pageVisible || !canDraw()) {
+        dirtyWhileSuspended = true;
+        return;
+      }
+      if (rafId !== 0) {
+        // Already scheduled for next animation frame (Running or SingleShot).
+        return;
+      }
+      dirtyWhileSuspended = false;
+      needsInitialPaint = false;
+      scheduleTick("SingleShot");
+    }
+
+    function setBackend(nextBackend) {
+      if (loopState === "Destroyed") return;
+      backend = nextBackend;
+      if (canDraw()) {
+        dirtyWhileSuspended = true;
+      }
+      reconcile("backend");
+    }
+
+    function onVisibilityChange() {
+      if (loopState === "Destroyed") return;
+      pageVisible = !document.hidden;
+      if (pageVisible && loopState === "Suspended") {
+        lastTickMs = 0;
+      }
+      reconcile("pageVisibility");
+    }
+
+    function onResize() {
+      requestSingleShot();
+    }
+
+    var stopIO = observeVisibility(opts.canvas, function (isVisible) {
+      if (loopState === "Destroyed") return;
+      visible = Boolean(isVisible);
+      if (visible && loopState === "Suspended") {
+        lastTickMs = 0;
+      }
+      reconcile("intersection");
+    });
+
+    var stopTheme = subscribeThemeChange(function () {
+      requestSingleShot();
+    });
+
+    var stopMotion = onReducedMotionChange(function () {
+      if (loopState === "Destroyed") return;
+      dirtyWhileSuspended = true;
+      reconcile("reducedMotion");
+    });
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("resize", onResize, { passive: true });
+
+    return {
+      getBackend: function () { return backend; },
+      getLoopState: function () { return loopState; },
+      isVisible: function () { return visible && pageVisible; },
+      isDestroyed: function () { return loopState === "Destroyed"; },
+      setBackend: setBackend,
+      reconcile: reconcile,
+      requestSingleShot: requestSingleShot,
+      destroy: function () {
+        if (loopState === "Destroyed") return;
+        loopState = "Destroyed";
+        cancelPendingRaf();
+        stopIO();
+        stopTheme();
+        stopMotion();
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+        window.removeEventListener("resize", onResize);
+      }
+    };
   }
 
   /* =========================================================================
@@ -163,7 +405,6 @@
     float shockR = u_pulse * 1.8;
     float shock = u_pulse > 0.001 && u_pulse < 0.99 ? exp(-pow(abs(dist - shockR), 2.0) * 140.0) * (1.0 - u_pulse) : 0.0;
 
-    // Fine topographic contour veins
     float contour = smoothstep(0.46, 0.50, fract(f * 7.5)) * smoothstep(0.55, 0.50, fract(f * 7.5));
 
     if (u_dark > 0.5) {
@@ -178,7 +419,6 @@
       col += crimson * ring * 0.24;
       col += vec3(0.95, 0.78, 0.55) * contour * 0.065;
       col += mix(crimson, vec3(1.0, 0.85, 0.7), 0.45) * shock * 0.65;
-      // Subtle top/bottom vignette keeping hero center ultra crisp
       float vig = smoothstep(1.45, 0.22, dist);
       col = mix(bg * 0.92, col, 0.35 + 0.65 * vig);
       fragColor = vec4(col, 1.0);
@@ -198,7 +438,7 @@
   }`;
 
   var HERO_PART_VS = `#version 300 es
-  layout(location = 0) in vec4 a_seed; // x: lane [0..7], y: phase [0..1], z: radial jitter, w: speed
+  layout(location = 0) in vec4 a_seed;
   uniform vec2 u_res;
   uniform float u_time;
   uniform vec2 u_mouse;
@@ -213,7 +453,6 @@
     float baseAngle = (lane / 8.0) * 6.2831853;
     float s = fract(a_seed.y + u_time * (0.11 + a_seed.w * 0.14));
 
-    // Spiral from wide horizon z=-1.8 through center ring z=0.0 into infinity z=1.5
     float z = mix(-2.6, 1.35, s);
     float funnel = mix(2.35, 0.34, smoothstep(0.0, 0.82, s)) + 0.18 * sin(s * 3.14159);
     float twist = baseAngle + s * 2.15 + u_time * 0.18 + u_scroll * 0.8;
@@ -225,12 +464,10 @@
       z
     );
 
-    // Subtle mouse parallax
     vec2 mOff = (u_mouse - 0.5) * vec2(0.55, -0.35);
     pos.x += mOff.x * (0.4 + s * 0.8);
     pos.y += mOff.y * (0.4 + s * 0.8);
 
-    // Shockwave push
     pos.xy *= (1.0 + u_pulse * exp(-pow((s - u_pulse) * 6.0, 2.0)) * 0.26);
 
     float depth = 2.6 - pos.z;
@@ -275,9 +512,30 @@
     if (!canvas) return { triggerPulse: function () {}, destroy: function () {} };
 
     var gl = initWebGL2(canvas);
-    var running = true;
-    var visible = true;
-    var rafId = 0;
+    var webglBound = Boolean(gl);
+    var nebulaProg = null;
+    var partProg = null;
+    var quadVao = null;
+    var quadBuf = null;
+    var partVao = null;
+    var partBuf = null;
+    var uN = null;
+    var uP = null;
+
+    var PARTICLE_COUNT = 4096;
+    var seedData = new Float32Array(PARTICLE_COUNT * 4);
+    for (var sIdx = 0; sIdx < PARTICLE_COUNT; sIdx++) {
+      seedData[sIdx * 4 + 0] = sIdx % 8;
+      seedData[sIdx * 4 + 1] = Math.random();
+      seedData[sIdx * 4 + 2] = Math.random();
+      seedData[sIdx * 4 + 3] = Math.random();
+    }
+
+    var fallbackCanvas = null;
+    var target2dCanvas = null;
+    var ctx2d = null;
+    var pts2d = null;
+
     var mouseX = 0.5;
     var mouseY = 0.5;
     var smoothMX = 0.5;
@@ -285,139 +543,145 @@
     var pulseStart = -10;
     var startTime = performance.now();
 
-    function onMove(ev) {
-      var rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      mouseX = clamp((ev.clientX - rect.left) / rect.width, 0, 1);
-      mouseY = clamp(1 - (ev.clientY - rect.top) / rect.height, 0, 1);
+    function clearGlHandles() {
+      nebulaProg = null;
+      partProg = null;
+      quadVao = null;
+      quadBuf = null;
+      partVao = null;
+      partBuf = null;
+      uN = null;
+      uP = null;
     }
-    window.addEventListener("pointermove", onMove, { passive: true });
 
-    if (!gl) {
-      // Canvas2D high-craft fallback
-      var ctx = canvas.getContext("2d");
-      var pts = [];
+    function deleteGlResources() {
+      if (!gl || gl.isContextLost()) {
+        clearGlHandles();
+        return;
+      }
+      if (quadBuf) gl.deleteBuffer(quadBuf);
+      if (partBuf) gl.deleteBuffer(partBuf);
+      if (quadVao) gl.deleteVertexArray(quadVao);
+      if (partVao) gl.deleteVertexArray(partVao);
+      if (nebulaProg) gl.deleteProgram(nebulaProg);
+      if (partProg) gl.deleteProgram(partProg);
+      clearGlHandles();
+    }
+
+    function initGlResources() {
+      if (!gl || gl.isContextLost()) return false;
+      deleteGlResources();
+      nebulaProg = createProgram(gl, HERO_QUAD_VS, HERO_NEBULA_FS);
+      partProg = createProgram(gl, HERO_PART_VS, HERO_PART_FS);
+      if (!nebulaProg || !partProg) {
+        deleteGlResources();
+        return false;
+      }
+
+      quadVao = gl.createVertexArray();
+      gl.bindVertexArray(quadVao);
+      quadBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      partVao = gl.createVertexArray();
+      gl.bindVertexArray(partVao);
+      partBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, seedData, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+
+      uN = {
+        res: gl.getUniformLocation(nebulaProg, "u_res"),
+        time: gl.getUniformLocation(nebulaProg, "u_time"),
+        mouse: gl.getUniformLocation(nebulaProg, "u_mouse"),
+        scroll: gl.getUniformLocation(nebulaProg, "u_scroll"),
+        pulse: gl.getUniformLocation(nebulaProg, "u_pulse"),
+        dark: gl.getUniformLocation(nebulaProg, "u_dark")
+      };
+      uP = {
+        res: gl.getUniformLocation(partProg, "u_res"),
+        time: gl.getUniformLocation(partProg, "u_time"),
+        mouse: gl.getUniformLocation(partProg, "u_mouse"),
+        scroll: gl.getUniformLocation(partProg, "u_scroll"),
+        pulse: gl.getUniformLocation(partProg, "u_pulse"),
+        dpr: gl.getUniformLocation(partProg, "u_dpr"),
+        dark: gl.getUniformLocation(partProg, "u_dark")
+      };
+      return true;
+    }
+
+    function ensure2dParticles() {
+      if (pts2d) return;
+      pts2d = [];
       for (var i = 0; i < 240; i++) {
-        pts.push({
+        pts2d.push({
           lane: i % 8,
           phase: Math.random(),
           spd: 0.09 + Math.random() * 0.14,
           jit: (Math.random() - 0.5) * 38
         });
       }
-      function draw2d(now) {
-        if (!running) return;
-        var sz = resizeCanvas(canvas, 2);
-        var w = sz.w, h = sz.h;
-        var dark = getThemeIsDark();
-        var t = (now - startTime) * 0.001;
-        ctx.fillStyle = dark ? "#07080b" : "#f4f5f7";
-        ctx.fillRect(0, 0, w, h);
+    }
 
-        var cx = w * 0.5, cy = h * 0.52;
-        var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.52);
-        if (dark) {
-          grad.addColorStop(0, "rgba(225,38,66,0.28)");
-          grad.addColorStop(0.45, "rgba(255,107,74,0.08)");
-          grad.addColorStop(1, "rgba(7,8,11,0)");
-        } else {
-          grad.addColorStop(0, "rgba(200,25,53,0.14)");
-          grad.addColorStop(1, "rgba(244,245,247,0)");
-        }
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-
-        for (var l = 0; l < 8; l++) {
-          var a0 = (l / 8) * Math.PI * 2 + t * 0.15;
-          ctx.beginPath();
-          ctx.moveTo(cx + Math.cos(a0) * w * 0.55, cy + Math.sin(a0) * h * 0.55);
-          ctx.quadraticCurveTo(cx + Math.cos(a0 + 0.8) * w * 0.18, cy + Math.sin(a0 + 0.8) * h * 0.18, cx, cy);
-          ctx.strokeStyle = dark ? "rgba(225,38,66,0.22)" : "rgba(200,25,53,0.14)";
-          ctx.lineWidth = Math.max(1, sz.dpr);
-          ctx.stroke();
-        }
-        for (var p = 0; p < pts.length; p++) {
-          var pt = pts[p];
-          var s = (pt.phase + t * pt.spd) % 1;
-          var ang = (pt.lane / 8) * Math.PI * 2 + s * 2.1 + t * 0.15;
-          var rad = (1 - s) * Math.min(w, h) * 0.58 + pt.jit;
-          var px = cx + Math.cos(ang) * rad * 1.15;
-          var py = cy + Math.sin(ang) * rad * 0.72;
-          ctx.fillStyle = dark ? "rgba(255,107,74," + (Math.sin(s * Math.PI) * 0.8) + ")" : "rgba(200,25,53," + (Math.sin(s * Math.PI) * 0.45) + ")";
-          ctx.beginPath();
-          ctx.arc(px, py, (1.5 + s * 2.2) * sz.dpr, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        if (!REDUCED_MOTION && visible) rafId = requestAnimationFrame(draw2d);
+    function activateCanvas2D() {
+      if (ctx2d && target2dCanvas) return true;
+      if (!webglBound) {
+        try {
+          ctx2d = canvas.getContext("2d");
+          if (ctx2d) {
+            target2dCanvas = canvas;
+            ensure2dParticles();
+            return true;
+          }
+        } catch (_) {}
+        return false;
       }
-      var stopObs2d = observeVisibility(canvas, function (v) {
-        visible = v;
-        if (v && !REDUCED_MOTION && !rafId) rafId = requestAnimationFrame(draw2d);
-      });
-      rafId = requestAnimationFrame(draw2d);
-      return {
-        triggerPulse: function () { pulseStart = performance.now() * 0.001; },
-        destroy: function () {
-          running = false;
-          if (rafId) cancelAnimationFrame(rafId);
-          stopObs2d();
-          window.removeEventListener("pointermove", onMove);
-        }
-      };
+      // Never call getContext("2d") on a canvas already bound to "webgl2".
+      // Mount a fresh sibling canvas for Canvas2D fallback instead.
+      if (!fallbackCanvas && canvas.parentNode) {
+        fallbackCanvas = document.createElement("canvas");
+        fallbackCanvas.className = canvas.className;
+        fallbackCanvas.setAttribute("aria-hidden", "true");
+        canvas.style.visibility = "hidden";
+        canvas.parentNode.insertBefore(fallbackCanvas, canvas.nextSibling);
+      }
+      if (fallbackCanvas) {
+        try {
+          ctx2d = fallbackCanvas.getContext("2d");
+          if (ctx2d) {
+            target2dCanvas = fallbackCanvas;
+            ensure2dParticles();
+            return true;
+          }
+        } catch (_) {}
+      }
+      return false;
     }
 
-    var nebulaProg = createProgram(gl, HERO_QUAD_VS, HERO_NEBULA_FS);
-    var partProg = createProgram(gl, HERO_PART_VS, HERO_PART_FS);
-    if (!nebulaProg || !partProg) {
-      return { triggerPulse: function () {}, destroy: function () { window.removeEventListener("pointermove", onMove); } };
+    function detachFallbackCanvas() {
+      if (fallbackCanvas && fallbackCanvas.parentNode) {
+        fallbackCanvas.parentNode.removeChild(fallbackCanvas);
+      }
+      fallbackCanvas = null;
+      ctx2d = null;
+      target2dCanvas = null;
+      canvas.style.visibility = "";
     }
 
-    var quadVao = gl.createVertexArray();
-    gl.bindVertexArray(quadVao);
-    var quadBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-
-    var PARTICLE_COUNT = 4096;
-    var seedData = new Float32Array(PARTICLE_COUNT * 4);
-    for (var i = 0; i < PARTICLE_COUNT; i++) {
-      seedData[i * 4 + 0] = i % 8;
-      seedData[i * 4 + 1] = Math.random();
-      seedData[i * 4 + 2] = Math.random();
-      seedData[i * 4 + 3] = Math.random();
+    var initialBackend = "Unavailable";
+    if (gl && initGlResources()) {
+      initialBackend = "WebGL2";
+    } else if (activateCanvas2D()) {
+      initialBackend = "Canvas2D";
     }
-    var partVao = gl.createVertexArray();
-    gl.bindVertexArray(partVao);
-    var partBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, seedData, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
 
-    var uN = {
-      res: gl.getUniformLocation(nebulaProg, "u_res"),
-      time: gl.getUniformLocation(nebulaProg, "u_time"),
-      mouse: gl.getUniformLocation(nebulaProg, "u_mouse"),
-      scroll: gl.getUniformLocation(nebulaProg, "u_scroll"),
-      pulse: gl.getUniformLocation(nebulaProg, "u_pulse"),
-      dark: gl.getUniformLocation(nebulaProg, "u_dark")
-    };
-    var uP = {
-      res: gl.getUniformLocation(partProg, "u_res"),
-      time: gl.getUniformLocation(partProg, "u_time"),
-      mouse: gl.getUniformLocation(partProg, "u_mouse"),
-      scroll: gl.getUniformLocation(partProg, "u_scroll"),
-      pulse: gl.getUniformLocation(partProg, "u_pulse"),
-      dpr: gl.getUniformLocation(partProg, "u_dpr"),
-      dark: gl.getUniformLocation(partProg, "u_dark")
-    };
-
-    function render(now) {
-      rafId = 0;
-      if (!running) return;
+    function drawHeroWebGL2(now) {
+      if (!gl || !nebulaProg || !partProg || gl.isContextLost()) return;
       var sz = resizeCanvas(canvas, 2);
       gl.viewport(0, 0, sz.w, sz.h);
 
@@ -435,7 +699,7 @@
       gl.useProgram(nebulaProg);
       gl.bindVertexArray(quadVao);
       gl.uniform2f(uN.res, sz.w, sz.h);
-      gl.uniform1f(uN.time, REDUCED_MOTION ? 2.4 : tSec);
+      gl.uniform1f(uN.time, reducedMotion ? 2.4 : tSec);
       gl.uniform2f(uN.mouse, smoothMX, smoothMY);
       gl.uniform1f(uN.scroll, scrollNorm);
       gl.uniform1f(uN.pulse, pulse);
@@ -451,7 +715,7 @@
       gl.useProgram(partProg);
       gl.bindVertexArray(partVao);
       gl.uniform2f(uP.res, sz.w, sz.h);
-      gl.uniform1f(uP.time, REDUCED_MOTION ? 2.4 : tSec);
+      gl.uniform1f(uP.time, reducedMotion ? 2.4 : tSec);
       gl.uniform2f(uP.mouse, smoothMX, smoothMY);
       gl.uniform1f(uP.scroll, scrollNorm);
       gl.uniform1f(uP.pulse, pulse);
@@ -459,42 +723,140 @@
       gl.uniform1f(uP.dark, dark);
       gl.drawArrays(gl.POINTS, 0, PARTICLE_COUNT);
       gl.bindVertexArray(null);
+    }
 
-      if (!REDUCED_MOTION && visible) {
-        rafId = requestAnimationFrame(render);
+    function drawHeroCanvas2D(now) {
+      if (!ctx2d || !target2dCanvas) return;
+      var sz = resizeCanvas(target2dCanvas, 2);
+      var w = sz.w, h = sz.h;
+      var dark = getThemeIsDark();
+      var t = reducedMotion ? 2.4 : (now - startTime) * 0.001;
+      var pulseAge = now * 0.001 - pulseStart;
+      var pulse = (!reducedMotion && pulseAge >= 0 && pulseAge < 1.15) ? (pulseAge / 1.15) : 0;
+
+      ctx2d.fillStyle = dark ? "#07080b" : "#f4f5f7";
+      ctx2d.fillRect(0, 0, w, h);
+
+      var cx = w * 0.5, cy = h * 0.52;
+      var grad = ctx2d.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.52);
+      if (dark) {
+        grad.addColorStop(0, "rgba(225,38,66,0.28)");
+        grad.addColorStop(0.45, "rgba(255,107,74,0.08)");
+        grad.addColorStop(1, "rgba(7,8,11,0)");
+      } else {
+        grad.addColorStop(0, "rgba(200,25,53,0.14)");
+        grad.addColorStop(1, "rgba(244,245,247,0)");
+      }
+      ctx2d.fillStyle = grad;
+      ctx2d.fillRect(0, 0, w, h);
+
+      for (var l = 0; l < 8; l++) {
+        var a0 = (l / 8) * Math.PI * 2 + t * 0.15;
+        ctx2d.beginPath();
+        ctx2d.moveTo(cx + Math.cos(a0) * w * 0.55, cy + Math.sin(a0) * h * 0.55);
+        ctx2d.quadraticCurveTo(cx + Math.cos(a0 + 0.8) * w * 0.18, cy + Math.sin(a0 + 0.8) * h * 0.18, cx, cy);
+        ctx2d.strokeStyle = dark ? "rgba(225,38,66,0.22)" : "rgba(200,25,53,0.14)";
+        ctx2d.lineWidth = Math.max(1, sz.dpr);
+        ctx2d.stroke();
+      }
+
+      if (pulse > 0.001 && pulse < 0.99) {
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, pulse * Math.max(w, h) * 0.55, 0, Math.PI * 2);
+        ctx2d.strokeStyle = dark
+          ? "rgba(255,107,74," + ((1 - pulse) * 0.45).toFixed(3) + ")"
+          : "rgba(200,25,53," + ((1 - pulse) * 0.25).toFixed(3) + ")";
+        ctx2d.lineWidth = Math.max(1.5, 2 * sz.dpr);
+        ctx2d.stroke();
+      }
+
+      for (var p = 0; p < pts2d.length; p++) {
+        var pt = pts2d[p];
+        var s = (pt.phase + t * pt.spd) % 1;
+        var ang = (pt.lane / 8) * Math.PI * 2 + s * 2.1 + t * 0.15;
+        var rad = (1 - s) * Math.min(w, h) * 0.58 + pt.jit;
+        var px = cx + Math.cos(ang) * rad * 1.15;
+        var py = cy + Math.sin(ang) * rad * 0.72;
+        ctx2d.fillStyle = dark
+          ? "rgba(255,107,74," + (Math.sin(s * Math.PI) * 0.8) + ")"
+          : "rgba(200,25,53," + (Math.sin(s * Math.PI) * 0.45) + ")";
+        ctx2d.beginPath();
+        ctx2d.arc(px, py, (1.5 + s * 2.2) * sz.dpr, 0, Math.PI * 2);
+        ctx2d.fill();
       }
     }
 
-    var stopObs = observeVisibility(canvas, function (v) {
-      visible = v;
-      if (v && !REDUCED_MOTION && !rafId) {
-        rafId = requestAnimationFrame(render);
+    var observeTarget = target2dCanvas || canvas;
+    var lifecycle = createSceneLifecycle({
+      canvas: observeTarget,
+      initialBackend: initialBackend,
+      wantsContinuous: function () { return true; },
+      onRender: function (now, _dt, backend) {
+        if (backend === "WebGL2") {
+          drawHeroWebGL2(now);
+        } else if (backend === "Canvas2D") {
+          drawHeroCanvas2D(now);
+        }
       }
     });
 
-    function onTheme() {
-      if (REDUCED_MOTION || !visible) rafId = requestAnimationFrame(render);
+    function onMove(ev) {
+      if (lifecycle.isDestroyed()) return;
+      var activeCanvas = target2dCanvas || canvas;
+      var rect = activeCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      mouseX = clamp((ev.clientX - rect.left) / rect.width, 0, 1);
+      mouseY = clamp(1 - (ev.clientY - rect.top) / rect.height, 0, 1);
     }
-    window.addEventListener("bs-theme-change", onTheme);
-    render(performance.now());
+
+    function onContextLost(ev) {
+      ev.preventDefault();
+      clearGlHandles();
+      lifecycle.setBackend("ContextLost");
+    }
+
+    function onContextRestored() {
+      if (lifecycle.isDestroyed()) return;
+      if (initGlResources()) {
+        detachFallbackCanvas();
+        lifecycle.setBackend("WebGL2");
+      } else if (activateCanvas2D()) {
+        lifecycle.setBackend("Canvas2D");
+      } else {
+        lifecycle.setBackend("Unavailable");
+      }
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    if (webglBound) {
+      canvas.addEventListener("webglcontextlost", onContextLost, false);
+      canvas.addEventListener("webglcontextrestored", onContextRestored, false);
+    }
 
     return {
       triggerPulse: function () {
+        if (lifecycle.isDestroyed()) return;
         pulseStart = performance.now() * 0.001;
-        if (!rafId && visible) rafId = requestAnimationFrame(render);
+        if (lifecycle.isVisible()) {
+          lifecycle.requestSingleShot();
+        }
+      },
+      getLifecycleState: function () {
+        return {
+          backend: lifecycle.getBackend(),
+          loopState: lifecycle.getLoopState(),
+          visible: lifecycle.isVisible()
+        };
       },
       destroy: function () {
-        running = false;
-        if (rafId) cancelAnimationFrame(rafId);
-        stopObs();
+        lifecycle.destroy();
         window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("bs-theme-change", onTheme);
-        gl.deleteBuffer(quadBuf);
-        gl.deleteBuffer(partBuf);
-        gl.deleteVertexArray(quadVao);
-        gl.deleteVertexArray(partVao);
-        gl.deleteProgram(nebulaProg);
-        gl.deleteProgram(partProg);
+        if (webglBound) {
+          canvas.removeEventListener("webglcontextlost", onContextLost, false);
+          canvas.removeEventListener("webglcontextrestored", onContextRestored, false);
+        }
+        deleteGlResources();
+        detachFallbackCanvas();
       }
     };
   }
@@ -503,6 +865,7 @@
    * 2. SPLITSCREEN LAB SCENE: Dual scissor-split 3D WebGL2 tunnel viewports
    *    (Baseline single choked lane vs Bloodstream N parallel racing lanes)
    *    paired with a razor-sharp Canvas2D telemetry oscilloscope & chunk matrix.
+   *    Single-clock SceneLifecycle coordinates simulation & rendering.
    * ========================================================================= */
   var TUNNEL_VS = `#version 300 es
   layout(location = 0) in vec2 a_pos;
@@ -539,12 +902,10 @@
     float laneEdge = abs(fract(radial) - 0.5);
     float laneBeam = smoothstep(0.08, 0.0, abs(fract(radial + 0.5) - 0.5)) * smoothstep(0.08, 0.25, r);
 
-    // Racing packet streaks along tunnel depth
     float packetPhase = fract(z * (u_isFast > 0.5 ? 1.8 : 0.7) + floor(radial) * 0.37);
     float packet = smoothstep(0.0, 0.07, packetPhase) * smoothstep(u_isFast > 0.5 ? 0.36 : 0.14, 0.07, packetPhase);
     float rings = smoothstep(0.04, 0.0, abs(fract(z * 1.4) - 0.5)) * 0.35;
 
-    // Progress horizon ring
     float targetR = 0.21;
     float arcAng = clamp((a + 3.14159265) / 6.2831853, 0.0, 1.0);
     float ringBand = exp(-pow(abs(r - targetR), 2.0) * 1800.0);
@@ -567,7 +928,6 @@
       vec3 slate = u_dark > 0.5 ? vec3(0.32, 0.36, 0.45) : vec3(0.28, 0.31, 0.38);
       vec3 amber = u_dark > 0.5 ? vec3(0.878, 0.659, 0.337) : vec3(0.561, 0.357, 0.047);
       float intensity = u_dark > 0.5 ? 1.0 : 0.48;
-      // Single narrow choked lane indicator
       float singlePipe = smoothstep(0.14, 0.02, abs(uv.y)) * smoothstep(0.05, 0.2, abs(uv.x));
       float stallPulse = 0.5 + 0.5 * sin(u_time * 12.0);
       col += slate * (rings * 0.22 + singlePipe * 0.14) * intensity;
@@ -582,14 +942,44 @@
 
   function createSplitscreenScene(glCanvas, hudCanvas) {
     if (!glCanvas || !hudCanvas) {
-      return { setState: function () {}, destroy: function () {} };
+      return {
+        setState: function () {},
+        setRaceTick: function () {},
+        destroy: function () {}
+      };
     }
-    var gl = initWebGL2(glCanvas);
-    var hctx = hudCanvas.getContext("2d");
-    var prog = gl ? createProgram(gl, TUNNEL_VS, TUNNEL_FS) : null;
-    var vao = null, buf = null, uni = null;
 
-    if (gl && prog) {
+    var gl = initWebGL2(glCanvas);
+    var webglBound = Boolean(gl);
+    var hctx = hudCanvas.getContext("2d");
+    var prog = null;
+    var vao = null;
+    var buf = null;
+    var uni = null;
+
+    function clearGlHandles() {
+      prog = null;
+      vao = null;
+      buf = null;
+      uni = null;
+    }
+
+    function deleteGlResources() {
+      if (!gl || gl.isContextLost()) {
+        clearGlHandles();
+        return;
+      }
+      if (buf) gl.deleteBuffer(buf);
+      if (vao) gl.deleteVertexArray(vao);
+      if (prog) gl.deleteProgram(prog);
+      clearGlHandles();
+    }
+
+    function initGlResources() {
+      if (!gl || gl.isContextLost()) return false;
+      deleteGlResources();
+      prog = createProgram(gl, TUNNEL_VS, TUNNEL_FS);
+      if (!prog) return false;
       vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
       buf = gl.createBuffer();
@@ -608,9 +998,21 @@
         doneFlash: gl.getUniformLocation(prog, "u_doneFlash"),
         dark: gl.getUniformLocation(prog, "u_dark")
       };
+      return true;
+    }
+
+    var initialBackend = "Unavailable";
+    if (gl && initGlResources()) {
+      initialBackend = "WebGL2";
+      glCanvas.style.visibility = "";
+    } else if (hctx) {
+      // Never call glCanvas.getContext("2d") if WebGL2 bound it; render 2D fallback cleanly on hudCanvas.
+      initialBackend = "Canvas2D";
+      glCanvas.style.visibility = "hidden";
     }
 
     var state = {
+      phase: "Idle",
       lanes: 8,
       baseProgress: 0,
       fastProgress: 0,
@@ -626,21 +1028,112 @@
       fastHistory: [],
       baseLabel: "Baseline",
       fastLabel: "Bloodstream",
-      bootLabel: "cold start",
-      modeLabel: ""
+      bootLabel: "cold start"
     };
 
-    var running = true;
-    var visible = true;
-    var rafId = 0;
+    var tickCallback = null;
     var startTime = performance.now();
 
-    function drawHud(sz, dark) {
+    function hasActiveFlash(now) {
+      if (state.fastDoneAt <= 0) return false;
+      var age = (now - state.fastDoneAt) * 0.001;
+      return age >= 0 && age < 0.9;
+    }
+
+    function drawFallbackBackdrop(sz, dark, tSec, flash) {
+      if (!hctx) return;
       var w = sz.w, h = sz.h, dpr = sz.dpr;
-      hctx.clearRect(0, 0, w, h);
+      var midX = Math.floor(w * 0.5);
+      var panelH = Math.round(92 * dpr);
+      var arenaH = Math.max(1, h - panelH);
+      var cy = arenaH * 0.52;
+
+      hctx.fillStyle = dark ? "#08090c" : "#eef0f4";
+      hctx.fillRect(0, 0, w, h);
+
+      // Left half: single choked baseline pipe + progress ring
+      var lcx = midX * 0.5;
+      var lrad = Math.min(midX, arenaH) * 0.3;
+      var lGrad = hctx.createRadialGradient(lcx, cy, 0, lcx, cy, lrad * 1.8);
+      lGrad.addColorStop(0, dark ? "rgba(224,168,86,0.18)" : "rgba(143,91,12,0.12)");
+      lGrad.addColorStop(1, "rgba(0,0,0,0)");
+      hctx.fillStyle = lGrad;
+      hctx.fillRect(0, 0, midX, arenaH);
+
+      hctx.strokeStyle = dark ? "rgba(158,165,179,0.22)" : "rgba(77,84,99,0.2)";
+      hctx.lineWidth = Math.max(2, 3 * dpr);
+      hctx.beginPath();
+      hctx.moveTo(16 * dpr, cy);
+      hctx.lineTo(midX - 16 * dpr, cy);
+      hctx.stroke();
+
+      hctx.beginPath();
+      hctx.arc(lcx, cy, lrad * 0.62, 0, Math.PI * 2);
+      hctx.strokeStyle = dark ? "rgba(224,168,86,0.24)" : "rgba(143,91,12,0.22)";
+      hctx.lineWidth = Math.max(2, 2.5 * dpr);
+      hctx.stroke();
+
+      if (state.baseProgress > 0) {
+        hctx.beginPath();
+        hctx.arc(lcx, cy, lrad * 0.62, -Math.PI * 0.5, -Math.PI * 0.5 + clamp(state.baseProgress, 0, 1) * Math.PI * 2);
+        hctx.strokeStyle = dark ? "#e0a856" : "#8f5b0c";
+        hctx.lineWidth = Math.max(2.5, 3.2 * dpr);
+        hctx.stroke();
+      }
+
+      // Right half: N parallel Bloodstream lanes + progress ring
+      var rcx = midX + (w - midX) * 0.5;
+      var rrad = Math.min(w - midX, arenaH) * 0.32;
+      var rGrad = hctx.createRadialGradient(rcx, cy, 0, rcx, cy, rrad * 1.9);
+      rGrad.addColorStop(0, dark ? "rgba(240,72,98,0.26)" : "rgba(196,24,52,0.14)");
+      rGrad.addColorStop(1, "rgba(0,0,0,0)");
+      hctx.fillStyle = rGrad;
+      hctx.fillRect(midX, 0, w - midX, arenaH);
+
+      var laneN = Math.max(1, state.lanes);
+      for (var l = 0; l < laneN; l++) {
+        var ang = (l / laneN) * Math.PI * 2 + (reducedMotion ? 0.3 : tSec * 0.35);
+        hctx.beginPath();
+        hctx.moveTo(rcx + Math.cos(ang) * rrad * 0.32, cy + Math.sin(ang) * rrad * 0.32);
+        hctx.lineTo(rcx + Math.cos(ang) * rrad * 1.55, cy + Math.sin(ang) * rrad * 1.55);
+        hctx.strokeStyle = dark ? "rgba(240,72,98,0.28)" : "rgba(196,24,52,0.18)";
+        hctx.lineWidth = Math.max(1, 1.4 * dpr);
+        hctx.stroke();
+      }
+
+      hctx.beginPath();
+      hctx.arc(rcx, cy, rrad * 0.62, 0, Math.PI * 2);
+      hctx.strokeStyle = dark ? "rgba(240,72,98,0.26)" : "rgba(196,24,52,0.2)";
+      hctx.lineWidth = Math.max(2, 2.5 * dpr);
+      hctx.stroke();
+
+      if (state.fastProgress > 0) {
+        hctx.beginPath();
+        hctx.arc(rcx, cy, rrad * 0.62, -Math.PI * 0.5, -Math.PI * 0.5 + clamp(state.fastProgress, 0, 1) * Math.PI * 2);
+        hctx.strokeStyle = dark ? "#f04862" : "#c41834";
+        hctx.lineWidth = Math.max(2.5, 3.2 * dpr);
+        hctx.stroke();
+      }
+
+      if (flash > 0.01 && flash < 0.99) {
+        hctx.beginPath();
+        hctx.arc(rcx, cy, rrad * (0.62 + flash * 1.1), 0, Math.PI * 2);
+        hctx.strokeStyle = dark
+          ? "rgba(255,107,74," + ((1 - flash) * 0.6).toFixed(3) + ")"
+          : "rgba(196,24,52," + ((1 - flash) * 0.38).toFixed(3) + ")";
+        hctx.lineWidth = Math.max(2, 2.4 * dpr);
+        hctx.stroke();
+      }
+    }
+
+    function drawHud(sz, dark, clearFirst) {
+      if (!hctx) return;
+      var w = sz.w, h = sz.h, dpr = sz.dpr;
+      if (clearFirst) {
+        hctx.clearRect(0, 0, w, h);
+      }
 
       var midX = Math.floor(w * 0.5);
-      // Center divider line
       hctx.strokeStyle = dark ? "rgba(243,245,248,0.18)" : "rgba(12,14,20,0.16)";
       hctx.lineWidth = Math.max(1, dpr);
       hctx.beginPath();
@@ -654,7 +1147,6 @@
       var fontVal = "400 " + Math.round((compact ? 24 : 28) * dpr) + "px 'Anton', Impact, sans-serif";
       var fontStamp = "400 " + Math.round((compact ? 26 : 32) * dpr) + "px 'Anton', Impact, sans-serif";
 
-      // Top gradient scrim for legible HUD numerals over bright tunnel rings
       var topGrad = hctx.createLinearGradient(0, 0, 0, 88 * dpr);
       topGrad.addColorStop(0, dark ? "rgba(7,8,11,0.82)" : "rgba(244,245,247,0.9)");
       topGrad.addColorStop(1, dark ? "rgba(7,8,11,0)" : "rgba(244,245,247,0)");
@@ -664,6 +1156,7 @@
       // Top Left (Baseline)
       var baseTitle = compact ? "Baseline" : state.baseLabel;
       hctx.textAlign = "left";
+      hctx.textBaseline = "alphabetic";
       hctx.font = fontSm;
       hctx.fillStyle = dark ? "#9ea5b3" : "#4d5463";
       hctx.fillText(baseTitle + (state.baseBooting ? " · " + state.bootLabel : ""), pad, pad + 12 * dpr);
@@ -680,11 +1173,9 @@
       hctx.fillStyle = dark ? "#f04862" : "#c41834";
       hctx.fillText(state.fastMs.toFixed(state.fastMs < 10 ? 1 : 0) + " ms", w - pad, pad + 42 * dpr);
 
-      // Bottom oscilloscope + chunk matrix band
       var panelH = Math.round(92 * dpr);
       var py = h - panelH;
 
-      // Center speedup stamp anchored above oscilloscope so it never overlaps top labels
       if (state.speedupLabel) {
         hctx.save();
         var stampW = (compact ? 88 : 108) * dpr;
@@ -708,12 +1199,14 @@
       hctx.lineTo(w, py);
       hctx.stroke();
 
-      // Oscilloscope (full width behind labels)
       var chartTop = py + 12 * dpr;
       var chartH = 42 * dpr;
-      var maxRate = Math.max(state.fastRate, 100);
+      var maxRate = Math.max(state.fastRate, state.baseRate, 100);
       for (var bi = 0; bi < state.fastHistory.length; bi++) {
         if (state.fastHistory[bi] > maxRate) maxRate = state.fastHistory[bi];
+      }
+      for (var bj = 0; bj < state.baseHistory.length; bj++) {
+        if (state.baseHistory[bj] > maxRate) maxRate = state.baseHistory[bj];
       }
 
       function plotSeries(arr, strokeCol, fillCol) {
@@ -745,7 +1238,6 @@
         dark ? "rgba(225,38,66,0.22)" : "rgba(200,25,53,0.12)"
       );
 
-      // Rate readouts
       hctx.textBaseline = "alphabetic";
       hctx.font = fontSm;
       hctx.textAlign = "left";
@@ -755,7 +1247,6 @@
       hctx.fillStyle = dark ? "#ff6b4a" : "#c81935";
       hctx.fillText(state.fastRate.toFixed(1) + " MiB/s", w - pad, py + 14 * dpr);
 
-      // Chunk completion matrix
       var chunks = state.chunks;
       var n = chunks.length > 0 ? chunks.length : 16;
       var gap = 4 * dpr;
@@ -777,101 +1268,131 @@
       }
     }
 
-    function render(now) {
-      rafId = 0;
-      if (!running) return;
-      var sz = resizeCanvas(glCanvas, 2);
-      var hsz = resizeCanvas(hudCanvas, 2);
-      var dark = getThemeIsDark() ? 1.0 : 0.0;
-      var tSec = (now - startTime) * 0.001;
-      var flash = 0;
-      if (state.fastDoneAt > 0) {
-        var age = (now - state.fastDoneAt) * 0.001;
-        if (age >= 0 && age < 0.9) flash = age / 0.9;
-      }
+    var lifecycle = createSceneLifecycle({
+      canvas: hudCanvas,
+      initialBackend: initialBackend,
+      canDrawBackend: function (backend) {
+        return backend === "WebGL2" || ((backend === "Canvas2D" || backend === "ContextLost") && Boolean(hctx));
+      },
+      wantsContinuous: function (now) {
+        return Boolean(tickCallback) || hasActiveFlash(now);
+      },
+      onRender: function (now, dt, backend) {
+        if (tickCallback && !reducedMotion) {
+          tickCallback(now, dt);
+        }
 
-      if (gl && prog && vao) {
-        var halfW = Math.floor(sz.w * 0.5);
-        gl.enable(gl.SCISSOR_TEST);
-        gl.useProgram(prog);
-        gl.bindVertexArray(vao);
+        var hsz = resizeCanvas(hudCanvas, 2);
+        var darkBool = getThemeIsDark();
+        var dark = darkBool ? 1.0 : 0.0;
+        var tSec = (now - startTime) * 0.001;
+        var flash = 0;
+        if (state.fastDoneAt > 0) {
+          var age = (now - state.fastDoneAt) * 0.001;
+          if (age >= 0 && age < 0.9) flash = age / 0.9;
+        }
 
-        // Left: baseline single lane
-        gl.viewport(0, 0, halfW, sz.h);
-        gl.scissor(0, 0, halfW, sz.h);
-        gl.uniform2f(uni.res, halfW, sz.h);
-        gl.uniform1f(uni.time, REDUCED_MOTION ? 1.2 : tSec);
-        gl.uniform1f(uni.progress, clamp(state.baseProgress, 0, 1));
-        gl.uniform1f(uni.lanes, 1.0);
-        gl.uniform1f(uni.isFast, 0.0);
-        gl.uniform1f(uni.bootStall, state.baseBooting ? 1.0 : 0.0);
-        gl.uniform1f(uni.doneFlash, 0.0);
-        gl.uniform1f(uni.dark, dark);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (backend === "WebGL2" && gl && prog && vao && !gl.isContextLost()) {
+          var sz = resizeCanvas(glCanvas, 2);
+          var halfW = Math.floor(sz.w * 0.5);
+          gl.enable(gl.SCISSOR_TEST);
+          gl.useProgram(prog);
+          gl.bindVertexArray(vao);
 
-        // Right: Bloodstream N parallel lanes
-        var rightW = sz.w - halfW;
-        gl.viewport(halfW, 0, rightW, sz.h);
-        gl.scissor(halfW, 0, rightW, sz.h);
-        gl.uniform2f(uni.res, rightW, sz.h);
-        gl.uniform1f(uni.time, REDUCED_MOTION ? 1.2 : tSec);
-        gl.uniform1f(uni.progress, clamp(state.fastProgress, 0, 1));
-        gl.uniform1f(uni.lanes, state.lanes);
-        gl.uniform1f(uni.isFast, 1.0);
-        gl.uniform1f(uni.bootStall, 0.0);
-        gl.uniform1f(uni.doneFlash, flash);
-        gl.uniform1f(uni.dark, dark);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          // Left: baseline single lane
+          gl.viewport(0, 0, halfW, sz.h);
+          gl.scissor(0, 0, halfW, sz.h);
+          gl.uniform2f(uni.res, halfW, sz.h);
+          gl.uniform1f(uni.time, reducedMotion ? 1.2 : tSec);
+          gl.uniform1f(uni.progress, clamp(state.baseProgress, 0, 1));
+          gl.uniform1f(uni.lanes, 1.0);
+          gl.uniform1f(uni.isFast, 0.0);
+          gl.uniform1f(uni.bootStall, state.baseBooting ? 1.0 : 0.0);
+          gl.uniform1f(uni.doneFlash, 0.0);
+          gl.uniform1f(uni.dark, dark);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        gl.disable(gl.SCISSOR_TEST);
-        gl.bindVertexArray(null);
-      } else {
-        var ctx2 = glCanvas.getContext("2d");
-        if (ctx2) {
-          ctx2.fillStyle = dark > 0.5 ? "#090b10" : "#eef0f4";
-          ctx2.fillRect(0, 0, sz.w, sz.h);
+          // Right: Bloodstream N parallel lanes
+          var rightW = sz.w - halfW;
+          gl.viewport(halfW, 0, rightW, sz.h);
+          gl.scissor(halfW, 0, rightW, sz.h);
+          gl.uniform2f(uni.res, rightW, sz.h);
+          gl.uniform1f(uni.time, reducedMotion ? 1.2 : tSec);
+          gl.uniform1f(uni.progress, clamp(state.fastProgress, 0, 1));
+          gl.uniform1f(uni.lanes, state.lanes);
+          gl.uniform1f(uni.isFast, 1.0);
+          gl.uniform1f(uni.bootStall, 0.0);
+          gl.uniform1f(uni.doneFlash, flash);
+          gl.uniform1f(uni.dark, dark);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.disable(gl.SCISSOR_TEST);
+          gl.bindVertexArray(null);
+          drawHud(hsz, darkBool, true);
+        } else if (hctx) {
+          drawFallbackBackdrop(hsz, darkBool, tSec, flash);
+          drawHud(hsz, darkBool, false);
         }
       }
+    });
 
-      if (hctx) drawHud(hsz, dark > 0.5);
+    function onContextLost(ev) {
+      ev.preventDefault();
+      clearGlHandles();
+      glCanvas.style.visibility = "hidden";
+      lifecycle.setBackend("ContextLost");
+    }
 
-      if (!REDUCED_MOTION && visible) {
-        rafId = requestAnimationFrame(render);
+    function onContextRestored() {
+      if (lifecycle.isDestroyed()) return;
+      if (initGlResources()) {
+        glCanvas.style.visibility = "";
+        lifecycle.setBackend("WebGL2");
+      } else {
+        glCanvas.style.visibility = "hidden";
+        lifecycle.setBackend(hctx ? "Canvas2D" : "Unavailable");
       }
     }
 
-    var stopObs = observeVisibility(glCanvas, function (v) {
-      visible = v;
-      if (v && !REDUCED_MOTION && !rafId) rafId = requestAnimationFrame(render);
-    });
-    function onTheme() {
-      if (!rafId) rafId = requestAnimationFrame(render);
+    if (webglBound) {
+      glCanvas.addEventListener("webglcontextlost", onContextLost, false);
+      glCanvas.addEventListener("webglcontextrestored", onContextRestored, false);
     }
-    window.addEventListener("bs-theme-change", onTheme);
-    render(performance.now());
 
     return {
       setState: function (next) {
+        if (lifecycle.isDestroyed() || !next) return;
         Object.assign(state, next);
-        if (REDUCED_MOTION && !rafId) rafId = requestAnimationFrame(render);
+        lifecycle.requestSingleShot();
+      },
+      setRaceTick: function (fn) {
+        if (lifecycle.isDestroyed()) return;
+        tickCallback = typeof fn === "function" ? fn : null;
+        lifecycle.reconcile("raceTick");
+      },
+      getLifecycleState: function () {
+        return {
+          backend: lifecycle.getBackend(),
+          loopState: lifecycle.getLoopState(),
+          visible: lifecycle.isVisible()
+        };
       },
       destroy: function () {
-        running = false;
-        if (rafId) cancelAnimationFrame(rafId);
-        stopObs();
-        window.removeEventListener("bs-theme-change", onTheme);
-        if (gl) {
-          if (buf) gl.deleteBuffer(buf);
-          if (vao) gl.deleteVertexArray(vao);
-          if (prog) gl.deleteProgram(prog);
+        tickCallback = null;
+        lifecycle.destroy();
+        if (webglBound) {
+          glCanvas.removeEventListener("webglcontextlost", onContextLost, false);
+          glCanvas.removeEventListener("webglcontextrestored", onContextRestored, false);
         }
+        deleteGlResources();
+        glCanvas.style.visibility = "";
       }
     };
   }
 
   /* =========================================================================
-   * 3. PIPELINE FLOW SCENE: 5-stage shader energy conduit reacting to the
-   *    selected open-protocol route.
+   * 3. PIPELINE FLOW SCENE: 5-stage conduit reacting to the selected
+   *    open-protocol route.
    * ========================================================================= */
   var PIPE_STAGES = [
     { id: "router", label: "Router" },
@@ -885,9 +1406,6 @@
     if (!canvas) return { setMode: function () {}, destroy: function () {} };
     var ctx = canvas.getContext("2d");
     var mode = "range";
-    var running = true;
-    var visible = true;
-    var rafId = 0;
     var startTime = performance.now();
 
     var CONFIG = {
@@ -900,18 +1418,16 @@
     };
 
     function draw(now) {
-      rafId = 0;
-      if (!running || !ctx) return;
+      if (!ctx) return;
       var sz = resizeCanvas(canvas, 2);
       var w = sz.w, h = sz.h, dpr = sz.dpr;
       var dark = getThemeIsDark();
       var cfg = CONFIG[mode] || CONFIG.range;
-      var t = REDUCED_MOTION ? 1.5 : (now - startTime) * 0.001;
+      var t = reducedMotion ? 1.5 : (now - startTime) * 0.001;
 
       ctx.fillStyle = dark ? "#0b0d12" : "#f0f2f6";
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle architectural dot grid
       ctx.fillStyle = dark ? "rgba(243,245,248,0.06)" : "rgba(12,14,20,0.06)";
       var step = 28 * dpr;
       for (var gx = step * 0.5; gx < w; gx += step) {
@@ -934,7 +1450,6 @@
         });
       }
 
-      // Draw glowing multi-lane conduits between consecutive active nodes
       for (var seg = 0; seg < nodes.length - 1; seg++) {
         var a = nodes[seg];
         var b = nodes[seg + 1];
@@ -970,7 +1485,6 @@
         }
       }
 
-      // Draw 5 illuminated nodes
       for (var k = 0; k < nodes.length; k++) {
         var n = nodes[k];
         var nr = (n.active ? 18 : 13) * dpr;
@@ -1005,40 +1519,47 @@
         ctx.fillStyle = n.active ? cfg.color : (dark ? "#555c6b" : "#9aa1b0");
         ctx.fillText(n.sub, n.x, n.y + 58 * dpr);
       }
+    }
 
-      if (!REDUCED_MOTION && visible) {
-        rafId = requestAnimationFrame(draw);
+    var lifecycle = createSceneLifecycle({
+      canvas: canvas,
+      initialBackend: ctx ? "Canvas2D" : "Unavailable",
+      wantsContinuous: function () { return true; },
+      onRender: function (now) {
+        draw(now);
       }
-    }
-
-    var stopObs = observeVisibility(canvas, function (v) {
-      visible = v;
-      if (v && !REDUCED_MOTION && !rafId) rafId = requestAnimationFrame(draw);
     });
-    function onTheme() {
-      if (!rafId) rafId = requestAnimationFrame(draw);
-    }
-    window.addEventListener("bs-theme-change", onTheme);
-    draw(performance.now());
 
     return {
       setMode: function (nextMode) {
+        if (lifecycle.isDestroyed()) return;
         mode = nextMode || "range";
-        if (!rafId) rafId = requestAnimationFrame(draw);
+        lifecycle.requestSingleShot();
+      },
+      getLifecycleState: function () {
+        return {
+          backend: lifecycle.getBackend(),
+          loopState: lifecycle.getLoopState(),
+          visible: lifecycle.isVisible()
+        };
       },
       destroy: function () {
-        running = false;
-        if (rafId) cancelAnimationFrame(rafId);
-        stopObs();
-        window.removeEventListener("bs-theme-change", onTheme);
+        lifecycle.destroy();
       }
     };
   }
 
-  window.BloodstreamWebGL = {
+  var api = {
     createHeroScene: createHeroScene,
     createSplitscreenScene: createSplitscreenScene,
     createPipelineScene: createPipelineScene,
-    isReducedMotion: REDUCED_MOTION
+    onReducedMotionChange: onReducedMotionChange
   };
+
+  Object.defineProperty(api, "isReducedMotion", {
+    get: function () { return reducedMotion; },
+    enumerable: true
+  });
+
+  window.BloodstreamWebGL = api;
 })();

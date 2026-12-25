@@ -110,7 +110,7 @@
                 <input id="lab-lanes" class="bs-range bs-range-sm" type="range" min="2" max="16" value="8">
                 <strong id="lab-lanes-val">8</strong>
               </label>
-              <button type="button" id="lab-run" class="bs-btn" data-i18n="lab.run">Run race</button>
+              <button type="button" id="lab-run" class="bs-btn">Run race</button>
             </div>
           </div>
 
@@ -124,14 +124,14 @@
             <label class="bs-dropzone" id="lab-dropzone" for="lab-file-input">
               <input type="file" id="lab-file-input" class="bs-sr-only"
                 accept=".mp4,.webm,.mkv,.m4a,.mp3,.mov,.m3u8,.mpd,.bin,video/*,audio/*">
-              <span class="bs-drop-title" id="lab-drop-title" data-i18n="lab.drop.title">Drop any local media or manifest file (.mp4, .webm, .m3u8, .mpd)</span>
-              <span class="bs-drop-sub" id="lab-drop-sub" data-i18n="lab.drop.sub">Analyzed locally via File API + WebCrypto SHA-256. Never leaves your browser.</span>
+              <span class="bs-drop-title" id="lab-drop-title">Drop any local media or manifest file (.mp4, .webm, .m3u8, .mpd)</span>
+              <span class="bs-drop-sub" id="lab-drop-sub">Analyzed locally via File API + WebCrypto SHA-256. Never leaves your browser.</span>
             </label>
 
             <div class="bs-lab-mode">
               <label class="bs-toggle-row" id="lab-daemon-wrap">
                 <input type="checkbox" id="lab-live-toggle" disabled>
-                <span id="lab-daemon-status" data-i18n="lab.daemon.offline">Browser model (start local bloodstream serve for live loopback run)</span>
+                <span id="lab-daemon-status">Browser model (start local bloodstream serve for live loopback run)</span>
               </label>
               <div id="lab-analysis" class="bs-lab-analysis" hidden></div>
             </div>

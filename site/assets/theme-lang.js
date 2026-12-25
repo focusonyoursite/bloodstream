@@ -1,9 +1,15 @@
-/* Shared Dark/Light theme and EN/NL/ZH state manager for Bloodstream web surfaces. */
+/* Shared Dark/Light theme and EN/NL/ZH UiPrefsStore for Bloodstream web surfaces. */
 (function () {
+  "use strict";
+
   var THEME_KEY = "bloodstream.theme";
   var LANG_KEY = "bloodstream.lang";
   var VALID_LANGS = ["en", "nl", "zh"];
   var VALID_THEMES = ["dark", "light"];
+  var THEME_COLORS = {
+    dark: "#07080b",
+    light: "#f4f5f7"
+  };
 
   function readStorage(key) {
     try {
@@ -27,7 +33,15 @@
     }
   }
 
-  function initialTheme() {
+  function normalizeTheme(theme) {
+    return VALID_THEMES.indexOf(theme) !== -1 ? theme : "dark";
+  }
+
+  function normalizeLang(lang) {
+    return VALID_LANGS.indexOf(lang) !== -1 ? lang : "en";
+  }
+
+  function resolveInitialTheme() {
     var q = queryParam("theme");
     if (VALID_THEMES.indexOf(q) !== -1) return q;
     var s = readStorage(THEME_KEY);
@@ -35,7 +49,7 @@
     return "dark";
   }
 
-  function initialLang() {
+  function resolveInitialLang() {
     var q = queryParam("lang");
     if (VALID_LANGS.indexOf(q) !== -1) return q;
     var s = readStorage(LANG_KEY);
@@ -43,118 +57,247 @@
     return "en";
   }
 
-  function applyTheme(theme) {
-    var t = VALID_THEMES.indexOf(theme) !== -1 ? theme : "dark";
-    document.documentElement.setAttribute("data-theme", t);
+  function syncThemeMeta(theme) {
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", t === "dark" ? "#07080b" : "#f4f5f7");
+      meta.setAttribute("content", THEME_COLORS[theme] || THEME_COLORS.dark);
     }
+  }
+
+  function syncRootAttributes(theme, lang) {
+    var root = document.documentElement;
+    if (!root) return;
+    root.setAttribute("data-theme", theme);
+    root.setAttribute("lang", lang === "zh" ? "zh-CN" : lang);
+    root.setAttribute("data-lang", lang);
+    syncThemeMeta(theme);
+  }
+
+  function syncThemeControls(theme) {
+    syncThemeMeta(theme);
     var btns = document.querySelectorAll("[data-bs-theme-toggle]");
     for (var i = 0; i < btns.length; i++) {
       var btn = btns[i];
-      btn.setAttribute("aria-pressed", t === "light" ? "true" : "false");
-      btn.setAttribute("title", t === "dark" ? "Light theme" : "Dark theme");
+      btn.setAttribute("aria-pressed", theme === "light" ? "true" : "false");
       var sun = btn.querySelector(".bs-ico-sun");
       var moon = btn.querySelector(".bs-ico-moon");
-      if (sun) sun.style.display = t === "dark" ? "block" : "none";
-      if (moon) moon.style.display = t === "light" ? "block" : "none";
+      if (sun) sun.style.display = theme === "dark" ? "block" : "none";
+      if (moon) moon.style.display = theme === "light" ? "block" : "none";
     }
-    return t;
   }
 
-  function applyLang(lang) {
-    var l = VALID_LANGS.indexOf(lang) !== -1 ? lang : "en";
-    document.documentElement.setAttribute("lang", l === "zh" ? "zh-CN" : l);
-    document.documentElement.setAttribute("data-lang", l);
+  function syncLangControls(lang) {
     var buttons = document.querySelectorAll("[data-bs-lang]");
     for (var i = 0; i < buttons.length; i++) {
       var b = buttons[i];
-      var match = b.getAttribute("data-bs-lang") === l;
+      var match = b.getAttribute("data-bs-lang") === lang;
       b.setAttribute("aria-pressed", match ? "true" : "false");
-      if (match) b.classList.add("is-active");
-      else b.classList.remove("is-active");
-    }
-    return l;
-  }
-
-  var state = {
-    theme: initialTheme(),
-    lang: initialLang()
-  };
-
-  // Apply before first paint
-  document.documentElement.setAttribute("data-theme", state.theme);
-  document.documentElement.setAttribute("lang", state.lang === "zh" ? "zh-CN" : state.lang);
-  document.documentElement.setAttribute("data-lang", state.lang);
-
-  var listeners = [];
-
-  function emit() {
-    for (var i = 0; i < listeners.length; i++) {
-      try {
-        listeners[i](state.lang, state.theme);
-      } catch (_) {}
+      b.classList.toggle("is-active", match);
     }
   }
 
-  function setTheme(theme) {
-    state.theme = applyTheme(theme);
-    writeStorage(THEME_KEY, state.theme);
-    try {
-      window.dispatchEvent(new CustomEvent("bs-theme-change", { detail: state.theme }));
-    } catch (_) {}
-    emit();
-  }
+  /* Explicit UiPrefsStore FSM:
+   *   bootPhase: "PrePaint" | "Mounted"
+   *   theme: "dark" | "light"
+   *   lang: "en" | "nl" | "zh"
+   */
+  function createUiPrefsStore() {
+    var state = {
+      bootPhase: "PrePaint",
+      theme: resolveInitialTheme(),
+      lang: resolveInitialLang()
+    };
 
-  function toggleTheme() {
-    setTheme(state.theme === "dark" ? "light" : "dark");
-  }
+    var changeListeners = [];
+    var themeListeners = [];
+    var langListeners = [];
 
-  function setLang(lang) {
-    state.lang = applyLang(lang);
-    writeStorage(LANG_KEY, state.lang);
-    emit();
-  }
-
-  function bindControls() {
-    applyTheme(state.theme);
-    applyLang(state.lang);
-
-    var toggles = document.querySelectorAll("[data-bs-theme-toggle]");
-    for (var i = 0; i < toggles.length; i++) {
-      toggles[i].addEventListener("click", toggleTheme);
-    }
-
-    var langBtns = document.querySelectorAll("[data-bs-lang]");
-    for (var j = 0; j < langBtns.length; j++) {
-      langBtns[j].addEventListener("click", function () {
-        setLang(this.getAttribute("data-bs-lang"));
-      });
-    }
-
-    var header = document.querySelector(".bs-header");
-    if (header) {
-      var onScroll = function () {
-        if (window.scrollY > 12) header.classList.add("is-scrolled");
-        else header.classList.remove("is-scrolled");
+    function snapshot() {
+      return {
+        bootPhase: state.bootPhase,
+        theme: state.theme,
+        lang: state.lang
       };
-      onScroll();
-      window.addEventListener("scroll", onScroll, { passive: true });
     }
+
+    function addListener(list, fn) {
+      if (typeof fn !== "function") {
+        return function () {};
+      }
+      list.push(fn);
+      var active = true;
+      return function unsubscribe() {
+        if (!active) return;
+        active = false;
+        var idx = list.indexOf(fn);
+        if (idx !== -1) list.splice(idx, 1);
+      };
+    }
+
+    function notify(detail) {
+      var snap = snapshot();
+      var currentChange = changeListeners.slice();
+      for (var i = 0; i < currentChange.length; i++) {
+        try {
+          currentChange[i](snap, detail);
+        } catch (_) {}
+      }
+      if (detail.themeChanged) {
+        var currentTheme = themeListeners.slice();
+        for (var j = 0; j < currentTheme.length; j++) {
+          try {
+            currentTheme[j](snap.theme, snap, detail);
+          } catch (_) {}
+        }
+      }
+      if (detail.langChanged) {
+        var currentLang = langListeners.slice();
+        for (var k = 0; k < currentLang.length; k++) {
+          try {
+            currentLang[k](snap.lang, snap, detail);
+          } catch (_) {}
+        }
+      }
+    }
+
+    function setTheme(theme) {
+      var prevTheme = state.theme;
+      var nextTheme = normalizeTheme(theme);
+      var changed = nextTheme !== prevTheme;
+      state.theme = nextTheme;
+      syncRootAttributes(state.theme, state.lang);
+      if (state.bootPhase === "Mounted") {
+        syncThemeControls(state.theme);
+      }
+      writeStorage(THEME_KEY, state.theme);
+      if (!changed) return state.theme;
+
+      var detail = {
+        themeChanged: true,
+        langChanged: false,
+        reason: "theme",
+        theme: state.theme,
+        lang: state.lang,
+        prevTheme: prevTheme,
+        prevLang: state.lang
+      };
+      try {
+        window.dispatchEvent(new CustomEvent("bs-theme-change", { detail: state.theme }));
+      } catch (_) {}
+      notify(detail);
+      return state.theme;
+    }
+
+    function toggleTheme() {
+      return setTheme(state.theme === "dark" ? "light" : "dark");
+    }
+
+    function setLang(lang) {
+      var prevLang = state.lang;
+      var nextLang = normalizeLang(lang);
+      var changed = nextLang !== prevLang;
+      state.lang = nextLang;
+      syncRootAttributes(state.theme, state.lang);
+      if (state.bootPhase === "Mounted") {
+        syncLangControls(state.lang);
+      }
+      writeStorage(LANG_KEY, state.lang);
+      if (!changed) return state.lang;
+
+      var detail = {
+        themeChanged: false,
+        langChanged: true,
+        reason: "lang",
+        theme: state.theme,
+        lang: state.lang,
+        prevTheme: state.theme,
+        prevLang: prevLang
+      };
+      notify(detail);
+      return state.lang;
+    }
+
+    function mount() {
+      if (state.bootPhase === "Mounted") return;
+      state.bootPhase = "Mounted";
+      syncRootAttributes(state.theme, state.lang);
+      syncThemeControls(state.theme);
+      syncLangControls(state.lang);
+
+      var toggles = document.querySelectorAll("[data-bs-theme-toggle]");
+      for (var i = 0; i < toggles.length; i++) {
+        toggles[i].addEventListener("click", toggleTheme);
+      }
+
+      var langBtns = document.querySelectorAll("[data-bs-lang]");
+      for (var j = 0; j < langBtns.length; j++) {
+        langBtns[j].addEventListener("click", function () {
+          setLang(this.getAttribute("data-bs-lang"));
+        });
+      }
+
+      var header = document.querySelector(".bs-header");
+      if (header) {
+        var onScroll = function () {
+          header.classList.toggle("is-scrolled", window.scrollY > 12);
+        };
+        onScroll();
+        window.addEventListener("scroll", onScroll, { passive: true });
+      }
+    }
+
+    // Pre-paint boot: sync root attributes AND meta[name="theme-color"] immediately.
+    syncRootAttributes(state.theme, state.lang);
+
+    return {
+      getState: snapshot,
+      getTheme: function () { return state.theme; },
+      getLang: function () { return state.lang; },
+      setTheme: setTheme,
+      toggleTheme: toggleTheme,
+      setLang: setLang,
+      mount: mount,
+      onChange: function (fn, opts) {
+        var unsub = addListener(changeListeners, fn);
+        if (opts && opts.immediate && typeof fn === "function") {
+          try {
+            fn(snapshot(), {
+              themeChanged: true,
+              langChanged: true,
+              reason: "init",
+              theme: state.theme,
+              lang: state.lang,
+              prevTheme: state.theme,
+              prevLang: state.lang
+            });
+          } catch (_) {}
+        }
+        return unsub;
+      },
+      onThemeChange: function (fn) {
+        return addListener(themeListeners, fn);
+      },
+      onLangChange: function (fn) {
+        return addListener(langListeners, fn);
+      }
+    };
   }
+
+  var store = createUiPrefsStore();
 
   window.BloodstreamUI = {
-    getTheme: function () { return state.theme; },
-    getLang: function () { return state.lang; },
-    setTheme: setTheme,
-    toggleTheme: toggleTheme,
-    setLang: setLang,
-    onChange: function (fn) {
-      listeners.push(fn);
-    },
+    getState: store.getState,
+    getTheme: store.getTheme,
+    getLang: store.getLang,
+    setTheme: store.setTheme,
+    toggleTheme: store.toggleTheme,
+    setLang: store.setLang,
+    onChange: store.onChange,
+    onThemeChange: store.onThemeChange,
+    onLangChange: store.onLangChange,
     translateDom: function (dict) {
-      var pack = dict[state.lang] || dict.en || {};
+      var lang = store.getLang();
+      var pack = dict[lang] || dict.en || {};
       var fallback = dict.en || {};
       var nodes = document.querySelectorAll("[data-i18n]");
       for (var i = 0; i < nodes.length; i++) {
@@ -200,8 +343,8 @@
   };
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bindControls);
+    document.addEventListener("DOMContentLoaded", store.mount);
   } else {
-    bindControls();
+    store.mount();
   }
 })();

@@ -10,8 +10,18 @@
   var dict = window.BLOODSTREAM_HOME_I18N || { en: {} };
   var LOCAL_DAEMON = "http://127.0.0.1:7474";
 
+  var COPY_FAILED_LABELS = {
+    en: "Failed",
+    nl: "Mislukt",
+    zh: "失败"
+  };
+
+  function currentLang() {
+    return ui ? ui.getLang() : "en";
+  }
+
   function t(key, vars) {
-    var lang = ui ? ui.getLang() : "en";
+    var lang = currentLang();
     var pack = dict[lang] || dict.en || {};
     var fallback = dict.en || {};
     var text = pack[key] != null ? pack[key] : (fallback[key] != null ? fallback[key] : key);
@@ -21,6 +31,11 @@
       });
     }
     return text;
+  }
+
+  function copyFailedText() {
+    var lang = currentLang();
+    return COPY_FAILED_LABELS[lang] || COPY_FAILED_LABELS.en;
   }
 
   function formatBytes(bytes) {
@@ -42,34 +57,124 @@
     if (host && ui) host.innerHTML = ui.svgInkDefs();
   }
 
+  /* =========================================================================
+   * Copy-to-Clipboard Feedback FSM (WEB-8)
+   *   WeakMap<Element, CopyState>
+   *   CopyState:
+   *     { kind: "Idle" }
+   *   | { kind: "Copying" }
+   *   | { kind: "Copied", timerId: number }
+   *   | { kind: "Failed", timerId: number }
+   * ========================================================================= */
+  var copyStates = new WeakMap();
+  var copyButtons = [];
+
+  function getCopyState(btn) {
+    return copyStates.get(btn) || { kind: "Idle" };
+  }
+
+  function clearCopyTimer(btn) {
+    var st = copyStates.get(btn);
+    if (st && st.timerId) {
+      window.clearTimeout(st.timerId);
+    }
+  }
+
+  function renderCopyButton(btn) {
+    if (!btn) return;
+    var st = getCopyState(btn);
+    if (st.kind === "Copied") {
+      btn.classList.add("is-copied");
+      btn.setAttribute("data-copy-state", "copied");
+      btn.textContent = t("hero.copied");
+    } else if (st.kind === "Failed") {
+      btn.classList.remove("is-copied");
+      btn.setAttribute("data-copy-state", "failed");
+      btn.textContent = copyFailedText();
+    } else {
+      btn.classList.remove("is-copied");
+      btn.removeAttribute("data-copy-state");
+      btn.textContent = t("hero.copy");
+    }
+  }
+
+  function setCopyState(btn, nextState) {
+    if (!btn) return;
+    clearCopyTimer(btn);
+    copyStates.set(btn, nextState);
+    renderCopyButton(btn);
+  }
+
+  function resetCopyButton(btn) {
+    setCopyState(btn, { kind: "Idle" });
+  }
+
+  function renderAllCopyButtons() {
+    for (var i = 0; i < copyButtons.length; i++) {
+      renderCopyButton(copyButtons[i]);
+    }
+  }
+
+  function fallbackExecCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy") === true;
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function writeClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return fallbackExecCopy(text); }
+      );
+    }
+    return Promise.resolve(fallbackExecCopy(text));
+  }
+
   function bindCopyButtons(heroScene) {
-    document.querySelectorAll("[data-copy-text]").forEach(function (btn) {
+    copyButtons = Array.prototype.slice.call(document.querySelectorAll("[data-copy-text]"));
+    copyButtons.forEach(function (btn) {
+      copyStates.set(btn, { kind: "Idle" });
       btn.addEventListener("click", function () {
         var text = btn.getAttribute("data-copy-text") || "";
         if (heroScene && heroScene.triggerPulse) heroScene.triggerPulse();
-        var done = function () {
-          btn.classList.add("is-copied");
-          btn.textContent = t("hero.copied");
-          window.setTimeout(function () {
-            btn.classList.remove("is-copied");
-            btn.textContent = t("hero.copy");
+        setCopyState(btn, { kind: "Copying" });
+        writeClipboard(text).then(function (ok) {
+          var timerId = window.setTimeout(function () {
+            setCopyState(btn, { kind: "Idle" });
           }, 1300);
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done).catch(done);
-        } else {
-          done();
-        }
+          setCopyState(btn, ok
+            ? { kind: "Copied", timerId: timerId }
+            : { kind: "Failed", timerId: timerId });
+        });
       });
     });
   }
 
   /* =========================================================================
-   * Client-Side Splitscreen Media Lab (File API + WebCrypto SHA-256 + WebGL2)
+   * Client-Side Splitscreen Media Lab (WEB-1 + WEB-5)
+   *   3 orthogonal FSMs + single render():
+   *     DaemonState:   Probing{reqId,abort,timerId} | Online{liveEnabled} | Offline
+   *     WorkloadState: Preset{presetId} | InspectingFile{seq,fileName,fileSize,prevPresetId}
+   *                  | LocalFile{info,fallbackPresetId}
+   *     RaceState:     Idle | FetchingLive{reqId,abort,timerId}
+   *                  | Animating{phase,cfg,...} | StaticReduced{cfg}
+   *   RacePhase: "Idle" | "BootStall" | "BothRacing" | "FastFinished" | "Complete"
    * ========================================================================= */
   var PRESETS = {
-    range16: { sizeMiB: 16, baseMs: 316, fastMs: 32,  baseBoot: 216, chunks: 16, mode: "range" },
-    range50: { sizeMiB: 50, baseMs: 989, fastMs: 101, baseBoot: 216, chunks: 16, mode: "range" },
+    range16: { sizeMiB: 16, baseMs: 316,  fastMs: 32,  baseBoot: 216, chunks: 16, mode: "range" },
+    range50: { sizeMiB: 50, baseMs: 989,  fastMs: 101, baseBoot: 216, chunks: 16, mode: "range" },
     hls32:   { sizeMiB: 16, baseMs: 1334, fastMs: 228, baseBoot: 216, chunks: 32, mode: "hls" },
     dash4k:  { sizeMiB: 64, baseMs: 2140, fastMs: 295, baseBoot: 216, chunks: 24, mode: "dash" }
   };
@@ -153,9 +258,9 @@
     var glCanvas = document.getElementById("split-gl-canvas");
     var hudCanvas = document.getElementById("split-hud-canvas");
     var scene = webgl ? webgl.createSplitscreenScene(glCanvas, hudCanvas) : null;
-    if (!scene) return;
+    if (!scene) return null;
 
-    var presetBtns = document.querySelectorAll("[data-lab-preset]");
+    var presetBtns = Array.prototype.slice.call(document.querySelectorAll("[data-lab-preset]"));
     var lanesInput = document.getElementById("lab-lanes");
     var lanesVal = document.getElementById("lab-lanes-val");
     var runBtn = document.getElementById("lab-run");
@@ -167,12 +272,26 @@
     var daemonStatus = document.getElementById("lab-daemon-status");
     var analysisEl = document.getElementById("lab-analysis");
 
-    var currentPreset = "range50";
-    var localFileInfo = null;
-    var daemonOnline = false;
-    var raceTimer = 0;
+    var probeSeq = 0;
+    var inspectSeq = 0;
+    var benchSeq = 0;
 
-    function syncLabels() {
+    var labState = {
+      lanes: Math.max(2, Math.min(16, Number(lanesInput && lanesInput.value) || 8)),
+      dragDepth: 0,
+      daemon: { kind: "Offline" },
+      workload: { kind: "Preset", presetId: "range50" },
+      race: { kind: "Idle" },
+      analysis: { kind: "None" }
+    };
+
+    function activePresetId() {
+      if (labState.workload.kind === "Preset") return labState.workload.presetId;
+      if (labState.workload.kind === "InspectingFile") return labState.workload.prevPresetId;
+      return labState.workload.fallbackPresetId;
+    }
+
+    function syncSceneLabels() {
       scene.setState({
         baseLabel: t("lab.baseLabel"),
         fastLabel: t("lab.fastLabel"),
@@ -180,257 +299,518 @@
       });
     }
 
-    function probeLocalDaemon() {
-      // Strictly probes 127.0.0.1:7474 only - never probes any public website origin.
-      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var timer = ctrl ? window.setTimeout(function () { ctrl.abort(); }, 1000) : null;
-      fetch(LOCAL_DAEMON + "/api/health", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (data) {
-          if (data && data.status === "ok" && data.engine === "blood") {
-            daemonOnline = true;
-            liveToggle.disabled = false;
-            daemonStatus.textContent = t("lab.daemon.online");
-          }
-        })
-        .catch(function () {
-          daemonOnline = false;
+    function render() {
+      // 1. Workload presets
+      presetBtns.forEach(function (btn) {
+        var active = labState.workload.kind === "Preset" &&
+          btn.getAttribute("data-lab-preset") === labState.workload.presetId;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+
+      // 2. Lanes slider display
+      if (lanesVal) lanesVal.textContent = String(labState.lanes);
+
+      // 3. Run button state
+      var raceRunning = labState.race.kind === "FetchingLive" ||
+        (labState.race.kind === "Animating" && labState.race.phase !== "Complete");
+      if (runBtn) {
+        runBtn.disabled = raceRunning || labState.workload.kind === "InspectingFile";
+        runBtn.textContent = raceRunning ? t("lab.running") : t("lab.run");
+      }
+
+      // 4. Dropzone drag state & workload description
+      if (dropzone) {
+        dropzone.classList.toggle("is-dragover", labState.dragDepth > 0);
+      }
+      if (dropTitle && dropSub) {
+        if (labState.workload.kind === "LocalFile") {
+          var info = labState.workload.info;
+          dropTitle.textContent = t("lab.drop.loaded", { name: info.name, size: formatBytes(info.size) });
+          dropSub.textContent = t("lab.drop.detail", {
+            kind: info.kind,
+            hash: info.hash,
+            hashMs: info.hashMs,
+            meta: info.meta
+          });
+        } else if (labState.workload.kind === "InspectingFile") {
+          dropTitle.textContent = t("lab.drop.loaded", {
+            name: labState.workload.fileName,
+            size: formatBytes(labState.workload.fileSize)
+          });
+          dropSub.textContent = t("lab.drop.sub");
+        } else {
+          dropTitle.textContent = t("lab.drop.title");
+          dropSub.textContent = t("lab.drop.sub");
+        }
+      }
+
+      // 5. Daemon toggle & status
+      if (liveToggle && daemonStatus) {
+        if (labState.daemon.kind === "Online") {
+          liveToggle.disabled = false;
+          liveToggle.checked = Boolean(labState.daemon.liveEnabled);
+          daemonStatus.textContent = t("lab.daemon.online");
+        } else {
           liveToggle.disabled = true;
           liveToggle.checked = false;
           daemonStatus.textContent = t("lab.daemon.offline");
-        })
-        .finally(function () {
-          if (timer) window.clearTimeout(timer);
-        });
-    }
-
-    function animateRace(cfg) {
-      if (raceTimer) cancelAnimationFrame(raceTimer);
-      var lanes = Number(lanesInput.value) || 8;
-      var scale = 8 / Math.max(lanes, 1);
-      var fastTargetMs = cfg.customFastMs != null ? cfg.customFastMs : Math.max(18, cfg.fastMs * Math.pow(scale, 0.72));
-      var baseTargetMs = cfg.customBaseMs != null ? cfg.customBaseMs : cfg.baseMs;
-      var bootMs = cfg.bootMs != null ? cfg.bootMs : 216;
-      var totalBaseVisMs = bootMs + baseTargetMs;
-      var visualSpanMs = Math.max(2400, Math.min(4400, totalBaseVisMs * 2.2));
-      var simScale = totalBaseVisMs / visualSpanMs;
-
-      var chunkN = cfg.chunks || 16;
-      var chunks = new Array(chunkN).fill(0);
-      var baseHistory = [];
-      var fastHistory = [];
-      var t0 = performance.now();
-      var fastDoneAt = 0;
-      var targetRatio = baseTargetMs / Math.max(fastTargetMs, 1);
-
-      runBtn.disabled = true;
-      runBtn.textContent = t("lab.running");
-
-      function step(now) {
-        var wallElapsed = now - t0;
-        var simMs = wallElapsed * simScale;
-
-        var bootActive = simMs < bootMs;
-        var baseBodyMs = Math.max(0, simMs - bootMs);
-        var baseProg = Math.min(1, baseBodyMs / Math.max(baseTargetMs, 1));
-        var fastProg = Math.min(1, simMs / Math.max(fastTargetMs, 1));
-
-        if (fastProg >= 1 && fastDoneAt === 0) {
-          fastDoneAt = now;
-        }
-
-        // Update parallel chunk completion bars
-        for (var i = 0; i < chunkN; i++) {
-          if (fastProg >= 1) {
-            chunks[i] = 1;
-          } else {
-            var wave = Math.floor(i / lanes);
-            var laneIdx = i % lanes;
-            var startFrac = (wave * lanes) / chunkN;
-            var endFrac = Math.min(1, ((wave + 1) * lanes) / chunkN);
-            var localSpan = Math.max(0.08, endFrac - startFrac);
-            var jitter = 0.85 + ((laneIdx * 37) % 10) * 0.03;
-            chunks[i] = Math.max(0, Math.min(1, ((fastProg * jitter) - startFrac * 0.85) / localSpan));
-          }
-        }
-
-        var avgFastRate = (cfg.sizeMiB / Math.max(fastTargetMs / 1000, 0.001));
-        var avgBaseRate = (cfg.sizeMiB / Math.max(baseTargetMs / 1000, 0.001));
-        var curFastRate = fastProg < 1 ? avgFastRate * (0.78 + Math.sin(wallElapsed * 0.025) * 0.16) : 0;
-        var curBaseRate = (!bootActive && baseProg < 1) ? avgBaseRate * (0.86 + Math.cos(wallElapsed * 0.015) * 0.12) : 0;
-
-        if (fastHistory.length === 0 || (wallElapsed % 40 < 20)) {
-          baseHistory.push(curBaseRate);
-          fastHistory.push(curFastRate);
-          if (baseHistory.length > 96) baseHistory.shift();
-          if (fastHistory.length > 96) fastHistory.shift();
-        }
-
-        scene.setState({
-          lanes: lanes,
-          baseProgress: baseProg,
-          fastProgress: fastProg,
-          baseMs: Math.min(totalBaseVisMs, simMs),
-          fastMs: Math.min(fastTargetMs, simMs),
-          baseBooting: bootActive,
-          fastDoneAt: fastDoneAt,
-          baseRate: curBaseRate,
-          fastRate: curFastRate,
-          speedupLabel: fastProg >= 1 ? targetRatio.toFixed(1) + "x" : "",
-          chunks: chunks,
-          baseHistory: baseHistory,
-          fastHistory: fastHistory
-        });
-
-        if (baseProg < 1) {
-          raceTimer = requestAnimationFrame(step);
-        } else {
-          runBtn.disabled = false;
-          runBtn.textContent = t("lab.run");
         }
       }
 
-      if (webgl && webgl.isReducedMotion) {
-        scene.setState({
-          lanes: lanes,
-          baseProgress: 0.42,
-          fastProgress: 1.0,
-          baseMs: totalBaseVisMs * 0.42,
-          fastMs: fastTargetMs,
-          baseBooting: false,
-          fastDoneAt: 0,
-          baseRate: cfg.sizeMiB / Math.max(baseTargetMs / 1000, 0.001),
-          fastRate: cfg.sizeMiB / Math.max(fastTargetMs / 1000, 0.001),
-          speedupLabel: targetRatio.toFixed(1) + "x",
-          chunks: new Array(chunkN).fill(1),
-          baseHistory: [0, 38, 48, 51, 50, 49, 51, 50],
-          fastHistory: [0, 310, 485, 512, 497, 460, 0, 0]
+      // 6. Analysis banner (always hidden on browser-model runs)
+      if (analysisEl) {
+        if (labState.analysis.kind === "LiveDone") {
+          analysisEl.hidden = false;
+          analysisEl.textContent = t("lab.liveDone", {
+            bytes: labState.analysis.bytes,
+            base: labState.analysis.base,
+            fast: labState.analysis.fast,
+            ratio: labState.analysis.ratio
+          });
+        } else if (labState.analysis.kind === "LiveErr") {
+          analysisEl.hidden = false;
+          analysisEl.textContent = t("lab.liveErr", { error: labState.analysis.error });
+        } else {
+          analysisEl.hidden = true;
+          analysisEl.textContent = "";
+        }
+      }
+    }
+
+    function cancelDaemonProbe() {
+      if (labState.daemon.kind === "Probing") {
+        if (labState.daemon.timerId) window.clearTimeout(labState.daemon.timerId);
+        if (labState.daemon.abort) labState.daemon.abort.abort();
+      }
+    }
+
+    function probeLocalDaemon() {
+      // Strictly probes 127.0.0.1:7474 only - never probes any public website origin.
+      cancelDaemonProbe();
+      var reqId = ++probeSeq;
+      var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timerId = ctrl ? window.setTimeout(function () { ctrl.abort(); }, 1000) : 0;
+      labState.daemon = { kind: "Probing", reqId: reqId, abort: ctrl, timerId: timerId };
+      render();
+
+      fetch(LOCAL_DAEMON + "/api/health", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (labState.daemon.kind !== "Probing" || labState.daemon.reqId !== reqId) return;
+          if (data && data.status === "ok" && data.engine === "blood") {
+            labState.daemon = { kind: "Online", liveEnabled: false };
+          } else {
+            labState.daemon = { kind: "Offline" };
+          }
+          render();
+        })
+        .catch(function () {
+          if (labState.daemon.kind !== "Probing" || labState.daemon.reqId !== reqId) return;
+          labState.daemon = { kind: "Offline" };
+          render();
+        })
+        .finally(function () {
+          if (timerId) window.clearTimeout(timerId);
         });
-        runBtn.disabled = false;
-        runBtn.textContent = t("lab.run");
+    }
+
+    function cancelActiveRace() {
+      if (labState.race.kind === "FetchingLive") {
+        if (labState.race.timerId) window.clearTimeout(labState.race.timerId);
+        if (labState.race.abort) labState.race.abort.abort();
+        benchSeq += 1;
+      }
+      scene.setRaceTick(null);
+      labState.race = { kind: "Idle" };
+    }
+
+    function computeRaceParams(cfg, lanesCount) {
+      var scale = 8 / Math.max(lanesCount, 1);
+      var fastTargetMs = cfg.customFastMs != null
+        ? Math.max(1, cfg.customFastMs)
+        : Math.max(18, cfg.fastMs * Math.pow(scale, 0.72));
+      var baseTargetMs = cfg.customBaseMs != null
+        ? Math.max(1, cfg.customBaseMs)
+        : Math.max(1, cfg.baseMs);
+      var bootMs = cfg.bootMs != null ? cfg.bootMs : 216;
+      var totalBaseVisMs = bootMs + baseTargetMs;
+      var totalRaceVisMs = Math.max(totalBaseVisMs, fastTargetMs);
+      var visualSpanMs = Math.max(2400, Math.min(4400, totalRaceVisMs * 2.2));
+      return {
+        fastTargetMs: fastTargetMs,
+        baseTargetMs: baseTargetMs,
+        bootMs: bootMs,
+        totalBaseVisMs: totalBaseVisMs,
+        totalRaceVisMs: totalRaceVisMs,
+        simScale: totalRaceVisMs / visualSpanMs,
+        targetRatio: baseTargetMs / Math.max(fastTargetMs, 1),
+        chunkN: cfg.chunks || 16
+      };
+    }
+
+    function applyStaticReducedRace(cfg) {
+      var curLanes = labState.lanes;
+      var params = computeRaceParams(cfg, curLanes);
+      var avgBaseRate = cfg.sizeMiB / Math.max(params.baseTargetMs / 1000, 0.001);
+      var avgFastRate = cfg.sizeMiB / Math.max(params.fastTargetMs / 1000, 0.001);
+
+      labState.race = { kind: "StaticReduced", cfg: cfg };
+      scene.setRaceTick(null);
+      scene.setState({
+        phase: "FastFinished",
+        lanes: curLanes,
+        baseProgress: 0.42,
+        fastProgress: 1.0,
+        baseMs: params.totalBaseVisMs * 0.42,
+        fastMs: params.fastTargetMs,
+        baseBooting: false,
+        fastDoneAt: 0,
+        baseRate: avgBaseRate,
+        // Fast stream is already completed (fastProgress === 1.0), so current throughput is 0.
+        fastRate: 0,
+        speedupLabel: params.targetRatio.toFixed(1) + "x",
+        chunks: new Array(params.chunkN).fill(1),
+        baseHistory: [
+          0,
+          avgBaseRate * 0.74,
+          avgBaseRate * 0.94,
+          avgBaseRate,
+          avgBaseRate * 0.98,
+          avgBaseRate * 0.96,
+          avgBaseRate,
+          avgBaseRate * 0.98
+        ],
+        fastHistory: [
+          0,
+          avgFastRate * 0.62,
+          avgFastRate * 0.96,
+          avgFastRate * 1.03,
+          avgFastRate,
+          avgFastRate * 0.92,
+          0,
+          0
+        ]
+      });
+      render();
+    }
+
+    function startRace(cfg) {
+      cancelActiveRace();
+
+      if (webgl && webgl.isReducedMotion) {
+        applyStaticReducedRace(cfg);
         return;
       }
 
-      raceTimer = requestAnimationFrame(step);
+      var params = computeRaceParams(cfg, labState.lanes);
+      var anim = {
+        kind: "Animating",
+        phase: params.bootMs > 0 ? "BootStall" : "BothRacing",
+        cfg: cfg,
+        simWallElapsedMs: 0,
+        fastDoneAtMs: 0,
+        chunks: new Array(params.chunkN).fill(0),
+        baseHistory: [],
+        fastHistory: [],
+        lastSampleElapsedMs: -40
+      };
+      labState.race = anim;
+
+      scene.setState({
+        phase: anim.phase,
+        lanes: labState.lanes,
+        baseProgress: 0,
+        fastProgress: 0,
+        baseMs: 0,
+        fastMs: 0,
+        baseBooting: params.bootMs > 0,
+        fastDoneAt: 0,
+        baseRate: 0,
+        fastRate: 0,
+        speedupLabel: "",
+        chunks: anim.chunks.slice(),
+        baseHistory: [],
+        fastHistory: []
+      });
+
+      scene.setRaceTick(function (now, dt) {
+        if (labState.race !== anim) return;
+        var curLanes = labState.lanes;
+        anim.simWallElapsedMs += dt;
+        var simMs = anim.simWallElapsedMs * params.simScale;
+
+        var bootActive = simMs < params.bootMs;
+        var baseBodyMs = Math.max(0, simMs - params.bootMs);
+        var baseProg = Math.min(1, baseBodyMs / Math.max(params.baseTargetMs, 1));
+        var fastProg = Math.min(1, simMs / Math.max(params.fastTargetMs, 1));
+
+        if (fastProg >= 1 && anim.fastDoneAtMs === 0) {
+          anim.fastDoneAtMs = now;
+        }
+
+        if (baseProg >= 1 && fastProg >= 1) {
+          anim.phase = "Complete";
+        } else if (fastProg >= 1) {
+          anim.phase = "FastFinished";
+        } else if (bootActive) {
+          anim.phase = "BootStall";
+        } else {
+          anim.phase = "BothRacing";
+        }
+
+        for (var i = 0; i < params.chunkN; i++) {
+          if (fastProg >= 1) {
+            anim.chunks[i] = 1;
+          } else {
+            var wave = Math.floor(i / curLanes);
+            var laneIdx = i % curLanes;
+            var startFrac = (wave * curLanes) / params.chunkN;
+            var endFrac = Math.min(1, ((wave + 1) * curLanes) / params.chunkN);
+            var localSpan = Math.max(0.08, endFrac - startFrac);
+            var jitter = 0.85 + ((laneIdx * 37) % 10) * 0.03;
+            anim.chunks[i] = Math.max(0, Math.min(1, ((fastProg * jitter) - startFrac * 0.85) / localSpan));
+          }
+        }
+
+        var avgFastRate = cfg.sizeMiB / Math.max(params.fastTargetMs / 1000, 0.001);
+        var avgBaseRate = cfg.sizeMiB / Math.max(params.baseTargetMs / 1000, 0.001);
+        var curFastRate = fastProg < 1 ? avgFastRate * (0.78 + Math.sin(anim.simWallElapsedMs * 0.025) * 0.16) : 0;
+        var curBaseRate = (!bootActive && baseProg < 1) ? avgBaseRate * (0.86 + Math.cos(anim.simWallElapsedMs * 0.015) * 0.12) : 0;
+
+        if (anim.fastHistory.length === 0 || (anim.simWallElapsedMs - anim.lastSampleElapsedMs >= 36) || anim.phase === "Complete") {
+          anim.lastSampleElapsedMs = anim.simWallElapsedMs;
+          anim.baseHistory.push(curBaseRate);
+          anim.fastHistory.push(curFastRate);
+          if (anim.baseHistory.length > 96) anim.baseHistory.shift();
+          if (anim.fastHistory.length > 96) anim.fastHistory.shift();
+        }
+
+        scene.setState({
+          phase: anim.phase,
+          lanes: curLanes,
+          baseProgress: baseProg,
+          fastProgress: fastProg,
+          baseMs: Math.min(params.totalBaseVisMs, simMs),
+          fastMs: Math.min(params.fastTargetMs, simMs),
+          baseBooting: bootActive,
+          fastDoneAt: anim.fastDoneAtMs,
+          baseRate: curBaseRate,
+          fastRate: curFastRate,
+          speedupLabel: fastProg >= 1 ? params.targetRatio.toFixed(1) + "x" : "",
+          chunks: anim.chunks,
+          baseHistory: anim.baseHistory,
+          fastHistory: anim.fastHistory
+        });
+
+        if (anim.phase === "Complete") {
+          scene.setRaceTick(null);
+          render();
+        }
+      });
+
+      render();
+    }
+
+    function buildBrowserRaceConfig() {
+      var p = PRESETS[activePresetId()] || PRESETS.range50;
+      if (labState.workload.kind === "LocalFile") {
+        var info = labState.workload.info;
+        var sizeMiB = Math.max(1, info.size / 1048576);
+        var ratioScale = sizeMiB / p.sizeMiB;
+        return {
+          sizeMiB: sizeMiB,
+          baseMs: Math.max(40, p.baseMs * ratioScale),
+          fastMs: Math.max(12, p.fastMs * ratioScale),
+          bootMs: 216,
+          chunks: info.chunks
+        };
+      }
+      return {
+        sizeMiB: p.sizeMiB,
+        baseMs: p.baseMs,
+        fastMs: p.fastMs,
+        bootMs: p.baseBoot,
+        chunks: p.chunks
+      };
     }
 
     function runSelected() {
-      var p = PRESETS[currentPreset] || PRESETS.range50;
-      var sizeMiB = localFileInfo ? Math.max(1, localFileInfo.size / 1048576) : p.sizeMiB;
-      var lanes = Number(lanesInput.value) || 8;
+      if (labState.workload.kind === "InspectingFile") return;
+      cancelActiveRace();
 
-      if (daemonOnline && liveToggle.checked) {
-        runBtn.disabled = true;
-        runBtn.textContent = t("lab.running");
-        var reqMiB = Math.max(1, Math.min(16, Math.round(sizeMiB)));
+      var browserCfg = buildBrowserRaceConfig();
+      if (labState.daemon.kind === "Online" && labState.daemon.liveEnabled) {
+        var reqId = ++benchSeq;
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timerId = ctrl ? window.setTimeout(function () { ctrl.abort(); }, 15000) : 0;
+        labState.analysis = { kind: "None" };
+        labState.race = { kind: "FetchingLive", reqId: reqId, abort: ctrl, timerId: timerId };
+        render();
+
+        var reqMiB = Math.max(1, Math.min(16, Math.round(browserCfg.sizeMiB)));
+        var reqLanes = labState.lanes;
         fetch(LOCAL_DAEMON + "/api/benchmark", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ size_mib: reqMiB, connections: lanes, mode: "range" })
+          body: JSON.stringify({ size_mib: reqMiB, connections: reqLanes, mode: "range" }),
+          signal: ctrl ? ctrl.signal : undefined
         })
           .then(function (res) {
             if (!res.ok) throw new Error("HTTP " + res.status);
             return res.json();
           })
           .then(function (data) {
-            analysisEl.hidden = false;
-            analysisEl.textContent = t("lab.liveDone", {
+            if (labState.race.kind !== "FetchingLive" || labState.race.reqId !== reqId) return;
+            labState.analysis = {
+              kind: "LiveDone",
               bytes: (data.verified_bytes / 1048576).toFixed(1),
               base: data.baseline_mib_s.toFixed(1),
               fast: data.parallel_mib_s.toFixed(1),
               ratio: data.speedup.toFixed(1)
-            });
-            animateRace({
+            };
+            startRace({
               sizeMiB: data.verified_bytes / 1048576,
               customBaseMs: data.baseline_ms,
               customFastMs: data.parallel_ms,
               bootMs: 0,
-              chunks: Math.max(8, lanes)
+              chunks: Math.max(8, reqLanes)
             });
           })
           .catch(function (err) {
-            analysisEl.hidden = false;
-            analysisEl.textContent = t("lab.liveErr", { error: err.message });
-            animateRace({ sizeMiB: sizeMiB, baseMs: p.baseMs, fastMs: p.fastMs, chunks: p.chunks });
+            if (labState.race.kind !== "FetchingLive" || labState.race.reqId !== reqId) return;
+            labState.daemon = { kind: "Offline" };
+            labState.analysis = {
+              kind: "LiveErr",
+              error: err && err.message ? err.message : "network error"
+            };
+            startRace(browserCfg);
+          })
+          .finally(function () {
+            if (timerId) window.clearTimeout(timerId);
           });
         return;
       }
 
-      var ratioScale = sizeMiB / p.sizeMiB;
-      animateRace({
-        sizeMiB: sizeMiB,
-        baseMs: localFileInfo ? Math.max(40, p.baseMs * ratioScale) : p.baseMs,
-        fastMs: localFileInfo ? Math.max(12, p.fastMs * ratioScale) : p.fastMs,
-        bootMs: 216,
-        chunks: localFileInfo ? localFileInfo.chunks : p.chunks
-      });
+      // Clear any stale live loopback banner on browser-model runs.
+      labState.analysis = { kind: "None" };
+      startRace(browserCfg);
     }
 
     function handleDroppedFile(file) {
       if (!file) return;
+      var seq = ++inspectSeq;
+      var prevPresetId = activePresetId();
+      cancelActiveRace();
+      labState.analysis = { kind: "None" };
+      labState.workload = {
+        kind: "InspectingFile",
+        seq: seq,
+        fileName: file.name || "file",
+        fileSize: file.size || 0,
+        prevPresetId: prevPresetId
+      };
+      render();
+
       inspectLocalFile(file).then(function (info) {
-        localFileInfo = info;
-        dropTitle.textContent = t("lab.drop.loaded", { name: info.name, size: formatBytes(info.size) });
-        dropSub.textContent = t("lab.drop.detail", {
-          kind: info.kind,
-          hash: info.hash,
-          hashMs: info.hashMs,
-          meta: info.meta
-        });
+        if (labState.workload.kind !== "InspectingFile" || labState.workload.seq !== seq) return;
+        labState.workload = { kind: "LocalFile", info: info, fallbackPresetId: prevPresetId };
+        render();
+        runSelected();
+      }).catch(function () {
+        if (labState.workload.kind !== "InspectingFile" || labState.workload.seq !== seq) return;
+        labState.workload = { kind: "Preset", presetId: prevPresetId };
+        render();
         runSelected();
       });
     }
 
     presetBtns.forEach(function (btn) {
       btn.addEventListener("click", function () {
-        localFileInfo = null;
-        dropTitle.textContent = t("lab.drop.title");
-        dropSub.textContent = t("lab.drop.sub");
-        currentPreset = btn.getAttribute("data-lab-preset") || "range50";
-        presetBtns.forEach(function (b) {
-          var active = b === btn;
-          b.classList.toggle("is-active", active);
-          b.setAttribute("aria-pressed", active ? "true" : "false");
-        });
+        var nextPreset = btn.getAttribute("data-lab-preset") || "range50";
+        if (!PRESETS[nextPreset]) nextPreset = "range50";
+        // Invalidate any in-flight file inspection so slow SHA-256 cannot clobber this selection.
+        inspectSeq += 1;
+        if (fileInput) fileInput.value = "";
+        labState.workload = { kind: "Preset", presetId: nextPreset };
+        render();
         runSelected();
       });
     });
 
-    lanesInput.addEventListener("input", function () {
-      lanesVal.textContent = lanesInput.value;
-      scene.setState({ lanes: Number(lanesInput.value) || 8 });
-    });
-
-    runBtn.addEventListener("click", runSelected);
-
-    fileInput.addEventListener("change", function () {
-      if (fileInput.files && fileInput.files[0]) handleDroppedFile(fileInput.files[0]);
-    });
-
-    ["dragenter", "dragover"].forEach(function (evName) {
-      dropzone.addEventListener(evName, function (ev) {
-        ev.preventDefault();
-        dropzone.classList.add("is-dragover");
+    if (lanesInput) {
+      lanesInput.addEventListener("input", function () {
+        labState.lanes = Math.max(2, Math.min(16, Number(lanesInput.value) || 8));
+        if (lanesVal) lanesVal.textContent = String(labState.lanes);
+        if (labState.race.kind === "StaticReduced") {
+          applyStaticReducedRace(labState.race.cfg);
+        } else {
+          scene.setState({ lanes: labState.lanes });
+        }
       });
-    });
-    ["dragleave", "drop"].forEach(function (evName) {
-      dropzone.addEventListener(evName, function (ev) {
-        ev.preventDefault();
-        dropzone.classList.remove("is-dragover");
-      });
-    });
-    dropzone.addEventListener("drop", function (ev) {
-      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]) {
-        handleDroppedFile(ev.dataTransfer.files[0]);
-      }
-    });
+    }
 
-    syncLabels();
+    if (liveToggle) {
+      liveToggle.addEventListener("change", function () {
+        if (labState.daemon.kind !== "Online") return;
+        labState.daemon = { kind: "Online", liveEnabled: Boolean(liveToggle.checked) };
+        render();
+      });
+    }
+
+    if (runBtn) runBtn.addEventListener("click", runSelected);
+
+    if (fileInput) {
+      fileInput.addEventListener("change", function () {
+        if (fileInput.files && fileInput.files[0]) {
+          handleDroppedFile(fileInput.files[0]);
+        }
+      });
+    }
+
+    if (dropzone) {
+      dropzone.addEventListener("dragenter", function (ev) {
+        ev.preventDefault();
+        labState.dragDepth += 1;
+        render();
+      });
+      dropzone.addEventListener("dragover", function (ev) {
+        ev.preventDefault();
+      });
+      dropzone.addEventListener("dragleave", function (ev) {
+        ev.preventDefault();
+        labState.dragDepth = Math.max(0, labState.dragDepth - 1);
+        render();
+      });
+      dropzone.addEventListener("drop", function (ev) {
+        ev.preventDefault();
+        labState.dragDepth = 0;
+        render();
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]) {
+          handleDroppedFile(ev.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    if (webgl && typeof webgl.onReducedMotionChange === "function") {
+      webgl.onReducedMotionChange(function (isReduced) {
+        if (isReduced && labState.race.kind === "Animating") {
+          applyStaticReducedRace(labState.race.cfg);
+        }
+      });
+    }
+
+    syncSceneLabels();
+    render();
     probeLocalDaemon();
-    animateRace({ sizeMiB: 50, baseMs: 989, fastMs: 101, bootMs: 216, chunks: 16 });
-    return { syncLabels: syncLabels, updateDaemonLabel: function () {
-      daemonStatus.textContent = daemonOnline ? t("lab.daemon.online") : t("lab.daemon.offline");
-    } };
+    startRace(buildBrowserRaceConfig());
+
+    return {
+      syncLabels: function () {
+        syncSceneLabels();
+        render();
+      }
+    };
   }
 
   /* =========================================================================
@@ -530,8 +910,10 @@
     var linkEl = document.getElementById("surface-link");
     var current = "cli";
 
-    function select(key) {
-      current = SURFACES[key] ? key : "cli";
+    function select(key, userTriggered) {
+      var next = SURFACES[key] ? key : "cli";
+      var changed = next !== current;
+      current = next;
       var info = SURFACES[current];
       tabs.forEach(function (tab) {
         tab.setAttribute("aria-selected", tab.getAttribute("data-surface") === current ? "true" : "false");
@@ -540,7 +922,12 @@
         pane.hidden = pane.getAttribute("data-pane") !== current;
       });
       if (pathEl) pathEl.textContent = info.path;
-      if (copyBtn) copyBtn.setAttribute("data-copy-text", info.copy);
+      if (copyBtn) {
+        copyBtn.setAttribute("data-copy-text", info.copy);
+        if (userTriggered && changed) {
+          resetCopyButton(copyBtn);
+        }
+      }
       if (linkEl) {
         linkEl.setAttribute("href", info.href);
         linkEl.textContent = t(info.label);
@@ -549,11 +936,11 @@
 
     tabs.forEach(function (tab) {
       tab.addEventListener("click", function () {
-        select(tab.getAttribute("data-surface"));
+        select(tab.getAttribute("data-surface"), true);
       });
     });
-    select("cli");
-    return { refresh: function () { select(current); } };
+    select("cli", false);
+    return { refresh: function () { select(current, false); } };
   }
 
   function init() {
@@ -567,16 +954,24 @@
 
     function applyI18n() {
       if (ui) ui.translateDom(dict);
-      if (lab) {
-        lab.syncLabels();
-        lab.updateDaemonLabel();
-      }
+      renderAllCopyButtons();
+      if (lab) lab.syncLabels();
       if (pipe) pipe.refresh();
       if (surf) surf.refresh();
     }
 
     applyI18n();
-    if (ui) ui.onChange(applyI18n);
+    if (ui) {
+      if (typeof ui.onLangChange === "function") {
+        ui.onLangChange(function () {
+          applyI18n();
+        });
+      } else if (typeof ui.onChange === "function") {
+        ui.onChange(function (_state, detail) {
+          if (!detail || detail.langChanged) applyI18n();
+        });
+      }
+    }
   }
 
   if (document.readyState === "loading") {
