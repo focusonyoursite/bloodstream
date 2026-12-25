@@ -62,24 +62,98 @@ priv fn track_matches_langs(lang: str, patterns: Vec<str>) -> bool {
     included
 }
 
+/// Explicit state machine for subtitle track selection.
+@derive(Eq, Show)
+pub enum SubtitleSelection {
+    Disabled
+    ManualOnly { patterns: Vec<str> }
+    AutoOnly { patterns: Vec<str> }
+    ManualAndAuto { patterns: Vec<str> }
+}
+
+/// Explicit policy for output subtitle format handling.
+@derive(Eq, Show)
+pub enum SubtitleFormatPolicy {
+    KeepOriginal
+    ConvertToSrt
+    PreferExt(str)
+}
+
+/// Classified subtitle payload based on content sniffing and track metadata.
+@derive(Eq, Show)
+pub enum SubtitlePayload {
+    WebVtt(str)
+    Srt(str)
+    Other { ext: str, body: str }
+}
+
+/// Resolved output extension and content after applying `SubtitleFormatPolicy` to `SubtitlePayload`.
+@derive(Eq, Show)
+pub struct ResolvedSubtitle {
+    pub ext: str
+    pub content: str
+}
+
+/// Written subtitle file paired with its language metadata.
+@derive(Eq, Show)
+pub struct DownloadedSubtitle {
+    pub path: str
+    pub lang: str
+    pub is_auto: bool
+}
+
+/// Derive a typed `SubtitleSelection` from `DownloadOptions`.
+pub fn subtitle_selection_from_options(options: model.DownloadOptions) -> SubtitleSelection {
+    if !options.write_subs && !options.write_auto_subs {
+        return .Disabled
+    }
+    let patterns: Vec<str> = if options.sub_langs.is_empty() {
+        ["en.*"]
+    } else {
+        options.sub_langs.clone()
+    }
+    if options.write_subs && options.write_auto_subs {
+        .ManualAndAuto { patterns }
+    } else if options.write_subs {
+        .ManualOnly { patterns }
+    } else {
+        .AutoOnly { patterns }
+    }
+}
+
+/// Parse `--sub-format` into a typed `SubtitleFormatPolicy`.
+pub fn subtitle_format_policy(raw: str) -> SubtitleFormatPolicy {
+    let req = normalize_ext(raw)
+    if req.is_empty() || req == "best" {
+        .KeepOriginal
+    } else if req == "srt" {
+        .ConvertToSrt
+    } else {
+        .PreferExt(req)
+    }
+}
+
+priv fn selection_matches_track(selection: SubtitleSelection, track: model.SubtitleTrack) -> bool {
+    match selection {
+        .Disabled => false
+        .ManualOnly { patterns } => !track.is_auto && track_matches_langs(track.lang, patterns)
+        .AutoOnly { patterns } => track.is_auto && track_matches_langs(track.lang, patterns)
+        .ManualAndAuto { patterns } => track_matches_langs(track.lang, patterns)
+    }
+}
+
 /// Select subtitle tracks matching `opts.write_subs`, `opts.write_auto_subs`, and `opts.sub_langs`.
 /// When `opts.sub_langs` is empty, defaults to `["en.*"]`. Supports `"all"`, wildcards (`"en.*"`),
 /// and exclusions prefixed with `"-"` (e.g. `"-live_chat"`).
 pub fn select_subtitles(tracks: Vec<model.SubtitleTrack>, opts: model.DownloadOptions) -> Vec<model.SubtitleTrack> {
-    if !opts.write_subs && !opts.write_auto_subs {
+    let selection = subtitle_selection_from_options(opts)
+    if selection is .Disabled {
         return []
-    }
-    let patterns: Vec<str> = if opts.sub_langs.is_empty() {
-        ["en.*"]
-    } else {
-        opts.sub_langs.clone()
     }
     let out: Vec<model.SubtitleTrack> = []
     let seen: Vec<str> = []
     for t in tracks {
-        if t.is_auto && !opts.write_auto_subs { continue }
-        if !t.is_auto && !opts.write_subs { continue }
-        if !track_matches_langs(t.lang, patterns) { continue }
+        if !selection_matches_track(selection, t) { continue }
         let kind = if t.is_auto { "a" } else { "m" }
         let key = "$kind:${model.ascii_lower(t.lang)}:${t.url}"
         if seen.contains(key) { continue }
@@ -273,48 +347,194 @@ priv fn build_sub_request(url: str, info: model.MediaInfo, opts: model.DownloadO
         .with_proxy(opts.proxy)
 }
 
-/// Download selected subtitle tracks next to `base_path`, converting WebVTT to SRT
-/// when `opts.sub_format == "srt"`. Returns the list of written subtitle file paths.
-pub fn download_subtitles(info: model.MediaInfo, base_path: str, opts: model.DownloadOptions) -> Vec<str> needs { model.HttpTransport, std.sys.Fs } fails { model.AppError } {
-    let selected = select_subtitles(info.subtitles, opts)
-    let written: Vec<str> = []
+priv fn looks_like_srt(trimmed: str) -> bool {
+    if trimmed.is_empty() { return false }
+    if trimmed.starts_with("WEBVTT")
+        || trimmed.starts_with("<")
+        || trimmed.starts_with("[Script Info]")
+        || trimmed.starts_with("{") {
+        return false
+    }
+    let normalized = normalize_newlines(trimmed)
+    let lines = normalized.split("\n")
+    for line in lines {
+        if line.contains("-->") && line.contains(",") {
+            return true
+        }
+    }
+    false
+}
+
+priv fn looks_like_ttml(trimmed: str) -> bool {
+    let lower = model.ascii_lower(trimmed)
+    lower.starts_with("<?xml") || lower.starts_with("<tt") || lower.starts_with("<transcript")
+}
+
+priv fn looks_like_ass(trimmed: str) -> bool {
+    trimmed.starts_with("[Script Info]")
+        || trimmed.starts_with("[V4+ Styles]")
+        || trimmed.starts_with("[V4 Styles]")
+}
+
+/// Sniff and classify a downloaded subtitle payload into `WebVtt`, `Srt`, or `Other`.
+pub fn classify_subtitle_payload(track_ext: str, body: str) -> SubtitlePayload {
+    let ext = normalize_ext(track_ext)
+    let trimmed = strip_utf8_bom(body).trim()
+    if trimmed.starts_with("WEBVTT") {
+        return .WebVtt(body.clone())
+    }
+    if looks_like_ttml(trimmed) {
+        let actual_ext = if !ext.is_empty() && ext != "srt" && ext != "vtt" { ext } else { "ttml" }
+        return .Other { ext: actual_ext, body: body.clone() }
+    }
+    if looks_like_ass(trimmed) {
+        let actual_ext = if ext == "ssa" { "ssa" } else { "ass" }
+        return .Other { ext: actual_ext, body: body.clone() }
+    }
+    if looks_like_srt(trimmed) {
+        return .Srt(body.clone())
+    }
+    if ext == "vtt" && !trimmed.starts_with("<") && !trimmed.starts_with("{") && !trimmed.starts_with("[") {
+        return .WebVtt(body.clone())
+    }
+    if ext == "srt" && trimmed.contains("-->") && !trimmed.starts_with("<") && !trimmed.starts_with("{") && !trimmed.starts_with("[") {
+        return .Srt(body.clone())
+    }
+    let fallback_ext = if ext == "srt" {
+        if trimmed.starts_with("<") { "xml" } else { "" }
+    } else {
+        ext
+    }
+    .Other { ext: fallback_ext, body: body.clone() }
+}
+
+/// Apply `policy` to `payload`, converting WebVTT to SRT when requested and refusing
+/// to write raw non-VTT/non-SRT formats (such as TTML or ASS) under a `.srt` extension.
+pub fn resolve_subtitle_output(payload: SubtitlePayload, policy: SubtitleFormatPolicy) -> ResolvedSubtitle {
+    match payload {
+        .WebVtt(body) => match policy {
+            .ConvertToSrt => ResolvedSubtitle { ext: "srt", content: vtt_to_srt(body) }
+            .KeepOriginal => ResolvedSubtitle { ext: "vtt", content: body.clone() }
+            .PreferExt(_) => ResolvedSubtitle { ext: "vtt", content: body.clone() }
+        }
+        .Srt(body) => ResolvedSubtitle { ext: "srt", content: body.clone() }
+        .Other { ext, body } => {
+            let clean_ext = normalize_ext(ext)
+            let out_ext = match policy {
+                .KeepOriginal => if !clean_ext.is_empty() { clean_ext } else { "sub" }
+                .ConvertToSrt => if !clean_ext.is_empty() && clean_ext != "srt" { clean_ext } else { "sub" }
+                .PreferExt(req) => {
+                    if !clean_ext.is_empty() {
+                        clean_ext
+                    } else if !req.is_empty() && req != "srt" {
+                        req.clone()
+                    } else {
+                        "sub"
+                    }
+                }
+            }
+            ResolvedSubtitle { ext: out_ext, content: body.clone() }
+        }
+    }
+}
+
+priv fn safe_sub_lang(lang: str) -> str {
+    if lang.is_empty() { "" } else { model.sanitize_filename(lang) }
+}
+
+priv fn unique_subtitle_path(
+    stem: str,
+    safe_lang: str,
+    is_auto: bool,
+    manual_langs: Vec<str>,
+    out_ext: str,
+    mut used_paths: Vec<str>,
+) -> str {
+    let norm_lang = model.ascii_lower(safe_lang)
+    let needs_auto_tag = is_auto && manual_langs.contains(norm_lang)
+    let base = if safe_lang.is_empty() {
+        if needs_auto_tag { "$stem.auto" } else { stem.clone() }
+    } else if needs_auto_tag {
+        "$stem.$safe_lang.auto"
+    } else {
+        "$stem.$safe_lang"
+    }
+    let candidate = "$base.$out_ext"
+    let suffix = 2u64
+    while used_paths.contains(model.ascii_lower(candidate)) {
+        candidate = "$base.$suffix.$out_ext"
+        suffix += 1
+    }
+    used_paths.push(model.ascii_lower(candidate))
+    candidate
+}
+
+priv fn download_selected_subtitles(
+    info: model.MediaInfo,
+    stem: str,
+    selected: Vec<model.SubtitleTrack>,
+    options: model.DownloadOptions,
+    cleanup_on_error: bool,
+) -> Vec<DownloadedSubtitle> needs { model.HttpTransport, std.sys.Fs } fails { model.AppError } {
+    let written: Vec<DownloadedSubtitle> = []
     if selected.is_empty() {
         return written
     }
-    let stem = path_stem(base_path)
-    let req_fmt = normalize_ext(opts.sub_format)
-    let use_req_fmt = !req_fmt.is_empty() && req_fmt != "best"
-    for track in selected {
-        let req = build_sub_request(track.url, info, opts)
-        let resp = model.HttpTransport.send(req)?
-        if !resp.is_ok() {
-            fail model.http_status_err(resp.status, "failed to download subtitle ${track.lang}")
+    let manual_langs: Vec<str> = []
+    for t in selected {
+        if !t.is_auto {
+            let norm = model.ascii_lower(safe_sub_lang(t.lang))
+            if !manual_langs.contains(norm) {
+                manual_langs.push(norm)
+            }
         }
-        let body = resp.text()?
-        let track_ext = normalize_ext(track.ext)
-        let target_ext: view str = if use_req_fmt {
-            req_fmt
-        } else if !track_ext.is_empty() {
-            track_ext
-        } else {
-            "vtt"
+    }
+    let policy = subtitle_format_policy(options.sub_format)
+    let used_paths: Vec<str> = []
+    try {
+        for track in selected {
+            let req = build_sub_request(track.url, info, options)
+            let resp = model.HttpTransport.send(req)?
+            if !resp.is_ok() {
+                fail model.http_status_err(resp.status, "failed to download subtitle ${track.lang}")
+            }
+            let body = resp.text()?
+            let payload = classify_subtitle_payload(track.ext, body)
+            let resolved = resolve_subtitle_output(payload, policy)
+            let safe_lang = safe_sub_lang(track.lang)
+            let out_path = unique_subtitle_path(stem, safe_lang, track.is_auto, manual_langs, resolved.ext, mut used_paths)
+            std.sys.write_text(out_path, resolved.content) catch {
+                std.sys.IoError { path, .. } => fail model.io_err("failed to write subtitle file $path")
+            }
+            written.push(DownloadedSubtitle {
+                path: out_path,
+                lang: track.lang.clone(),
+                is_auto: track.is_auto,
+            })
         }
-        let trimmed = strip_utf8_bom(body).trim()
-        let content = if target_ext == "srt" && (track_ext == "vtt" || trimmed.starts_with("WEBVTT")) {
-            vtt_to_srt(body)
-        } else {
-            body
+    } catch {
+        e => {
+            if cleanup_on_error {
+                for item in written {
+                    remove_quiet(item.path)
+                }
+            }
+            fail e
         }
-        let safe_lang = if track.lang.is_empty() { "" } else { model.sanitize_filename(track.lang) }
-        let out_path = if safe_lang.is_empty() {
-            "$stem.$target_ext"
-        } else {
-            "$stem.$safe_lang.$target_ext"
-        }
-        std.sys.write_text(out_path, content) catch {
-            std.sys.IoError { path, .. } => fail model.io_err("failed to write subtitle file $path")
-        }
-        written.push(out_path)
     }
     written
+}
+
+/// Download selected subtitle tracks next to `base_path`, converting WebVTT to SRT
+/// when `opts.sub_format == "srt"` while disambiguating manual/auto collisions and
+/// preserving original extensions for non-VTT formats.
+pub fn download_subtitles(info: model.MediaInfo, base_path: str, opts: model.DownloadOptions) -> Vec<str> needs { model.HttpTransport, std.sys.Fs } fails { model.AppError } {
+    let selected = select_subtitles(info.subtitles, opts)
+    let stem = path_stem(base_path)
+    let items = download_selected_subtitles(info, stem, selected, opts, false)?
+    let paths: Vec<str> = []
+    for item in items {
+        paths.push(item.path.clone())
+    }
+    paths
 }

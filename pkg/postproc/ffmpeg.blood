@@ -206,6 +206,54 @@ pub fn build_merge_args(video_path: str, audio_path: str, out_path: str, contain
     args
 }
 
+/// Audio quality specification for FFmpeg audio extraction.
+@derive(Copy, Eq, Show)
+pub enum AudioQuality {
+    Default
+    Best
+    Vbr(u8)
+    BitrateKbps(u32)
+}
+
+/// Target codec/container configuration for FFmpeg audio extraction.
+@derive(Copy, Eq, Show)
+pub enum AudioTarget {
+    BestCopy
+    Mp3(AudioQuality)
+    Aac { m4a: bool, quality: AudioQuality }
+    Opus(AudioQuality)
+    Vorbis(AudioQuality)
+    Flac
+    Wav
+}
+
+/// Policy controlling whether media tags and/or chapter markers are embedded.
+@derive(Copy, Eq, Show)
+pub enum MetadataPolicy {
+    None
+    TagsOnly
+    ChaptersOnly
+    TagsAndChapters
+}
+
+/// Resolve `MetadataPolicy` from `--embed-metadata` and `--embed-chapters` flags.
+priv fn resolve_metadata_policy(embed_metadata: bool, embed_chapters: bool) -> MetadataPolicy {
+    if embed_metadata && embed_chapters {
+        .TagsAndChapters
+    } else if embed_metadata {
+        .TagsOnly
+    } else if embed_chapters {
+        .ChaptersOnly
+    } else {
+        .None
+    }
+}
+
+/// Derive a typed `MetadataPolicy` from `DownloadOptions`.
+pub fn metadata_policy_from_options(options: model.DownloadOptions) -> MetadataPolicy {
+    resolve_metadata_policy(options.embed_metadata, options.embed_chapters)
+}
+
 priv fn is_ascii_digits(s: str) -> bool {
     if s.is_empty() { return false }
     for i in 0..s.len() {
@@ -217,67 +265,137 @@ priv fn is_ascii_digits(s: str) -> bool {
     true
 }
 
-priv fn is_default_audio_quality(raw: str) -> bool {
-    let q = model.ascii_lower(raw.trim())
-    q.is_empty() || q == "5" || q == "best" || q == "default"
+priv fn clamp_kbps(n: u64) -> u32 {
+    if n > std.u32.MAX.to_u64() {
+        std.u32.MAX
+    } else {
+        n.to_u32()
+    }
 }
 
-/// Parse audio quality into `(is_bitrate, value_str)`. Bitrates look like `"192k"`.
-priv fn parse_audio_quality(raw: str) -> (bool, str) {
+/// Parse an `--audio-quality` string into a typed `AudioQuality`.
+/// Supports `"default"`/`""`, `"best"`, VBR `0`..`10` (0 = best, 10 = worst), and bitrates like `"192k"`/`"192kbps"`/`"192"`.
+pub fn parse_audio_quality(raw: str) -> AudioQuality {
     let q = model.ascii_lower(raw.trim())
-    if q.is_empty() || q == "best" || q == "default" {
-        return (false, "5")
+    if q.is_empty() || q == "default" {
+        return .Default
+    }
+    if q == "best" {
+        return .Best
     }
     if q.ends_with("kbps") && q.len() > 4 {
         let num = q[0..(q.len() - 4)].trim()
         if is_ascii_digits(num) {
-            return (true, "${num}k")
+            let n = std.num.parse_u64(num) ?? 0u64
+            if n > 0 {
+                return .BitrateKbps(clamp_kbps(n))
+            }
+            return .Default
         }
     }
     if q.ends_with("k") && q.len() > 1 {
         let num = q[0..(q.len() - 1)].trim()
         if is_ascii_digits(num) {
-            return (true, "${num}k")
+            let n = std.num.parse_u64(num) ?? 0u64
+            if n > 0 {
+                return .BitrateKbps(clamp_kbps(n))
+            }
+            return .Default
         }
     }
     if is_ascii_digits(q) {
         let n = std.num.parse_u64(q) ?? 5u64
         if n > 10 {
-            return (true, "${n}k")
+            return .BitrateKbps(clamp_kbps(n))
         }
-        return (false, "$n")
+        return .Vbr(n.to_u8())
     }
-    (false, "5")
+    .Default
 }
 
-priv fn vbr_to_bitrate(vbr_str: str) -> str {
-    let q = std.num.parse_u64(vbr_str) ?? 5u64
-    if q == 0 { return "256k" }
-    if q == 1 { return "224k" }
-    if q == 2 { return "192k" }
-    if q == 3 { return "160k" }
-    if q == 4 { return "144k" }
-    if q == 5 { return "128k" }
-    if q == 6 { return "112k" }
-    if q == 7 { return "96k" }
-    if q == 8 { return "80k" }
-    if q == 9 { return "64k" }
+/// Parse `--audio-format` and `--audio-quality` into a validated `AudioTarget`.
+/// Returns `model.config_err` on unrecognized audio formats instead of silently copying.
+pub fn parse_audio_target(audio_format: str, audio_quality: str) -> AudioTarget fails { model.AppError } {
+    let fmt = normalize_ext(audio_format)
+    let quality = parse_audio_quality(audio_quality)
+    if fmt.is_empty() || fmt == "best" {
+        return .BestCopy
+    }
+    if fmt == "mp3" {
+        return .Mp3(quality)
+    }
+    if fmt == "m4a" {
+        return .Aac { m4a: true, quality }
+    }
+    if fmt == "aac" {
+        return .Aac { m4a: false, quality }
+    }
+    if fmt == "opus" {
+        return .Opus(quality)
+    }
+    if fmt == "vorbis" || fmt == "ogg" {
+        return .Vorbis(quality)
+    }
+    if fmt == "flac" {
+        return .Flac
+    }
+    if fmt == "wav" {
+        return .Wav
+    }
+    fail model.config_err("unsupported audio format '$audio_format' (expected best, mp3, m4a, aac, opus, vorbis, ogg, flac, or wav)")
+}
+
+priv fn audio_quality_allows_copy(quality: AudioQuality) -> bool {
+    match quality {
+        .Default => true
+        .Best => true
+        .Vbr(n) => n == 0 || n == 5
+        .BitrateKbps(_) => false
+    }
+}
+
+priv fn vbr_to_bitrate(vbr: u8) -> str {
+    if vbr == 0 { return "256k" }
+    if vbr == 1 { return "224k" }
+    if vbr == 2 { return "192k" }
+    if vbr == 3 { return "160k" }
+    if vbr == 4 { return "144k" }
+    if vbr == 5 { return "128k" }
+    if vbr == 6 { return "112k" }
+    if vbr == 7 { return "96k" }
+    if vbr == 8 { return "80k" }
+    if vbr == 9 { return "64k" }
     "48k"
 }
 
-priv fn source_matches_audio_format(src_ext: str, fmt: str) -> bool {
-    if fmt == "best" { return true }
-    if src_ext.is_empty() { return false }
-    if src_ext == fmt { return true }
-    if (src_ext == "ogg" || src_ext == "oga") && fmt == "vorbis" { return true }
-    if src_ext == "vorbis" && fmt == "ogg" { return true }
-    false
+priv fn audio_quality_to_bitrate(quality: AudioQuality) -> str {
+    match quality {
+        .Default => vbr_to_bitrate(5u8)
+        .Best => vbr_to_bitrate(0u8)
+        .Vbr(n) => vbr_to_bitrate(n)
+        .BitrateKbps(kbps) => "${kbps}k"
+    }
 }
 
-/// Build FFmpeg args for audio extraction (`mp3`, `m4a`, `opus`, `flac`, `wav`, `aac`, `vorbis`, `best`).
-pub fn build_extract_audio_args(in_path: str, out_path: str, audio_format: str, audio_quality: str) -> Vec<str> {
-    let fmt = normalize_ext(audio_format)
-    let target = if fmt.is_empty() { "best" } else { fmt }
+priv fn source_allows_audio_copy(src_ext: str, target: AudioTarget) -> bool {
+    match target {
+        .BestCopy => true
+        .Mp3(quality) => src_ext == "mp3" && audio_quality_allows_copy(quality)
+        .Aac { m4a, quality } => {
+            let ext_matches = if m4a { src_ext == "m4a" } else { src_ext == "aac" }
+            ext_matches && audio_quality_allows_copy(quality)
+        }
+        .Opus(quality) => src_ext == "opus" && audio_quality_allows_copy(quality)
+        .Vorbis(quality) => {
+            (src_ext == "ogg" || src_ext == "oga" || src_ext == "vorbis") && audio_quality_allows_copy(quality)
+        }
+        .Flac => src_ext == "flac"
+        .Wav => src_ext == "wav"
+    }
+}
+
+/// Build FFmpeg args for a validated `AudioTarget`.
+pub fn build_extract_audio_args_for_target(in_path: str, out_path: str, target: AudioTarget) -> Vec<str> {
     let src_ext = path_ext(in_path)
     let args: Vec<str> = [
         "-y",
@@ -288,65 +406,104 @@ pub fn build_extract_audio_args(in_path: str, out_path: str, audio_format: str, 
         in_path.clone(),
         "-vn",
     ]
-    if target == "best" || (source_matches_audio_format(src_ext, target) && is_default_audio_quality(audio_quality)) {
+    if source_allows_audio_copy(src_ext, target) {
         args.push("-c:a")
         args.push("copy")
-        if is_mp4_family(path_ext(out_path)) || target == "m4a" {
+        let target_is_m4a = match target {
+            .Aac { m4a, .. } => m4a
+            _ => false
+        }
+        if is_mp4_family(path_ext(out_path)) || target_is_m4a {
             args.push("-movflags")
             args.push("+faststart")
         }
         args.push(out_path.clone())
         return args
     }
-    let (is_bitrate, qval) = parse_audio_quality(audio_quality)
-    if target == "mp3" {
-        args.push("-c:a")
-        args.push("libmp3lame")
-        if is_bitrate {
+    match target {
+        .BestCopy => {
+            args.push("-c:a")
+            args.push("copy")
+        }
+        .Mp3(quality) => {
+            args.push("-c:a")
+            args.push("libmp3lame")
+            match quality {
+                .Default => {
+                    args.push("-q:a")
+                    args.push("5")
+                }
+                .Best => {
+                    args.push("-q:a")
+                    args.push("0")
+                }
+                .Vbr(n) => {
+                    args.push("-q:a")
+                    args.push("$n")
+                }
+                .BitrateKbps(kbps) => {
+                    args.push("-b:a")
+                    args.push("${kbps}k")
+                }
+            }
+        }
+        .Aac { m4a, quality } => {
+            args.push("-c:a")
+            args.push("aac")
             args.push("-b:a")
-            args.push(qval)
-        } else {
-            args.push("-q:a")
-            args.push(qval)
+            args.push(audio_quality_to_bitrate(quality))
+            if m4a {
+                args.push("-movflags")
+                args.push("+faststart")
+            }
         }
-    } else if target == "m4a" || target == "aac" {
-        args.push("-c:a")
-        args.push("aac")
-        args.push("-b:a")
-        args.push(if is_bitrate { qval } else { vbr_to_bitrate(qval) })
-        if target == "m4a" {
-            args.push("-movflags")
-            args.push("+faststart")
-        }
-    } else if target == "opus" {
-        args.push("-c:a")
-        args.push("libopus")
-        args.push("-b:a")
-        args.push(if is_bitrate { qval } else { vbr_to_bitrate(qval) })
-    } else if target == "flac" {
-        args.push("-c:a")
-        args.push("flac")
-    } else if target == "wav" {
-        args.push("-c:a")
-        args.push("pcm_s16le")
-    } else if target == "vorbis" || target == "ogg" {
-        args.push("-c:a")
-        args.push("libvorbis")
-        if is_bitrate {
+        .Opus(quality) => {
+            args.push("-c:a")
+            args.push("libopus")
             args.push("-b:a")
-            args.push(qval)
-        } else {
-            let n = std.num.parse_u64(qval) ?? 5u64
-            let inv = if n >= 10 { 0u64 } else { 10u64 - n }
-            args.push("-q:a")
-            args.push("$inv")
+            args.push(audio_quality_to_bitrate(quality))
         }
-    } else {
-        args.push("-c:a")
-        args.push("copy")
+        .Vorbis(quality) => {
+            args.push("-c:a")
+            args.push("libvorbis")
+            match quality {
+                .Default => {
+                    args.push("-q:a")
+                    args.push("5")
+                }
+                .Best => {
+                    args.push("-q:a")
+                    args.push("10")
+                }
+                .Vbr(n) => {
+                    let inv = if n >= 10u8 { 0u8 } else { 10u8 - n }
+                    args.push("-q:a")
+                    args.push("$inv")
+                }
+                .BitrateKbps(kbps) => {
+                    args.push("-b:a")
+                    args.push("${kbps}k")
+                }
+            }
+        }
+        .Flac => {
+            args.push("-c:a")
+            args.push("flac")
+        }
+        .Wav => {
+            args.push("-c:a")
+            args.push("pcm_s16le")
+        }
     }
     args.push(out_path.clone())
     args
+}
+
+/// Build FFmpeg args for audio extraction (`mp3`, `m4a`, `opus`, `flac`, `wav`, `aac`, `vorbis`, `ogg`, `best`).
+/// Fails with `model.config_err` if `audio_format` is unrecognized.
+pub fn build_extract_audio_args(in_path: str, out_path: str, audio_format: str, audio_quality: str) -> Vec<str> fails { model.AppError } {
+    let target = parse_audio_target(audio_format, audio_quality)?
+    build_extract_audio_args_for_target(in_path, out_path, target)
 }
 
 /// Build FFmpeg args to remux streams into `target_ext` without re-encoding.
@@ -458,61 +615,82 @@ priv fn round_ms(secs: f64) -> u64 {
     (secs * 1000.0 + 0.5).to_u64()
 }
 
-/// Generate an `;FFMETADATA1` document containing media tags and millisecond chapters.
-pub fn build_metadata_file(info: model.MediaInfo, chapters: Vec<model.Chapter>) -> str {
+/// Generate an `;FFMETADATA1` document filtered by `policy` so `ChaptersOnly` never leaks `info` tags.
+pub fn build_metadata_file_for_policy(info: model.MediaInfo, chapters: Vec<model.Chapter>, policy: MetadataPolicy) -> str {
     let out = std.bytes.Bytes.with_capacity(256)
     out.push_str(";FFMETADATA1\n")
-    if !info.title.is_empty() {
-        out.push_str("title=")
-        out.push_str(escape_ffmetadata(info.title))
-        out.push_byte('\n')
+    let include_tags = match policy {
+        .TagsOnly => true
+        .TagsAndChapters => true
+        .None => false
+        .ChaptersOnly => false
     }
-    let artist = if !info.uploader.is_empty() { info.uploader.clone() } else { info.channel.clone() }
-    if !artist.is_empty() {
-        out.push_str("artist=")
-        out.push_str(escape_ffmetadata(artist))
-        out.push_byte('\n')
+    let include_chapters = match policy {
+        .ChaptersOnly => true
+        .TagsAndChapters => true
+        .None => false
+        .TagsOnly => false
     }
-    if !info.channel.is_empty() && info.channel != artist {
-        out.push_str("album_artist=")
-        out.push_str(escape_ffmetadata(info.channel))
-        out.push_byte('\n')
-    }
-    if !info.description.is_empty() {
-        out.push_str("comment=")
-        out.push_str(escape_ffmetadata(info.description))
-        out.push_byte('\n')
-    }
-    if !info.webpage_url.is_empty() {
-        out.push_str("purl=")
-        out.push_str(escape_ffmetadata(info.webpage_url))
-        out.push_byte('\n')
-    }
-    if !info.upload_date.is_empty() {
-        out.push_str("date=")
-        out.push_str(escape_ffmetadata(format_ffmetadata_date(info.upload_date)))
-        out.push_byte('\n')
-    }
-    for ch in chapters {
-        if ch.end_time <= ch.start_time && ch.start_time < 0.0 {
-            continue
+    if include_tags {
+        if !info.title.is_empty() {
+            out.push_str("title=")
+            out.push_str(escape_ffmetadata(info.title))
+            out.push_byte('\n')
         }
-        let start_ms = round_ms(ch.start_time)
-        let raw_end_ms = round_ms(ch.end_time)
-        let end_ms = if raw_end_ms > start_ms { raw_end_ms } else { start_ms + 1 }
-        out.push_str("\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=")
-        out.push_u64(start_ms)
-        out.push_str("\nEND=")
-        out.push_u64(end_ms)
-        out.push_str("\ntitle=")
-        out.push_str(escape_ffmetadata(ch.title))
-        out.push_byte('\n')
+        let artist = if !info.uploader.is_empty() { info.uploader.clone() } else { info.channel.clone() }
+        if !artist.is_empty() {
+            out.push_str("artist=")
+            out.push_str(escape_ffmetadata(artist))
+            out.push_byte('\n')
+        }
+        if !info.channel.is_empty() && info.channel != artist {
+            out.push_str("album_artist=")
+            out.push_str(escape_ffmetadata(info.channel))
+            out.push_byte('\n')
+        }
+        if !info.description.is_empty() {
+            out.push_str("comment=")
+            out.push_str(escape_ffmetadata(info.description))
+            out.push_byte('\n')
+        }
+        if !info.webpage_url.is_empty() {
+            out.push_str("purl=")
+            out.push_str(escape_ffmetadata(info.webpage_url))
+            out.push_byte('\n')
+        }
+        if !info.upload_date.is_empty() {
+            out.push_str("date=")
+            out.push_str(escape_ffmetadata(format_ffmetadata_date(info.upload_date)))
+            out.push_byte('\n')
+        }
+    }
+    if include_chapters {
+        for ch in chapters {
+            if ch.end_time <= ch.start_time && ch.start_time < 0.0 {
+                continue
+            }
+            let start_ms = round_ms(ch.start_time)
+            let raw_end_ms = round_ms(ch.end_time)
+            let end_ms = if raw_end_ms > start_ms { raw_end_ms } else { start_ms + 1 }
+            out.push_str("\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=")
+            out.push_u64(start_ms)
+            out.push_str("\nEND=")
+            out.push_u64(end_ms)
+            out.push_str("\ntitle=")
+            out.push_str(escape_ffmetadata(ch.title))
+            out.push_byte('\n')
+        }
     }
     out.to_str() ?? ";FFMETADATA1\n"
 }
 
-/// Build FFmpeg args to apply an `;FFMETADATA1` file (tags and chapters) with stream copy.
-pub fn build_embed_metadata_args(in_path: str, meta_path: str, out_path: str) -> Vec<str> {
+/// Generate an `;FFMETADATA1` document containing media tags and millisecond chapters.
+pub fn build_metadata_file(info: model.MediaInfo, chapters: Vec<model.Chapter>) -> str {
+    build_metadata_file_for_policy(info, chapters, .TagsAndChapters)
+}
+
+/// Build FFmpeg args to apply an `;FFMETADATA1` file according to `policy` with stream copy.
+pub fn build_embed_metadata_args_for_policy(in_path: str, meta_path: str, out_path: str, policy: MetadataPolicy) -> Vec<str> {
     let args: Vec<str> = [
         "-y",
         "-hide_banner",
@@ -524,19 +702,42 @@ pub fn build_embed_metadata_args(in_path: str, meta_path: str, out_path: str) ->
         meta_path.clone(),
         "-map",
         "0",
-        "-map_metadata",
-        "1",
-        "-map_chapters",
-        "1",
-        "-c",
-        "copy",
     ]
+    match policy {
+        .TagsAndChapters => {
+            args.push("-map_metadata")
+            args.push("1")
+            args.push("-map_chapters")
+            args.push("1")
+        }
+        .TagsOnly => {
+            args.push("-map_metadata")
+            args.push("1")
+        }
+        .ChaptersOnly => {
+            args.push("-map_metadata")
+            args.push("0")
+            args.push("-map_chapters")
+            args.push("1")
+        }
+        .None => {
+            args.push("-map_metadata")
+            args.push("0")
+        }
+    }
+    args.push("-c")
+    args.push("copy")
     if is_mp4_family(path_ext(out_path)) {
         args.push("-movflags")
         args.push("+faststart")
     }
     args.push(out_path.clone())
     args
+}
+
+/// Build FFmpeg args to apply an `;FFMETADATA1` file (tags and chapters) with stream copy.
+pub fn build_embed_metadata_args(in_path: str, meta_path: str, out_path: str) -> Vec<str> {
+    build_embed_metadata_args_for_policy(in_path, meta_path, out_path, .TagsAndChapters)
 }
 
 priv fn image_mime_for_path(path: str) -> str {
@@ -755,10 +956,16 @@ pub fn merge_streams(video_path: str, audio_path: str, out_path: str, container:
     out_path.clone()
 }
 
+/// Extract (and optionally transcode) audio from `in_path` to `out_path` using a validated `AudioTarget`.
+pub fn extract_audio_with_target(in_path: str, out_path: str, target: AudioTarget) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    run_ffmpeg(build_extract_audio_args_for_target(in_path, out_path, target))?
+    out_path.clone()
+}
+
 /// Extract (and optionally transcode) audio from `in_path` to `out_path`.
 pub fn extract_audio(in_path: str, out_path: str, audio_format: str, audio_quality: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
-    run_ffmpeg(build_extract_audio_args(in_path, out_path, audio_format, audio_quality))?
-    out_path.clone()
+    let target = parse_audio_target(audio_format, audio_quality)?
+    extract_audio_with_target(in_path, out_path, target)?
 }
 
 /// Remux `in_path` into `target_ext` at `out_path` without re-encoding.
@@ -773,23 +980,24 @@ pub fn recode_video(in_path: str, out_path: str, target_ext: str) -> str needs {
     out_path.clone()
 }
 
-/// Embed metadata tags and chapters into `out_path` via a temporary `;FFMETADATA1` file.
-pub fn embed_metadata_and_chapters(in_path: str, info: model.MediaInfo, chapters: Vec<model.Chapter>, out_path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+/// Embed metadata tags and/or chapters into `out_path` according to `policy` via a temporary `;FFMETADATA1` file.
+pub fn embed_metadata_with_policy(in_path: str, info: model.MediaInfo, chapters: Vec<model.Chapter>, out_path: str, policy: MetadataPolicy) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    if policy is .None {
+        return in_path.clone()
+    }
     let meta_path = "$out_path.ffmeta"
-    let content = build_metadata_file(info, chapters)
+    let content = build_metadata_file_for_policy(info, chapters, policy)
     std.sys.write_text(meta_path, content) catch {
         std.sys.IoError { path, .. } => fail model.io_err("failed to write metadata file $path")
     }
-    try {
-        run_ffmpeg(build_embed_metadata_args(in_path, meta_path, out_path))?
-    } catch {
-        e => {
-            remove_quiet(meta_path)
-            fail e
-        }
-    }
-    remove_quiet(meta_path)
+    defer remove_quiet(meta_path)
+    run_ffmpeg(build_embed_metadata_args_for_policy(in_path, meta_path, out_path, policy))?
     out_path.clone()
+}
+
+/// Embed metadata tags and chapters into `out_path` via a temporary `;FFMETADATA1` file.
+pub fn embed_metadata_and_chapters(in_path: str, info: model.MediaInfo, chapters: Vec<model.Chapter>, out_path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { model.AppError } {
+    embed_metadata_with_policy(in_path, info, chapters, out_path, .TagsAndChapters)?
 }
 
 /// Attach a thumbnail image to `in_path` and write the result to `out_path`.
