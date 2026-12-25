@@ -1,8 +1,8 @@
-/* Bloodstream Web App service worker: bypass /api/*, cache-first for static app shell. */
+/* Bloodstream Web App service worker: bypass /api/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v3";
+const CACHE_NAME = CACHE_PREFIX + "v4";
 
-const APP_SHELL = [
+const CORE_SHELL = [
   "./",
   "./index.html",
   "./app.css",
@@ -10,7 +10,10 @@ const APP_SHELL = [
   "./i18n-app.js",
   "./manifest.webmanifest",
   "../assets/tokens.css",
-  "../assets/theme-lang.js",
+  "../assets/theme-lang.js"
+];
+
+const OPTIONAL_ASSETS = [
   "../assets/fonts/anton-400.woff2",
   "../assets/fonts/ibm-plex-mono-400.woff2",
   "../assets/fonts/ibm-plex-mono-500.woff2",
@@ -23,16 +26,64 @@ const APP_SHELL = [
   "../assets/icons/icon-maskable-512.png"
 ];
 
+const SHELL_PATHNAMES = (function () {
+  const paths = new Set();
+  const list = CORE_SHELL.concat(OPTIONAL_ASSETS);
+  for (let i = 0; i < list.length; i++) {
+    try {
+      paths.add(new URL(list[i], self.location.href).pathname);
+    } catch (_) {}
+  }
+  return paths;
+})();
+
+const DOC_PATHNAMES = (function () {
+  const paths = new Set();
+  const docs = ["./", "./index.html"];
+  for (let i = 0; i < docs.length; i++) {
+    try {
+      paths.add(new URL(docs[i], self.location.href).pathname);
+    } catch (_) {}
+  }
+  return paths;
+})();
+
+function isApiPath(pathname) {
+  return pathname.indexOf("/api/") === 0 || pathname === "/api";
+}
+
+function isCacheableBasicResponse(res) {
+  return Boolean(res && res.status === 200 && res.type === "basic");
+}
+
+function matchOfflineShell() {
+  return caches.match("./index.html", { ignoreSearch: true }).then(function (shell) {
+    if (shell) return shell;
+    return caches.match("./", { ignoreSearch: true }).then(function (root) {
+      return root || Response.error();
+    });
+  }).catch(function () {
+    return Response.error();
+  });
+}
+
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return Promise.all(
-        APP_SHELL.map(function (assetUrl) {
-          return cache.add(assetUrl).catch(function () {
-            return null;
-          });
-        })
-      );
+      // Fail install if core shell precaching fails so skipWaiting never activates a broken shell.
+      return cache.addAll(CORE_SHELL).then(function () {
+        return Promise.all(
+          OPTIONAL_ASSETS.map(function (assetUrl) {
+            return cache.add(assetUrl).catch(function () {
+              return null;
+            });
+          })
+        );
+      }).catch(function (err) {
+        return caches.delete(CACHE_NAME).catch(function () {}).then(function () {
+          throw err;
+        });
+      });
     }).then(function () {
       return self.skipWaiting();
     })
@@ -70,34 +121,55 @@ self.addEventListener("fetch", function (event) {
   }
 
   // Bypass service worker for API calls so requests go directly to the daemon.
-  if (url.pathname.indexOf("/api/") === 0 || url.pathname === "/api") {
+  if (isApiPath(url.pathname)) {
     return;
   }
 
-  // Only cache same-origin static assets.
+  // Only handle same-origin static requests.
   if (url.origin !== self.location.origin) {
     return;
   }
 
+  // Network-first for navigations with offline shell fallback (ignoring unique ?url= query strings).
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        if (isCacheableBasicResponse(res) && DOC_PATHNAMES.has(url.pathname)) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then(function (cache) {
+            cache.put("./index.html", clone).catch(function () {});
+          }).catch(function () {});
+        }
+        return res;
+      }).catch(function () {
+        return matchOfflineShell();
+      })
+    );
+    return;
+  }
+
+  const isShellAsset = SHELL_PATHNAMES.has(url.pathname);
+  const stripQuery = isShellAsset || url.searchParams.has("url");
+  const cacheKey = stripQuery ? (url.origin + url.pathname) : req;
+
   event.respondWith(
-    caches.match(req).then(function (cached) {
+    caches.match(cacheKey, { ignoreSearch: stripQuery }).then(function (cached) {
       if (cached) {
         return cached;
       }
       return fetch(req).then(function (res) {
-        if (res && res.status === 200 && res.type === "basic") {
+        if (isCacheableBasicResponse(res)) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(req, clone).catch(function () {});
-          });
+            cache.put(cacheKey, clone).catch(function () {});
+          }).catch(function () {});
         }
         return res;
       }).catch(function () {
-        if (req.mode === "navigate") {
-          return caches.match("./index.html");
-        }
         return Response.error();
       });
+    }).catch(function () {
+      return Response.error();
     })
   );
 });

@@ -12,9 +12,17 @@
   var LANE_COUNT = 8;
   var MAX_LOCAL_HISTORY = 24;
   var MAX_RECENT_CMDS = 12;
+  var COPY_KEY_CLI = "cli";
+  var COPY_CLI_MS = 1800;
+  var COPY_ROW_MS = 1400;
 
   var ui = window.BloodstreamUI;
   var dict = window.BLOODSTREAM_APP_I18N || { en: {} };
+
+  var probeSeqCounter = 0;
+  var inspectSeqCounter = 0;
+  var downloadSubmitSeqCounter = 0;
+  var demoJobCounter = 0;
 
   function t(key, vars) {
     var lang = ui ? ui.getLang() : "en";
@@ -27,6 +35,10 @@
       });
     }
     return text;
+  }
+
+  function createAbortController() {
+    return typeof AbortController !== "undefined" ? new AbortController() : null;
   }
 
   function readStorage(key, fallback) {
@@ -256,20 +268,153 @@
     return sanitizeFilename(out) || ("output." + (targetExt || "mp4"));
   }
 
+  function nextDemoJobId() {
+    demoJobCounter += 1;
+    return "demo-" + Date.now().toString(36) + "-" + demoJobCounter.toString(36);
+  }
+
+  function normalizeStoredDemoJobs(rawList) {
+    var out = [];
+    var changed = false;
+    for (var i = 0; i < rawList.length && out.length < MAX_LOCAL_HISTORY; i++) {
+      var raw = rawList[i];
+      if (!raw || typeof raw !== "object") {
+        changed = true;
+        continue;
+      }
+      var status;
+      if (raw.status === "done") {
+        status = "done";
+      } else {
+        // Any persisted "running" demo job lost its timer on reload; normalize to "interrupted".
+        if (raw.status !== "interrupted") changed = true;
+        status = "interrupted";
+      }
+      var lanes = [];
+      for (var l = 0; l < LANE_COUNT; l++) {
+        var val = Array.isArray(raw.lanes) ? Number(raw.lanes[l]) : NaN;
+        lanes.push(isFinite(val) ? Math.min(100, Math.max(0, val)) : (status === "done" ? 100 : 0));
+      }
+      out.push({
+        id: raw.id ? String(raw.id) : ("demo-stored-" + i),
+        source: "demo",
+        title: String(raw.title || raw.url || "Demo transfer"),
+        url: String(raw.url || ""),
+        status: status,
+        timerId: null,
+        format: String(raw.format || ""),
+        output_path: String(raw.output_path || ""),
+        error: String(raw.error || ""),
+        started_at: Number(raw.started_at) || 0,
+        finished_at: Number(raw.finished_at) || 0,
+        lanes: lanes,
+        cmd: String(raw.cmd || ""),
+        totalBytes: Number(raw.totalBytes) || 0,
+        speedLabel: String(raw.speedLabel || "")
+      });
+    }
+    return { jobs: out, changed: changed };
+  }
+
+  function serializeDemoJob(job) {
+    return {
+      id: job.id,
+      title: job.title,
+      url: job.url,
+      status: job.status,
+      format: job.format,
+      output_path: job.output_path,
+      error: job.error,
+      started_at: job.started_at,
+      finished_at: job.finished_at,
+      lanes: job.lanes.slice(0, LANE_COUNT),
+      cmd: job.cmd,
+      totalBytes: job.totalBytes,
+      speedLabel: job.speedLabel
+    };
+  }
+
+  function normalizeDaemonJob(raw) {
+    var rawStatus = String(raw && raw.status ? raw.status : "running");
+    var status = (rawStatus === "done" || rawStatus === "failed") ? rawStatus : "running";
+    return {
+      id: String(raw && raw.id != null ? raw.id : ""),
+      source: "daemon",
+      title: String((raw && (raw.output_path || raw.url)) || ""),
+      url: String((raw && raw.url) || ""),
+      status: status,
+      format: String((raw && raw.format) || ""),
+      output_path: String((raw && raw.output_path) || ""),
+      error: String((raw && raw.error) || ""),
+      started_at: normalizeTimestampMs(raw && raw.started_at),
+      finished_at: normalizeTimestampMs(raw && raw.finished_at),
+      lanes: status === "done" ? [100, 100, 100, 100, 100, 100, 100, 100] : null,
+      cmd: "",
+      speedLabel: ""
+    };
+  }
+
+  var initialLocalLoad = normalizeStoredDemoJobs(readJsonStorage(STORAGE_HISTORY_KEY, []));
+
   var state = {
-    daemonUrl: "",
     daemonOverride: readStorage(STORAGE_DAEMON_KEY, ""),
-    daemonConnected: false,
-    daemonInfo: null,
-    pollTimer: null,
-    demoTimers: {},
-    deferredPrompt: null,
+
+    // AE-1: DaemonConnection =
+    //   { status: "checking", targetUrl, probeSeq, abort }
+    // | { status: "connected", url, info, jobs, pollPhase, pollSeq, pollTimer, pollAbort }
+    // | { status: "demo", lastUrl, reason }
+    daemon: {
+      status: "checking",
+      targetUrl: DEFAULT_DAEMON_URL,
+      probeSeq: 0,
+      abort: null
+    },
+
+    // AE-1: DaemonPopover =
+    //   { open: false }
+    // | { open: true, draftUrl, dirty, validationKey }
+    popover: { open: false },
+
+    // AE-2: InspectState =
+    //   { status: "idle" }
+    // | { status: "inspecting", requestId, url, abort, prevMedia, prevInspectedUrl }
+    // | { status: "ready", url, inspectedUrl, media, stale }
+    inspect: { status: "idle" },
+
+    // AE-2: FormatSelection =
+    //   { kind: "auto", videoId, audioId }
+    // | { kind: "1080p", videoId, audioId }
+    // | { kind: "audio_extract", codec, audioId }
+    // | { kind: "custom_muxed", formatId }
+    // | { kind: "custom_pair", videoId, audioId }
+    // | { kind: "custom_audio_only", audioId }
+    // | { kind: "custom_empty" }
+    selection: { kind: "auto", videoId: null, audioId: null },
+
+    // AE-3: DownloadSubmitState =
+    //   { status: "idle" }
+    // | { status: "submitting", seq, abort }
+    downloadSubmit: { status: "idle" },
+
+    // AE-6: Map<string, { status: "idle" } | { status: "copied", timerId }>
+    copyFeedback: new Map(),
+
+    // AE-7: SwRegistrationState =
+    //   { status: "unsupported" }
+    // | { status: "waiting_load" }
+    // | { status: "registering" }
+    // | { status: "registered", registration }
+    // | { status: "failed", error }
+    sw: { status: "unsupported" },
+
+    // AE-9: InstallPromptState =
+    //   { status: "unavailable" }
+    // | { status: "ready", event }
+    // | { status: "prompting" }
+    // | { status: "installed" }
+    installPrompt: { status: "unavailable" },
 
     url: SAMPLE_URL,
-    media: null,
-    preset: "auto",
-    selectedVideoId: null,
-    selectedAudioId: null,
     connections: 8,
     fragments: 8,
     backend: "auto",
@@ -281,19 +426,17 @@
       thumbnail: false
     },
 
-    daemonJobs: [],
-    localJobs: readJsonStorage(STORAGE_HISTORY_KEY, []),
+    localJobs: initialLocalLoad.jobs,
     recentCommands: readJsonStorage(STORAGE_RECENT_KEY, []),
-    inspecting: false,
-    downloading: false,
-    copyTimer: null,
-    lastNoticeKey: "",
-    lastNoticeVars: null,
-    lastNoticeTone: "",
-    lastFeedbackKey: "",
-    lastFeedbackVars: null,
-    lastFeedbackTone: ""
+
+    // Banner state: null | { key, vars, tone }
+    notice: null,
+    feedback: null
   };
+
+  if (initialLocalLoad.changed) {
+    writeStorage(STORAGE_HISTORY_KEY, JSON.stringify(state.localJobs.map(serializeDemoJob)));
+  }
 
   var els = {};
 
@@ -351,10 +494,52 @@
     els.footerDaemonUrl = document.getElementById("footer-daemon-url");
   }
 
-  function currentFormatById(id) {
-    if (!state.media || !id) return null;
-    for (var i = 0; i < state.media.formats.length; i++) {
-      if (state.media.formats[i].format_id === id) return state.media.formats[i];
+  /* ---- Inspect & FormatSelection helpers (AE-2) ---- */
+
+  function getDisplayedMedia() {
+    if (state.inspect.status === "ready") return state.inspect.media;
+    if (state.inspect.status === "inspecting") return state.inspect.prevMedia;
+    return null;
+  }
+
+  function getFreshMediaForUrl(targetUrl) {
+    if (state.inspect.status !== "ready" || state.inspect.stale) return null;
+    var normalizedTarget = String(targetUrl != null ? targetUrl : state.url).trim();
+    if (!normalizedTarget || state.inspect.inspectedUrl !== normalizedTarget) return null;
+    return state.inspect.media;
+  }
+
+  function findFormatById(media, id) {
+    if (!media || !id) return null;
+    for (var i = 0; i < media.formats.length; i++) {
+      if (media.formats[i].format_id === id) return media.formats[i];
+    }
+    return null;
+  }
+
+  function getPresetName(selection) {
+    if (!selection) return "auto";
+    if (selection.kind === "auto") return "auto";
+    if (selection.kind === "1080p") return "1080p";
+    if (selection.kind === "audio_extract") return selection.codec;
+    return "custom";
+  }
+
+  function getSelectedVideoId(selection) {
+    if (!selection) return null;
+    if (selection.kind === "auto" || selection.kind === "1080p" || selection.kind === "custom_pair") {
+      return selection.videoId;
+    }
+    if (selection.kind === "custom_muxed") return selection.formatId;
+    return null;
+  }
+
+  function getSelectedAudioId(selection) {
+    if (!selection) return null;
+    if (selection.kind === "auto" || selection.kind === "1080p" ||
+        selection.kind === "audio_extract" || selection.kind === "custom_pair" ||
+        selection.kind === "custom_audio_only") {
+      return selection.audioId;
     }
     return null;
   }
@@ -398,58 +583,95 @@
   }
 
   function applyPreset(preset) {
-    state.preset = preset;
-    var formats = state.media ? state.media.formats : [];
+    var media = getFreshMediaForUrl(state.url) || getDisplayedMedia();
+    var formats = media ? media.formats : [];
+
     if (preset === "auto") {
       var vAuto = pickBestVideo(formats, 0, null);
       var aAuto = vAuto && vAuto.has_audio ? null : pickBestAudio(formats, null);
-      state.selectedVideoId = vAuto ? vAuto.format_id : null;
-      state.selectedAudioId = aAuto ? aAuto.format_id : null;
+      state.selection = {
+        kind: "auto",
+        videoId: vAuto ? vAuto.format_id : null,
+        audioId: aAuto ? aAuto.format_id : null
+      };
     } else if (preset === "1080p") {
       var v1080 = pickBestVideo(formats, 1080, "mp4") || pickBestVideo(formats, 1080, null);
       var aM4a = v1080 && v1080.has_audio ? null : (pickBestAudio(formats, "m4a") || pickBestAudio(formats, null));
-      state.selectedVideoId = v1080 ? v1080.format_id : null;
-      state.selectedAudioId = aM4a ? aM4a.format_id : null;
+      state.selection = {
+        kind: "1080p",
+        videoId: v1080 ? v1080.format_id : null,
+        audioId: aM4a ? aM4a.format_id : null
+      };
     } else if (preset === "mp3") {
       var aMp3 = pickBestAudio(formats, "m4a") || pickBestAudio(formats, "opus") || pickBestAudio(formats, null);
-      state.selectedVideoId = null;
-      state.selectedAudioId = aMp3 ? aMp3.format_id : null;
+      state.selection = {
+        kind: "audio_extract",
+        codec: "mp3",
+        audioId: aMp3 ? aMp3.format_id : null
+      };
     } else if (preset === "opus") {
       var aOpus = pickBestAudio(formats, "opus") || pickBestAudio(formats, null);
-      state.selectedVideoId = null;
-      state.selectedAudioId = aOpus ? aOpus.format_id : null;
+      state.selection = {
+        kind: "audio_extract",
+        codec: "opus",
+        audioId: aOpus ? aOpus.format_id : null
+      };
+    } else if (preset === "custom") {
+      if (getPresetName(state.selection) !== "custom") {
+        var curV = findFormatById(media, getSelectedVideoId(state.selection));
+        var curA = findFormatById(media, getSelectedAudioId(state.selection));
+        if (curV && curV.has_audio && !curA) {
+          state.selection = { kind: "custom_muxed", formatId: curV.format_id };
+        } else if (curV) {
+          state.selection = { kind: "custom_pair", videoId: curV.format_id, audioId: curA ? curA.format_id : null };
+        } else if (curA) {
+          state.selection = { kind: "custom_audio_only", audioId: curA.format_id };
+        } else {
+          state.selection = { kind: "custom_empty" };
+        }
+      }
     }
+
     syncPresetButtons();
     renderFormats();
     renderCliCommand();
     renderTemplatePreview();
   }
 
-  function getSelectionDescriptor() {
-    var v = currentFormatById(state.selectedVideoId);
-    var a = currentFormatById(state.selectedAudioId);
-    var extractAudio = state.preset === "mp3" || state.preset === "opus" || (!v && !!a);
-    var audioFormat = state.preset === "mp3" ? "mp3" : (state.preset === "opus" ? "opus" : "best");
-    var formatSpec = "b";
+  function getSelectionDescriptor(targetUrlOverride) {
+    var targetUrl = String(targetUrlOverride != null ? targetUrlOverride : state.url).trim();
+    var freshMedia = getFreshMediaForUrl(targetUrl);
+    var sel = state.selection;
+    var v = freshMedia ? findFormatById(freshMedia, getSelectedVideoId(sel)) : null;
+    var a = freshMedia ? findFormatById(freshMedia, getSelectedAudioId(sel)) : null;
 
-    if (state.preset === "auto") {
+    var extractAudio = sel.kind === "audio_extract" || sel.kind === "custom_audio_only" || (!v && !!a);
+    var audioFormat = sel.kind === "audio_extract" ? sel.codec : "best";
+    var formatSpec = "bv*+ba/b";
+
+    if (sel.kind === "auto") {
       formatSpec = "bv*+ba/b";
-    } else if (state.preset === "1080p") {
+    } else if (sel.kind === "1080p") {
       formatSpec = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b";
-    } else if (state.preset === "mp3" || state.preset === "opus") {
-      formatSpec = a ? a.format_id : "ba/b";
-    } else if (v && a) {
-      formatSpec = v.format_id + "+" + a.format_id;
-    } else if (v) {
-      formatSpec = v.format_id;
-    } else if (a) {
-      formatSpec = a.format_id;
+    } else if (sel.kind === "audio_extract") {
+      formatSpec = (freshMedia && a) ? a.format_id : "ba/b";
+    } else if (sel.kind === "custom_muxed") {
+      formatSpec = (freshMedia && v) ? v.format_id : "bv*+ba/b";
+    } else if (sel.kind === "custom_pair") {
+      if (freshMedia && v && a) formatSpec = v.format_id + "+" + a.format_id;
+      else if (freshMedia && v) formatSpec = v.format_id;
+      else if (freshMedia && a) formatSpec = a.format_id;
+      else formatSpec = "bv*+ba/b";
+    } else if (sel.kind === "custom_audio_only") {
+      formatSpec = (freshMedia && a) ? a.format_id : "ba/b";
+    } else {
+      formatSpec = "b";
     }
 
     var outExt = "mp4";
     if (extractAudio) {
       outExt = audioFormat === "best" ? (a ? a.ext : "m4a") : audioFormat;
-    } else if (state.preset === "1080p") {
+    } else if (sel.kind === "1080p") {
       outExt = "mp4";
     } else if (v && a) {
       outExt = (v.ext === "mp4" && (a.ext === "m4a" || a.ext === "mp4")) ? "mp4" : "mkv";
@@ -457,12 +679,13 @@
       outExt = v.ext;
     }
 
-    var mergeFormat = (!extractAudio && v && a) ? outExt : (state.preset === "1080p" ? "mp4" : "");
+    var mergeFormat = (!extractAudio && v && a) ? outExt : (sel.kind === "1080p" ? "mp4" : "");
     var totalBytes = effectiveSize(v) + (a && (!v || a.format_id !== v.format_id) ? effectiveSize(a) : 0);
 
     return {
       video: v,
       audio: a,
+      freshMedia: freshMedia,
       formatSpec: formatSpec,
       extractAudio: extractAudio,
       audioFormat: audioFormat,
@@ -473,8 +696,9 @@
   }
 
   function buildCliParts(urlOverride) {
-    var sel = getSelectionDescriptor();
-    var targetUrl = (urlOverride != null ? urlOverride : state.url).trim() || "<url>";
+    var targetUrl = String(urlOverride != null ? urlOverride : state.url).trim();
+    var sel = getSelectionDescriptor(targetUrl);
+    var displayUrl = targetUrl || "<url>";
     var parts = [{ kind: "bin", text: "bloodstream" }];
 
     if (sel.extractAudio) {
@@ -483,7 +707,7 @@
         parts.push({ kind: "flag", text: "--audio-format" });
         parts.push({ kind: "val", text: sel.audioFormat });
       }
-      if (state.preset === "custom" && sel.audio) {
+      if (getPresetName(state.selection) === "custom" && sel.audio) {
         parts.push({ kind: "flag", text: "-f" });
         parts.push({ kind: "val", text: sel.formatSpec });
       }
@@ -527,7 +751,7 @@
       parts.push({ kind: "flag", text: "--embed-thumbnail" });
     }
 
-    parts.push({ kind: "url", text: targetUrl });
+    parts.push({ kind: "url", text: displayUrl });
     return parts;
   }
 
@@ -559,12 +783,13 @@
 
   function renderTemplatePreview() {
     var sel = getSelectionDescriptor();
-    els.templatePreview.textContent = expandTemplatePreview(state.template, state.media, sel.outExt);
+    els.templatePreview.textContent = expandTemplatePreview(state.template, sel.freshMedia, sel.outExt);
   }
 
   function syncPresetButtons() {
+    var activePreset = getPresetName(state.selection);
     els.presetBtns.forEach(function (btn) {
-      var active = btn.getAttribute("data-preset") === state.preset;
+      var active = btn.getAttribute("data-preset") === activePreset;
       btn.setAttribute("aria-pressed", active ? "true" : "false");
       btn.classList.toggle("is-active", active);
     });
@@ -578,34 +803,56 @@
     });
   }
 
-  function setNotice(key, vars, tone) {
-    state.lastNoticeKey = key;
-    state.lastNoticeVars = vars || null;
-    state.lastNoticeTone = tone || "";
-    if (!key) {
+  function renderNotice() {
+    if (!state.notice || !state.notice.key) {
       els.inspectNotice.hidden = true;
       els.inspectNotice.textContent = "";
       els.inspectNotice.className = "wb-notice";
       return;
     }
     els.inspectNotice.hidden = false;
-    els.inspectNotice.textContent = t(key, vars);
-    els.inspectNotice.className = "wb-notice" + (tone ? " is-" + tone : "");
+    els.inspectNotice.textContent = t(state.notice.key, state.notice.vars);
+    els.inspectNotice.className = "wb-notice" + (state.notice.tone ? " is-" + state.notice.tone : "");
   }
 
-  function setFeedback(key, vars, tone) {
-    state.lastFeedbackKey = key || "";
-    state.lastFeedbackVars = vars || null;
-    state.lastFeedbackTone = tone || "";
-    if (!key) {
+  function setNotice(key, vars, tone) {
+    state.notice = key ? { key: key, vars: vars || null, tone: tone || "" } : null;
+    renderNotice();
+  }
+
+  function renderFeedback() {
+    if (!state.feedback || !state.feedback.key) {
       els.downloadFeedback.hidden = true;
       els.downloadFeedback.textContent = "";
       els.downloadFeedback.className = "wb-feedback";
       return;
     }
     els.downloadFeedback.hidden = false;
-    els.downloadFeedback.textContent = t(key, vars);
-    els.downloadFeedback.className = "wb-feedback" + (tone ? " is-" + tone : "");
+    els.downloadFeedback.textContent = t(state.feedback.key, state.feedback.vars);
+    els.downloadFeedback.className = "wb-feedback" + (state.feedback.tone ? " is-" + state.feedback.tone : "");
+  }
+
+  function setFeedback(key, vars, tone) {
+    state.feedback = key ? { key: key, vars: vars || null, tone: tone || "" } : null;
+    renderFeedback();
+  }
+
+  function renderInspectControls() {
+    var busy = state.inspect.status === "inspecting";
+    els.inspectBtn.disabled = busy;
+    els.inspectBtn.textContent = busy ? t("inspectingBtn") : t("inspectBtn");
+  }
+
+  function renderDownloadControls() {
+    var submitting = state.downloadSubmit.status === "submitting";
+    els.downloadBtn.disabled = submitting;
+    if (submitting) {
+      els.downloadBtn.textContent = t("downloadingBtn");
+    } else if (state.daemon.status === "connected") {
+      els.downloadBtn.textContent = t("downloadBtn");
+    } else {
+      els.downloadBtn.textContent = t("downloadDemoBtn");
+    }
   }
 
   function createFallbackThumbSvg() {
@@ -628,27 +875,28 @@
   }
 
   function renderMediaSummary() {
-    if (!state.media) {
+    var media = getDisplayedMedia();
+    if (!media) {
       els.mediaSummary.hidden = true;
       return;
     }
     els.mediaSummary.hidden = false;
-    els.mediaTitle.textContent = state.media.title;
+    els.mediaTitle.textContent = media.title;
 
     var parts = [];
-    if (state.media.uploader) parts.push(state.media.uploader);
-    var dur = formatDuration(state.media.duration, state.media.is_live);
+    if (media.uploader) parts.push(media.uploader);
+    var dur = formatDuration(media.duration, media.is_live);
     if (dur) parts.push(dur);
-    parts.push(t("mediaFormatsCount", { count: state.media.formats.length }));
-    parts.push(state.media.source === "live" ? t("mediaLiveSource") : t("mediaDemoSource"));
+    parts.push(t("mediaFormatsCount", { count: media.formats.length }));
+    parts.push(media.source === "live" ? t("mediaLiveSource") : t("mediaDemoSource"));
     els.mediaSub.textContent = parts.join(" · ");
 
     els.mediaThumb.textContent = "";
     var thumbCandidate = null;
-    if (state.media.thumbnails && state.media.thumbnails.length > 0) {
-      for (var i = state.media.thumbnails.length - 1; i >= 0; i--) {
-        if (state.media.thumbnails[i] && isSafeThumbnailUrl(state.media.thumbnails[i].url)) {
-          thumbCandidate = state.media.thumbnails[i].url;
+    if (media.thumbnails && media.thumbnails.length > 0) {
+      for (var i = media.thumbnails.length - 1; i >= 0; i--) {
+        if (media.thumbnails[i] && isSafeThumbnailUrl(media.thumbnails[i].url)) {
+          thumbCandidate = media.thumbnails[i].url;
           break;
         }
       }
@@ -660,6 +908,8 @@
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
       img.addEventListener("error", function () {
+        // Ignore stale error events from detached thumbnail elements.
+        if (!img.isConnected || img.parentNode !== els.mediaThumb) return;
         els.mediaThumb.textContent = "";
         els.mediaThumb.appendChild(createFallbackThumbSvg());
       });
@@ -671,19 +921,53 @@
 
   function selectFormatRow(fmt) {
     if (fmt.is_drm) return;
-    state.preset = "custom";
+    var freshMedia = getFreshMediaForUrl(state.url);
+    if (!freshMedia) return;
+
+    var curSel = state.selection;
+    var curVideoId = getSelectedVideoId(curSel);
+    var curAudioId = getSelectedAudioId(curSel);
+
     if (fmt.has_video && fmt.has_audio) {
-      state.selectedVideoId = fmt.format_id;
-      state.selectedAudioId = null;
+      if (curSel.kind === "custom_muxed" && curSel.formatId === fmt.format_id) {
+        state.selection = { kind: "custom_empty" };
+      } else {
+        state.selection = { kind: "custom_muxed", formatId: fmt.format_id };
+      }
     } else if (fmt.has_video) {
-      state.selectedVideoId = fmt.format_id;
-      if (!state.selectedAudioId && state.media) {
-        var bestA = pickBestAudio(state.media.formats, fmt.ext === "mp4" ? "m4a" : "opus") || pickBestAudio(state.media.formats, null);
-        if (bestA) state.selectedAudioId = bestA.format_id;
+      // Allow deselecting video in custom mode (falling back to audio-only or empty).
+      if (curVideoId === fmt.format_id) {
+        if (curAudioId) {
+          state.selection = { kind: "custom_audio_only", audioId: curAudioId };
+        } else {
+          state.selection = { kind: "custom_empty" };
+        }
+      } else {
+        var nextAudioId = curAudioId;
+        var keepVideoOnly = curSel.kind === "custom_pair" && curSel.audioId == null;
+        if (!nextAudioId && !keepVideoOnly) {
+          var bestA = pickBestAudio(freshMedia.formats, fmt.ext === "mp4" ? "m4a" : "opus") || pickBestAudio(freshMedia.formats, null);
+          nextAudioId = bestA ? bestA.format_id : null;
+        }
+        state.selection = { kind: "custom_pair", videoId: fmt.format_id, audioId: nextAudioId };
       }
     } else if (fmt.has_audio) {
-      state.selectedAudioId = fmt.format_id;
+      if (curAudioId === fmt.format_id) {
+        if (curVideoId) {
+          state.selection = { kind: "custom_pair", videoId: curVideoId, audioId: null };
+        } else {
+          state.selection = { kind: "custom_empty" };
+        }
+      } else {
+        var curVideoFmt = findFormatById(freshMedia, curVideoId);
+        if (curVideoFmt && !curVideoFmt.has_audio) {
+          state.selection = { kind: "custom_pair", videoId: curVideoFmt.format_id, audioId: fmt.format_id };
+        } else {
+          state.selection = { kind: "custom_audio_only", audioId: fmt.format_id };
+        }
+      }
     }
+
     syncPresetButtons();
     renderFormats();
     renderCliCommand();
@@ -707,17 +991,21 @@
 
   function renderFormats() {
     els.formatTbody.textContent = "";
-    var formats = state.media ? state.media.formats : [];
+    var media = getDisplayedMedia();
+    var freshMedia = getFreshMediaForUrl(state.url);
+    var selectedVideoId = freshMedia ? getSelectedVideoId(state.selection) : null;
+    var selectedAudioId = freshMedia ? getSelectedAudioId(state.selection) : null;
+    var formats = media ? media.formats : [];
     var frag = document.createDocumentFragment();
 
     formats.forEach(function (f) {
       var tr = document.createElement("tr");
-      var isSelected = (f.format_id === state.selectedVideoId || f.format_id === state.selectedAudioId) && !f.is_drm;
+      var isSelected = Boolean(freshMedia) && (f.format_id === selectedVideoId || f.format_id === selectedAudioId) && !f.is_drm;
       if (isSelected) tr.classList.add("is-selected");
       if (f.is_drm) {
         tr.classList.add("is-drm");
         tr.setAttribute("aria-disabled", "true");
-      } else {
+      } else if (freshMedia) {
         tr.tabIndex = 0;
         tr.setAttribute("aria-selected", isSelected ? "true" : "false");
         tr.addEventListener("click", function () { selectFormatRow(f); });
@@ -727,6 +1015,8 @@
             selectFormatRow(f);
           }
         });
+      } else {
+        tr.setAttribute("aria-disabled", "true");
       }
 
       var cells = [
@@ -781,8 +1071,10 @@
     els.selectionSummary.textContent = out;
   }
 
+  /* ---- Local history & snapshots ---- */
+
   function saveLocalHistory() {
-    writeStorage(STORAGE_HISTORY_KEY, JSON.stringify(state.localJobs.slice(0, MAX_LOCAL_HISTORY)));
+    writeStorage(STORAGE_HISTORY_KEY, JSON.stringify(state.localJobs.slice(0, MAX_LOCAL_HISTORY).map(serializeDemoJob)));
   }
 
   function saveRecentCommands() {
@@ -815,7 +1107,7 @@
   function snapshotState() {
     return {
       url: state.url.trim(),
-      preset: state.preset,
+      preset: getPresetName(state.selection),
       connections: state.connections,
       fragments: state.fragments,
       backend: state.backend,
@@ -829,12 +1121,41 @@
     };
   }
 
+  function cancelActiveInspect() {
+    if (state.inspect.status !== "inspecting") return;
+    if (state.inspect.abort) state.inspect.abort.abort();
+    if (state.inspect.prevMedia && state.inspect.prevInspectedUrl != null) {
+      var curUrl = state.url.trim();
+      state.inspect = {
+        status: "ready",
+        url: curUrl,
+        inspectedUrl: state.inspect.prevInspectedUrl,
+        media: state.inspect.prevMedia,
+        stale: curUrl !== state.inspect.prevInspectedUrl
+      };
+    } else {
+      state.inspect = { status: "idle" };
+    }
+    renderInspectControls();
+  }
+
+  function handleUrlEdited(nextUrl) {
+    var trimmed = String(nextUrl || "").trim();
+    if (state.inspect.status === "inspecting") {
+      cancelActiveInspect();
+    } else if (state.inspect.status === "ready") {
+      state.inspect.url = trimmed;
+      state.inspect.stale = trimmed !== state.inspect.inspectedUrl;
+    }
+  }
+
   function applySnapshot(snap) {
     if (!snap) return;
     if (snap.url) {
       state.url = snap.url;
       els.urlInput.value = snap.url;
       syncUrlClearBtn();
+      handleUrlEdited(snap.url);
     }
     if (typeof snap.connections === "number") {
       state.connections = Math.min(16, Math.max(1, Math.round(snap.connections)));
@@ -844,7 +1165,7 @@
     if (typeof snap.fragments === "number") {
       state.fragments = Math.min(16, Math.max(1, Math.round(snap.fragments)));
       els.fragmentsRange.value = String(state.fragments);
-      els.fragmentsVal.textContent = String(snap.fragments);
+      els.fragmentsVal.textContent = String(state.fragments);
     }
     if (snap.backend === "auto" || snap.backend === "blood" || snap.backend === "curl") {
       state.backend = snap.backend;
@@ -867,42 +1188,83 @@
     if (snap.preset) {
       applyPreset(snap.preset);
     } else {
+      renderFormats();
       renderCliCommand();
       renderTemplatePreview();
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function copyText(text, btnEl) {
-    function markCopied() {
-      if (!btnEl) return;
-      if (btnEl === els.copyCliBtn) {
-        if (state.copyTimer) window.clearTimeout(state.copyTimer);
-        btnEl.textContent = t("copiedBtn");
-        btnEl.classList.add("is-copied");
-        state.copyTimer = window.setTimeout(function () {
-          btnEl.textContent = t("copyBtn");
-          btnEl.classList.remove("is-copied");
-        }, 1800);
-      } else {
-        var orig = btnEl.textContent;
-        btnEl.textContent = t("copiedBtn");
-        window.setTimeout(function () {
-          btnEl.textContent = orig;
-        }, 1400);
-      }
-    }
+  /* ---- Keyed Copy Feedback FSM (AE-6) ---- */
 
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(markCopied).catch(function () {
-        fallbackCopy(text, markCopied);
-      });
-    }
-    fallbackCopy(text, markCopied);
-    return Promise.resolve();
+  function applyCopyButtonState(btnEl, key) {
+    if (!btnEl) return;
+    var entry = state.copyFeedback.get(key);
+    var isCopied = Boolean(entry && entry.status === "copied");
+    btnEl.textContent = isCopied ? t("copiedBtn") : t("copyBtn");
+    btnEl.classList.toggle("is-copied", isCopied);
   }
 
-  function fallbackCopy(text, onSuccess) {
+  function renderCliCopyButton() {
+    applyCopyButtonState(els.copyCliBtn, COPY_KEY_CLI);
+  }
+
+  function syncCopyButtonByKey(key) {
+    if (key === COPY_KEY_CLI) {
+      if (els.copyCliBtn && els.copyCliBtn.isConnected) {
+        applyCopyButtonState(els.copyCliBtn, key);
+      }
+      return;
+    }
+    var containers = [els.queueList, els.recentList];
+    for (var c = 0; c < containers.length; c++) {
+      var root = containers[c];
+      if (!root) continue;
+      var btns = root.querySelectorAll("[data-copy-key]");
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].getAttribute("data-copy-key") === key) {
+          applyCopyButtonState(btns[i], key);
+        }
+      }
+    }
+  }
+
+  function clearCopyFeedbackKey(key) {
+    var prev = state.copyFeedback.get(key);
+    if (prev && prev.status === "copied" && prev.timerId != null) {
+      window.clearTimeout(prev.timerId);
+    }
+    state.copyFeedback.delete(key);
+  }
+
+  function clearCopyFeedbackByPrefix(prefix) {
+    state.copyFeedback.forEach(function (entry, key) {
+      if (key.indexOf(prefix) === 0) {
+        if (entry.status === "copied" && entry.timerId != null) {
+          window.clearTimeout(entry.timerId);
+        }
+        state.copyFeedback.delete(key);
+      }
+    });
+  }
+
+  function markCopySuccess(key, durationMs) {
+    var prev = state.copyFeedback.get(key);
+    if (prev && prev.status === "copied" && prev.timerId != null) {
+      window.clearTimeout(prev.timerId);
+    }
+    var timerId = window.setTimeout(function () {
+      var cur = state.copyFeedback.get(key);
+      if (cur && cur.status === "copied" && cur.timerId === timerId) {
+        state.copyFeedback.set(key, { status: "idle" });
+        syncCopyButtonByKey(key);
+      }
+    }, durationMs || COPY_ROW_MS);
+    state.copyFeedback.set(key, { status: "copied", timerId: timerId });
+    syncCopyButtonByKey(key);
+  }
+
+  function fallbackCopy(text) {
     var ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
@@ -910,54 +1272,56 @@
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
+    var ok = false;
     try {
-      document.execCommand("copy");
-      if (onSuccess) onSuccess();
-    } catch (_) {}
+      ok = document.execCommand("copy") === true;
+    } catch (_) {
+      ok = false;
+    }
     document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyText(text, key, durationMs) {
+    function onSuccess() {
+      markCopySuccess(key, durationMs);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(onSuccess).catch(function () {
+        if (fallbackCopy(text)) onSuccess();
+      });
+    }
+    if (fallbackCopy(text)) onSuccess();
+    return Promise.resolve();
+  }
+
+  /* ---- Queue & Recent Commands rendering (AE-3, AE-6) ---- */
+
+  function stopDemoJobTimer(job) {
+    if (!job || job.source !== "demo") return;
+    if (job.timerId != null) {
+      window.clearInterval(job.timerId);
+      job.timerId = null;
+    }
   }
 
   function buildQueueItems() {
-    var live = state.daemonJobs.map(function (j) {
-      return {
-        id: String(j.id),
-        source: "daemon",
-        title: j.output_path || j.url,
-        url: j.url || "",
-        status: j.status || "running",
-        format: j.format || "",
-        output_path: j.output_path || "",
-        error: j.error || "",
-        started_at: normalizeTimestampMs(j.started_at),
-        finished_at: normalizeTimestampMs(j.finished_at),
-        lanes: j.status === "done" ? [100, 100, 100, 100, 100, 100, 100, 100] : null,
-        cmd: "",
-        speedLabel: ""
-      };
-    });
-    var local = state.localJobs.map(function (j) {
-      return {
-        id: j.id,
-        source: "demo",
-        title: j.title || j.url,
-        url: j.url || "",
-        status: j.status || "done",
-        format: j.format || "",
-        output_path: j.output_path || "",
-        error: j.error || "",
-        started_at: j.started_at || 0,
-        finished_at: j.finished_at || 0,
-        lanes: Array.isArray(j.lanes) ? j.lanes : [100, 100, 100, 100, 100, 100, 100, 100],
-        cmd: j.cmd || "",
-        speedLabel: j.speedLabel || "",
-        totalBytes: j.totalBytes || 0
-      };
-    });
-    var combined = live.concat(local);
+    var live = state.daemon.status === "connected" ? state.daemon.jobs.slice() : [];
+    var combined = live.concat(state.localJobs);
     combined.sort(function (a, b) {
       return (b.started_at || 0) - (a.started_at || 0);
     });
     return combined;
+  }
+
+  function jobVisualStatus(job) {
+    if (job.source === "daemon" && job.status === "deleting") {
+      return job.prevStatus || "running";
+    }
+    if (job.source === "demo" && job.status === "interrupted") {
+      return "failed";
+    }
+    return job.status;
   }
 
   function renderQueue() {
@@ -975,9 +1339,18 @@
     var frag = document.createDocumentFragment();
     items.forEach(function (job) {
       var row = document.createElement("article");
-      var isRunning = job.status === "running";
+      var visualStatus = jobVisualStatus(job);
+      var isDeleting = job.source === "daemon" && job.status === "deleting";
+      var isInterrupted = job.source === "demo" && job.status === "interrupted";
+      var isRunning = visualStatus === "running" && !isDeleting;
       var isIndeterminate = isRunning && job.source === "daemon";
-      row.className = "wb-job is-" + job.status + (isIndeterminate ? " is-indeterminate" : "");
+
+      row.className = "wb-job is-" + visualStatus +
+        (isIndeterminate ? " is-indeterminate" : "") +
+        (isDeleting ? " is-deleting" : "") +
+        (isInterrupted ? " is-interrupted" : "");
+      row.setAttribute("data-job-status", job.status);
+      if (isDeleting) row.setAttribute("aria-busy", "true");
 
       var main = document.createElement("div");
       main.className = "wb-job-main";
@@ -991,10 +1364,10 @@
       title.title = job.url || job.title;
 
       var statusEl = document.createElement("span");
-      statusEl.className = "wb-job-status is-" + job.status;
-      statusEl.textContent = job.status === "running"
+      statusEl.className = "wb-job-status is-" + visualStatus;
+      statusEl.textContent = visualStatus === "running"
         ? t("statusRunning")
-        : (job.status === "done" ? t("statusDone") : t("statusFailed"));
+        : (visualStatus === "done" ? t("statusDone") : t("statusFailed"));
 
       top.appendChild(title);
       top.appendChild(statusEl);
@@ -1014,12 +1387,14 @@
       actions.className = "wb-job-actions";
 
       if (job.cmd) {
+        var copyKey = "job:" + job.id;
         var copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "bs-btn bs-btn-ghost wb-btn-sm";
-        copyBtn.textContent = t("copyBtn");
+        copyBtn.setAttribute("data-copy-key", copyKey);
+        applyCopyButtonState(copyBtn, copyKey);
         copyBtn.addEventListener("click", function () {
-          copyText(job.cmd, copyBtn);
+          copyText(job.cmd, copyKey, COPY_ROW_MS);
         });
         actions.appendChild(copyBtn);
       }
@@ -1028,6 +1403,7 @@
       rmBtn.type = "button";
       rmBtn.className = "bs-btn bs-btn-ghost wb-btn-sm";
       rmBtn.textContent = t("removeBtn");
+      rmBtn.disabled = isDeleting;
       rmBtn.addEventListener("click", function () {
         removeJob(job);
       });
@@ -1039,13 +1415,13 @@
       var laneValues = job.lanes || [0, 0, 0, 0, 0, 0, 0, 0];
       var sumPct = 0;
       for (var i = 0; i < LANE_COUNT; i++) {
-        var pct = job.status === "done" ? 100 : (isIndeterminate ? 48 : Math.min(100, Math.max(0, laneValues[i] || 0)));
+        var pct = visualStatus === "done" ? 100 : (isIndeterminate ? 48 : Math.min(100, Math.max(0, laneValues[i] || 0)));
         sumPct += pct;
         var lane = document.createElement("div");
         lane.className = "wb-lane";
         var fill = document.createElement("div");
         fill.className = "wb-lane-fill";
-        if (!isIndeterminate && job.status !== "done") {
+        if (!isIndeterminate && visualStatus !== "done") {
           fill.style.width = pct.toFixed(1) + "%";
         }
         lane.appendChild(fill);
@@ -1120,12 +1496,14 @@
         applySnapshot(item);
       });
 
+      var copyKey = "recent:" + item.cmd;
       var copyBtn = document.createElement("button");
       copyBtn.type = "button";
       copyBtn.className = "bs-btn bs-btn-ghost wb-btn-sm";
-      copyBtn.textContent = t("copyBtn");
+      copyBtn.setAttribute("data-copy-key", copyKey);
+      applyCopyButtonState(copyBtn, copyKey);
       copyBtn.addEventListener("click", function () {
-        copyText(item.cmd, copyBtn);
+        copyText(item.cmd, copyKey, COPY_ROW_MS);
       });
 
       actions.appendChild(loadBtn);
@@ -1137,109 +1515,111 @@
     els.recentList.appendChild(frag);
   }
 
+  function findDaemonJobById(conn, id) {
+    if (!conn || conn.status !== "connected") return null;
+    for (var i = 0; i < conn.jobs.length; i++) {
+      if (conn.jobs[i].id === id) return conn.jobs[i];
+    }
+    return null;
+  }
+
   function removeJob(job) {
-    if (job.source === "daemon" && state.daemonConnected) {
-      fetch(apiUrl("/api/jobs/" + encodeURIComponent(job.id)), { method: "DELETE" })
+    if (job.source === "daemon") {
+      if (state.daemon.status !== "connected") return;
+      var conn = state.daemon;
+      var liveJob = findDaemonJobById(conn, job.id);
+      if (!liveJob || liveJob.status === "deleting") return;
+
+      liveJob.prevStatus = liveJob.status;
+      liveJob.status = "deleting";
+      renderQueue();
+
+      fetchWithTimeout(
+        conn.url + "/api/jobs/" + encodeURIComponent(liveJob.id),
+        { method: "DELETE" },
+        6000
+      )
         .then(function (res) {
           if (!res.ok) throw new Error("HTTP " + res.status);
-          state.daemonJobs = state.daemonJobs.filter(function (j) { return String(j.id) !== job.id; });
+          if (state.daemon !== conn || conn.status !== "connected") return;
+          conn.jobs = conn.jobs.filter(function (j) { return j.id !== liveJob.id; });
+          // Abort any older in-flight poll that started before DELETE completed so it cannot resurrect this job.
+          if (conn.pollPhase === "polling") {
+            conn.pollSeq += 1;
+            if (conn.pollAbort) conn.pollAbort.abort();
+            conn.pollAbort = null;
+            conn.pollPhase = "idle";
+            scheduleNextPoll(conn);
+          }
           renderQueue();
         })
         .catch(function (err) {
+          if (state.daemon !== conn || conn.status !== "connected") return;
+          var cur = findDaemonJobById(conn, liveJob.id);
+          if (cur && cur.status === "deleting") {
+            cur.status = cur.prevStatus || "failed";
+            delete cur.prevStatus;
+          }
+          renderQueue();
           setFeedback("deleteFailed", { error: err.message }, "warn");
         });
       return;
     }
 
-    if (state.demoTimers[job.id]) {
-      window.clearInterval(state.demoTimers[job.id]);
-      delete state.demoTimers[job.id];
+    for (var i = 0; i < state.localJobs.length; i++) {
+      if (state.localJobs[i].id === job.id) {
+        stopDemoJobTimer(state.localJobs[i]);
+        break;
+      }
     }
+    clearCopyFeedbackKey("job:" + job.id);
     state.localJobs = state.localJobs.filter(function (j) { return j.id !== job.id; });
     saveLocalHistory();
     renderQueue();
   }
 
-  function apiUrl(path) {
-    return (state.daemonUrl || DEFAULT_DAEMON_URL).replace(/\/+$/, "") + path;
-  }
+  /* ---- Network & DaemonConnection / DaemonPopover FSM (AE-1) ---- */
 
-  function fetchWithTimeout(url, options, timeoutMs) {
-    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    var timer = ctrl ? window.setTimeout(function () { ctrl.abort(); }, timeoutMs || 4500) : null;
+  function fetchWithTimeout(url, options, timeoutMs, externalSignal) {
+    var ctrl = createAbortController();
+    var timedOut = false;
+    var onExternalAbort = null;
+
+    if (ctrl && externalSignal) {
+      if (externalSignal.aborted) {
+        ctrl.abort();
+      } else {
+        onExternalAbort = function () { ctrl.abort(); };
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+
+    var timer = ctrl ? window.setTimeout(function () {
+      timedOut = true;
+      ctrl.abort();
+    }, timeoutMs || 4500) : null;
+
     var opts = Object.assign({}, options || {});
     if (ctrl) opts.signal = ctrl.signal;
-    return fetch(url, opts).finally(function () {
-      if (timer) window.clearTimeout(timer);
-    });
-  }
 
-  function probeHealth(baseUrl) {
-    return fetchWithTimeout(baseUrl.replace(/\/+$/, "") + "/api/health", { cache: "no-store" }, 1800)
-      .then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
+    return fetch(url, opts)
+      .catch(function (err) {
+        if (timedOut) {
+          var timeoutErr = new Error("Request timed out");
+          timeoutErr.isTimeout = true;
+          throw timeoutErr;
+        }
+        throw err;
       })
-      .then(function (data) {
-        if (!data || data.status !== "ok") throw new Error("Invalid health payload");
-        return { url: baseUrl.replace(/\/+$/, ""), info: data };
+      .finally(function () {
+        if (timer != null) window.clearTimeout(timer);
+        if (externalSignal && onExternalAbort) {
+          externalSignal.removeEventListener("abort", onExternalAbort);
+        }
       });
   }
 
-  function updateDaemonUI() {
-    els.daemonDot.className = "daemon-dot " + (state.daemonConnected ? "is-connected" : "is-demo");
-    els.daemonLabel.textContent = state.daemonConnected ? t("statusConnected") : t("statusDemo");
-    els.pollNote.textContent = state.daemonConnected ? t("pollLive") : t("pollDemo");
-    els.downloadBtn.textContent = state.daemonConnected ? t("downloadBtn") : t("downloadDemoBtn");
-    els.footerDaemonUrl.textContent = state.daemonUrl || DEFAULT_DAEMON_URL;
-    els.daemonUrlInput.value = state.daemonUrl || DEFAULT_DAEMON_URL;
-
-    if (state.daemonConnected && state.daemonInfo) {
-      els.daemonMsg.textContent = t("daemonConnectedNote", {
-        version: state.daemonInfo.version || "0.1.0",
-        engine: state.daemonInfo.engine || "blood"
-      });
-      els.daemonMsg.className = "daemon-popover-msg is-ok";
-    } else {
-      els.daemonMsg.textContent = t("daemonOfflineNote");
-      els.daemonMsg.className = "daemon-popover-msg is-warn";
-    }
-  }
-
-  function stopPolling() {
-    if (state.pollTimer) {
-      window.clearInterval(state.pollTimer);
-      state.pollTimer = null;
-    }
-  }
-
-  function startPolling() {
-    stopPolling();
-    if (!state.daemonConnected) return;
-    pollJobs();
-    state.pollTimer = window.setInterval(pollJobs, POLL_MS);
-  }
-
-  function pollJobs() {
-    if (!state.daemonConnected) return;
-    fetchWithTimeout(apiUrl("/api/jobs"), { cache: "no-store" }, 3000)
-      .then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
-      })
-      .then(function (data) {
-        state.daemonJobs = Array.isArray(data && data.jobs) ? data.jobs : [];
-        renderQueue();
-      })
-      .catch(function () {
-        state.daemonConnected = false;
-        stopPolling();
-        updateDaemonUI();
-        renderQueue();
-      });
-  }
-
-  function detectDaemon() {
+  function getDaemonCandidates() {
     var candidates = [];
     if (state.daemonOverride) {
       var custom = safeHttpUrl(state.daemonOverride);
@@ -1254,71 +1634,337 @@
         candidates.push(DEFAULT_DAEMON_URL);
       }
     }
+    return candidates;
+  }
 
-    var chain = Promise.reject(new Error("none"));
-    candidates.forEach(function (base) {
-      chain = chain.catch(function () {
-        return probeHealth(base);
-      });
-    });
+  function getCurrentDaemonDisplayUrl() {
+    if (state.daemon.status === "connected") return state.daemon.url;
+    if (state.daemon.status === "checking") return state.daemon.targetUrl || DEFAULT_DAEMON_URL;
+    return state.daemon.lastUrl || DEFAULT_DAEMON_URL;
+  }
 
-    return chain
-      .then(function (hit) {
-        state.daemonUrl = hit.url;
-        state.daemonInfo = hit.info;
-        state.daemonConnected = true;
-        updateDaemonUI();
-        startPolling();
-        return true;
+  function probeHealth(baseUrl, signal) {
+    var normalized = baseUrl.replace(/\/+$/, "");
+    return fetchWithTimeout(normalized + "/api/health", { cache: "no-store" }, 1800, signal)
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
       })
-      .catch(function () {
-        state.daemonUrl = candidates[0] || DEFAULT_DAEMON_URL;
-        state.daemonInfo = null;
-        state.daemonConnected = false;
-        stopPolling();
-        updateDaemonUI();
-        return false;
+      .then(function (data) {
+        if (!data || data.status !== "ok") throw new Error("Invalid health payload");
+        return { url: normalized, info: data };
       });
   }
 
+  function renderDaemonPopoverMessage() {
+    if (state.popover.open && state.popover.validationKey) {
+      els.daemonMsg.textContent = t(state.popover.validationKey);
+      els.daemonMsg.className = "daemon-popover-msg is-warn";
+      return;
+    }
+    if (state.daemon.status === "checking") {
+      els.daemonMsg.textContent = t("daemonTesting");
+      els.daemonMsg.className = "daemon-popover-msg";
+      return;
+    }
+    if (state.daemon.status === "connected") {
+      els.daemonMsg.textContent = t("daemonConnectedNote", {
+        version: (state.daemon.info && state.daemon.info.version) || "0.1.0",
+        engine: (state.daemon.info && state.daemon.info.engine) || "blood"
+      });
+      els.daemonMsg.className = "daemon-popover-msg is-ok";
+      return;
+    }
+    if (state.daemon.reason === "test_failed") {
+      els.daemonMsg.textContent = t("daemonTestFailed", { url: state.daemon.lastUrl || DEFAULT_DAEMON_URL });
+      els.daemonMsg.className = "daemon-popover-msg is-warn";
+      return;
+    }
+    els.daemonMsg.textContent = t("daemonOfflineNote");
+    els.daemonMsg.className = "daemon-popover-msg is-warn";
+  }
+
+  function renderDaemonUI() {
+    var status = state.daemon.status;
+    var dotClass = status === "connected"
+      ? "is-connected"
+      : (status === "checking" ? "is-checking" : "is-demo");
+    var labelKey = status === "connected"
+      ? "statusConnected"
+      : (status === "checking" ? "statusChecking" : "statusDemo");
+
+    els.daemonDot.className = "daemon-dot " + dotClass;
+    els.daemonLabel.textContent = t(labelKey);
+    els.pollNote.textContent = status === "connected" ? t("pollLive") : t("pollDemo");
+
+    var displayUrl = getCurrentDaemonDisplayUrl();
+    els.footerDaemonUrl.textContent = displayUrl;
+
+    // Never overwrite daemon URL input while popover is open (preserves unsaved user typing).
+    if (!state.popover.open) {
+      els.daemonUrlInput.value = displayUrl;
+    }
+
+    renderDaemonPopoverMessage();
+    renderDownloadControls();
+  }
+
+  function teardownDaemonActivity(conn) {
+    if (!conn) return;
+    if (conn.status === "checking") {
+      if (conn.abort) conn.abort.abort();
+      conn.abort = null;
+      return;
+    }
+    if (conn.status === "connected") {
+      if (conn.pollTimer != null) {
+        window.clearTimeout(conn.pollTimer);
+        conn.pollTimer = null;
+      }
+      if (conn.pollAbort) {
+        conn.pollAbort.abort();
+        conn.pollAbort = null;
+      }
+      conn.pollPhase = "idle";
+    }
+  }
+
+  function reconcileDaemonJobs(existingJobs, rawJobs) {
+    var deletingMap = Object.create(null);
+    for (var i = 0; i < existingJobs.length; i++) {
+      if (existingJobs[i].status === "deleting") {
+        deletingMap[existingJobs[i].id] = existingJobs[i];
+      }
+    }
+    var nextJobs = [];
+    for (var j = 0; j < rawJobs.length; j++) {
+      var normalized = normalizeDaemonJob(rawJobs[j]);
+      if (!normalized.id) continue;
+      if (deletingMap[normalized.id]) {
+        normalized.prevStatus = normalized.status;
+        normalized.status = "deleting";
+      }
+      nextJobs.push(normalized);
+    }
+    return nextJobs;
+  }
+
+  function scheduleNextPoll(conn) {
+    if (state.daemon !== conn || conn.status !== "connected") return;
+    if (conn.pollTimer != null) {
+      window.clearTimeout(conn.pollTimer);
+      conn.pollTimer = null;
+    }
+    conn.pollTimer = window.setTimeout(function () {
+      conn.pollTimer = null;
+      pollDaemonJobs(false);
+    }, POLL_MS);
+  }
+
+  function pollDaemonJobs(forceImmediate) {
+    var conn = state.daemon;
+    if (conn.status !== "connected") return;
+
+    if (conn.pollTimer != null) {
+      window.clearTimeout(conn.pollTimer);
+      conn.pollTimer = null;
+    }
+
+    if (conn.pollPhase === "polling") {
+      if (!forceImmediate) return;
+      if (conn.pollAbort) conn.pollAbort.abort();
+      conn.pollAbort = null;
+      conn.pollPhase = "idle";
+    }
+
+    var pollSeq = ++conn.pollSeq;
+    var pollAbort = createAbortController();
+    conn.pollPhase = "polling";
+    conn.pollAbort = pollAbort;
+
+    fetchWithTimeout(
+      conn.url + "/api/jobs",
+      { cache: "no-store" },
+      3000,
+      pollAbort ? pollAbort.signal : null
+    )
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (state.daemon !== conn || conn.status !== "connected" || conn.pollSeq !== pollSeq) return;
+        conn.pollPhase = "idle";
+        conn.pollAbort = null;
+        var rawJobs = Array.isArray(data && data.jobs) ? data.jobs : [];
+        conn.jobs = reconcileDaemonJobs(conn.jobs, rawJobs);
+        renderQueue();
+        scheduleNextPoll(conn);
+      })
+      .catch(function () {
+        if (state.daemon !== conn || conn.status !== "connected" || conn.pollSeq !== pollSeq) return;
+        if (pollAbort && pollAbort.signal.aborted) return;
+        var lastUrl = conn.url;
+        teardownDaemonActivity(conn);
+        // Transition to demo clears daemon info and daemon jobs atomically (zero ghost jobs).
+        state.daemon = { status: "demo", lastUrl: lastUrl, reason: "poll_error" };
+        renderDaemonUI();
+        renderQueue();
+      });
+  }
+
+  function detectDaemon(options) {
+    var fromUserTest = Boolean(options && options.fromUserTest);
+    var candidates = getDaemonCandidates();
+    var primaryUrl = candidates[0] || DEFAULT_DAEMON_URL;
+
+    teardownDaemonActivity(state.daemon);
+    if (state.downloadSubmit.status === "submitting") {
+      if (state.downloadSubmit.abort) state.downloadSubmit.abort.abort();
+      state.downloadSubmit = { status: "idle" };
+    }
+
+    var probeSeq = ++probeSeqCounter;
+    var probeAbort = createAbortController();
+    state.daemon = {
+      status: "checking",
+      targetUrl: primaryUrl,
+      probeSeq: probeSeq,
+      abort: probeAbort
+    };
+    if (state.popover.open) {
+      state.popover.validationKey = null;
+    }
+
+    renderDaemonUI();
+    renderQueue();
+
+    function tryNext(index) {
+      if (state.daemon.status !== "checking" || state.daemon.probeSeq !== probeSeq) {
+        return Promise.resolve(false);
+      }
+      if (probeAbort && probeAbort.signal.aborted) {
+        return Promise.resolve(false);
+      }
+      if (index >= candidates.length) {
+        state.daemon = {
+          status: "demo",
+          lastUrl: primaryUrl,
+          reason: fromUserTest ? "test_failed" : "unreachable"
+        };
+        renderDaemonUI();
+        renderQueue();
+        return Promise.resolve(false);
+      }
+
+      var baseUrl = candidates[index];
+      state.daemon.targetUrl = baseUrl;
+      return probeHealth(baseUrl, probeAbort ? probeAbort.signal : null)
+        .then(function (hit) {
+          if (state.daemon.status !== "checking" || state.daemon.probeSeq !== probeSeq) {
+            return false;
+          }
+          state.daemon = {
+            status: "connected",
+            url: hit.url,
+            info: hit.info,
+            jobs: [],
+            pollPhase: "idle",
+            pollSeq: 0,
+            pollTimer: null,
+            pollAbort: null
+          };
+          if (state.popover.open && !state.popover.dirty) {
+            state.popover.draftUrl = hit.url;
+          }
+          renderDaemonUI();
+          renderQueue();
+          pollDaemonJobs(false);
+          return true;
+        })
+        .catch(function () {
+          if (probeAbort && probeAbort.signal.aborted) return false;
+          return tryNext(index + 1);
+        });
+    }
+
+    return tryNext(0);
+  }
+
+  /* ---- Inspect & Download FSMs (AE-2, AE-3) ---- */
+
   function inspectUrl(rawUrl, options) {
-    var silentDemo = options && options.silentDemo;
+    var silentDemo = Boolean(options && options.silentDemo);
     var url = String(rawUrl || "").trim();
     if (!isValidMediaUrl(url)) {
+      cancelActiveInspect();
       setNotice("noticeInvalidUrl", null, "warn");
       return Promise.resolve();
+    }
+
+    var prevMedia = null;
+    var prevInspectedUrl = null;
+    if (state.inspect.status === "ready") {
+      prevMedia = state.inspect.media;
+      prevInspectedUrl = state.inspect.inspectedUrl;
+    } else if (state.inspect.status === "inspecting") {
+      prevMedia = state.inspect.prevMedia;
+      prevInspectedUrl = state.inspect.prevInspectedUrl;
+      if (state.inspect.abort) state.inspect.abort.abort();
     }
 
     state.url = url;
     els.urlInput.value = url;
     syncUrlClearBtn();
-    state.inspecting = true;
-    els.inspectBtn.disabled = true;
-    els.inspectBtn.textContent = t("inspectingBtn");
 
-    function loadDemo(reasonKey, reasonVars, tone) {
-      state.media = buildSampleMedia(url);
+    var reqId = ++inspectSeqCounter;
+    var abort = createAbortController();
+    state.inspect = {
+      status: "inspecting",
+      requestId: reqId,
+      url: url,
+      abort: abort,
+      prevMedia: prevMedia,
+      prevInspectedUrl: prevInspectedUrl
+    };
+    renderInspectControls();
+    renderFormats();
+    renderCliCommand();
+    renderTemplatePreview();
+
+    function commitMedia(mediaObj, noticeKey, noticeVars, noticeTone) {
+      var currentUrl = state.url.trim();
+      state.inspect = {
+        status: "ready",
+        url: currentUrl,
+        inspectedUrl: url,
+        media: mediaObj,
+        stale: currentUrl !== url
+      };
+      renderInspectControls();
       renderMediaSummary();
-      applyPreset(state.preset === "custom" ? "auto" : state.preset);
-      if (!silentDemo) setNotice(reasonKey, reasonVars, tone);
+      var nextPreset = getPresetName(state.selection) === "custom" ? "auto" : getPresetName(state.selection);
+      applyPreset(nextPreset);
+      if (noticeKey && (!silentDemo || noticeTone === "ok")) {
+        setNotice(noticeKey, noticeVars, noticeTone);
+      }
     }
 
-    if (!state.daemonConnected) {
-      loadDemo("noticeDemoInspect", null, "warn");
-      state.inspecting = false;
-      els.inspectBtn.disabled = false;
-      els.inspectBtn.textContent = t("inspectBtn");
+    if (state.daemon.status !== "connected") {
+      commitMedia(buildSampleMedia(url), "noticeDemoInspect", null, "warn");
       return Promise.resolve();
     }
 
+    var daemonUrlSnapshot = state.daemon.url;
     return fetchWithTimeout(
-      apiUrl("/api/inspect"),
+      daemonUrlSnapshot + "/api/inspect",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url })
       },
-      15000
+      15000,
+      abort ? abort.signal : null
     )
       .then(function (res) {
         if (!res.ok) {
@@ -1329,32 +1975,29 @@
         return res.json();
       })
       .then(function (data) {
-        state.media = normalizeMediaInfo(data, "live", url);
-        renderMediaSummary();
-        applyPreset(state.preset === "custom" ? "auto" : state.preset);
-        setNotice("noticeLiveInspect", { daemon: state.daemonUrl }, "ok");
+        if (state.inspect.status !== "inspecting" || state.inspect.requestId !== reqId) return;
+        commitMedia(normalizeMediaInfo(data, "live", url), "noticeLiveInspect", { daemon: daemonUrlSnapshot }, "ok");
       })
       .catch(function (err) {
-        loadDemo("noticeLiveFallback", { error: err.message }, "warn");
-      })
-      .finally(function () {
-        state.inspecting = false;
-        els.inspectBtn.disabled = false;
-        els.inspectBtn.textContent = t("inspectBtn");
+        if (state.inspect.status !== "inspecting" || state.inspect.requestId !== reqId) return;
+        if (abort && abort.signal.aborted) return;
+        commitMedia(buildSampleMedia(url), "noticeLiveFallback", { error: err.message }, "warn");
       });
   }
 
   function startDemoDownload(sel, cmdText, targetUrl) {
-    var jobId = "demo-" + Date.now().toString(36);
+    var jobId = nextDemoJobId();
     var totalBytes = sel.totalBytes > 0 ? sel.totalBytes : 52428800;
-    var outName = expandTemplatePreview(state.template, state.media, sel.outExt);
+    var outName = expandTemplatePreview(state.template, sel.freshMedia, sel.outExt);
     var lanes = [0, 0, 0, 0, 0, 0, 0, 0];
     var rates = [14.5, 11.2, 16.0, 9.8, 13.4, 15.1, 10.6, 12.8];
     var job = {
       id: jobId,
+      source: "demo",
       title: outName,
       url: targetUrl,
       status: "running",
+      timerId: null,
       format: sel.formatSpec,
       output_path: outName,
       error: "",
@@ -1367,8 +2010,10 @@
     };
 
     state.localJobs.unshift(job);
-    if (state.localJobs.length > MAX_LOCAL_HISTORY) {
-      state.localJobs.length = MAX_LOCAL_HISTORY;
+    while (state.localJobs.length > MAX_LOCAL_HISTORY) {
+      var evicted = state.localJobs.pop();
+      stopDemoJobTimer(evicted);
+      clearCopyFeedbackKey("job:" + evicted.id);
     }
     saveLocalHistory();
     renderQueue();
@@ -1377,7 +2022,11 @@
     var activeConns = Math.max(1, Math.min(LANE_COUNT, state.connections));
     var speedFactor = 0.55 + (activeConns / 16) * 0.9;
 
-    state.demoTimers[jobId] = window.setInterval(function () {
+    job.timerId = window.setInterval(function () {
+      if (job.status !== "running" || state.localJobs.indexOf(job) === -1) {
+        stopDemoJobTimer(job);
+        return;
+      }
       var doneCount = 0;
       var pctSum = 0;
       for (var i = 0; i < LANE_COUNT; i++) {
@@ -1393,8 +2042,7 @@
       job.speedLabel = mibPerSec.toFixed(1) + " MiB/s";
 
       if (doneCount === LANE_COUNT) {
-        window.clearInterval(state.demoTimers[jobId]);
-        delete state.demoTimers[jobId];
+        stopDemoJobTimer(job);
         job.status = "done";
         job.finished_at = Date.now();
         job.speedLabel = formatBytes(totalBytes) + " · " + ((job.finished_at - job.started_at) / 1000).toFixed(1) + "s";
@@ -1405,6 +2053,8 @@
   }
 
   function startDownload() {
+    if (state.downloadSubmit.status === "submitting") return;
+
     var targetUrl = els.urlInput.value.trim();
     if (!isValidMediaUrl(targetUrl)) {
       setNotice("noticeInvalidUrl", null, "warn");
@@ -1413,18 +2063,25 @@
     }
 
     state.url = targetUrl;
-    var sel = getSelectionDescriptor();
+    if (state.inspect.status === "ready") {
+      state.inspect.url = targetUrl;
+      state.inspect.stale = targetUrl !== state.inspect.inspectedUrl;
+    }
+
+    var sel = getSelectionDescriptor(targetUrl);
     var cmdText = buildCliString(buildCliParts(targetUrl));
     recordRecentCommand(cmdText, snapshotState());
 
-    if (!state.daemonConnected) {
+    if (state.daemon.status !== "connected") {
       startDemoDownload(sel, cmdText, targetUrl);
       return;
     }
 
-    state.downloading = true;
-    els.downloadBtn.disabled = true;
-    els.downloadBtn.textContent = t("downloadingBtn");
+    var conn = state.daemon;
+    var submitSeq = ++downloadSubmitSeqCounter;
+    var submitAbort = createAbortController();
+    state.downloadSubmit = { status: "submitting", seq: submitSeq, abort: submitAbort };
+    renderDownloadControls();
 
     var payload = {
       url: targetUrl,
@@ -1438,13 +2095,14 @@
     };
 
     fetchWithTimeout(
-      apiUrl("/api/download"),
+      conn.url + "/api/download",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       },
-      10000
+      10000,
+      submitAbort ? submitAbort.signal : null
     )
       .then(function (res) {
         if (!res.ok) {
@@ -1455,47 +2113,86 @@
         return res.json();
       })
       .then(function (data) {
+        if (state.downloadSubmit.status !== "submitting" || state.downloadSubmit.seq !== submitSeq) return;
+        state.downloadSubmit = { status: "idle" };
+        renderDownloadControls();
         setFeedback("downloadQueued", { id: data.job_id || "ok" }, "ok");
-        pollJobs();
+        pollDaemonJobs(true);
       })
       .catch(function (err) {
+        if (state.downloadSubmit.status !== "submitting" || state.downloadSubmit.seq !== submitSeq) return;
+        state.downloadSubmit = { status: "idle" };
+        renderDownloadControls();
+        if (submitAbort && submitAbort.signal.aborted) return;
         setFeedback("downloadFailed", { error: err.message }, "warn");
-      })
-      .finally(function () {
-        state.downloading = false;
-        els.downloadBtn.disabled = false;
-        els.downloadBtn.textContent = state.daemonConnected ? t("downloadBtn") : t("downloadDemoBtn");
       });
   }
+
+  /* ---- UI Helpers, Popover, Install Prompt & i18n ---- */
 
   function syncUrlClearBtn() {
     els.urlClearBtn.hidden = !els.urlInput.value.length;
   }
 
+  function openDaemonPopover() {
+    var currentUrl = getCurrentDaemonDisplayUrl();
+    state.popover = { open: true, draftUrl: currentUrl, dirty: false, validationKey: null };
+    els.daemonPopover.hidden = false;
+    els.daemonBtn.setAttribute("aria-expanded", "true");
+    els.daemonUrlInput.value = state.popover.draftUrl;
+    renderDaemonPopoverMessage();
+    els.daemonUrlInput.focus();
+  }
+
+  function closeDaemonPopover(restoreFocus) {
+    if (!state.popover.open) return;
+    state.popover = { open: false };
+    els.daemonPopover.hidden = true;
+    els.daemonBtn.setAttribute("aria-expanded", "false");
+    els.daemonUrlInput.value = getCurrentDaemonDisplayUrl();
+    if (restoreFocus) {
+      els.daemonBtn.focus();
+    }
+  }
+
   function togglePopover(forceOpen) {
-    var open = typeof forceOpen === "boolean" ? forceOpen : els.daemonPopover.hidden;
-    els.daemonPopover.hidden = !open;
-    els.daemonBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) {
-      els.daemonUrlInput.value = state.daemonUrl || DEFAULT_DAEMON_URL;
-      els.daemonUrlInput.focus();
+    var wantOpen = typeof forceOpen === "boolean" ? forceOpen : !state.popover.open;
+    if (wantOpen) openDaemonPopover();
+    else closeDaemonPopover(false);
+  }
+
+  function renderInstallButton() {
+    var status = state.installPrompt.status;
+    if (status === "ready") {
+      els.installBtn.hidden = false;
+      els.installBtn.disabled = false;
+    } else if (status === "prompting") {
+      els.installBtn.hidden = false;
+      els.installBtn.disabled = true;
+    } else {
+      els.installBtn.hidden = true;
+      els.installBtn.disabled = status === "installed";
+    }
+  }
+
+  function syncThemeButtonTitle() {
+    var themeBtn = document.querySelector("[data-bs-theme-toggle]");
+    if (themeBtn && ui) {
+      themeBtn.setAttribute("title", ui.getTheme() === "dark" ? t("themeLightTitle") : t("themeDarkTitle"));
     }
   }
 
   function applyTranslations() {
     if (ui) ui.translateDom(dict);
     document.title = t("pageTitle");
-    var themeBtn = document.querySelector("[data-bs-theme-toggle]");
-    if (themeBtn && ui) {
-      themeBtn.setAttribute("title", ui.getTheme() === "dark" ? t("themeLightTitle") : t("themeDarkTitle"));
-    }
-    updateDaemonUI();
-    if (state.lastNoticeKey) {
-      els.inspectNotice.textContent = t(state.lastNoticeKey, state.lastNoticeVars);
-    }
-    if (state.lastFeedbackKey) {
-      els.downloadFeedback.textContent = t(state.lastFeedbackKey, state.lastFeedbackVars);
-    }
+    syncThemeButtonTitle();
+    renderDaemonUI();
+    renderInspectControls();
+    renderDownloadControls();
+    renderCliCopyButton();
+    renderInstallButton();
+    renderNotice();
+    renderFeedback();
     renderMediaSummary();
     renderFormats();
     renderQueue();
@@ -1509,55 +2206,81 @@
       togglePopover();
     });
     els.daemonCloseBtn.addEventListener("click", function () {
-      togglePopover(false);
+      closeDaemonPopover(true);
     });
     document.addEventListener("click", function (ev) {
-      if (!els.daemonPopover.hidden && !els.daemonPopover.contains(ev.target) && !els.daemonBtn.contains(ev.target)) {
-        togglePopover(false);
+      if (state.popover.open && !els.daemonPopover.contains(ev.target) && !els.daemonBtn.contains(ev.target)) {
+        closeDaemonPopover(false);
       }
     });
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape" && !els.daemonPopover.hidden) {
-        togglePopover(false);
+      if (ev.key === "Escape" && state.popover.open) {
+        closeDaemonPopover(true);
+      }
+    });
+
+    els.daemonUrlInput.addEventListener("input", function () {
+      if (!state.popover.open) return;
+      state.popover.draftUrl = els.daemonUrlInput.value;
+      state.popover.dirty = true;
+      if (state.popover.validationKey) {
+        state.popover.validationKey = null;
+        renderDaemonPopoverMessage();
       }
     });
 
     els.daemonSaveBtn.addEventListener("click", function () {
-      var normalized = safeHttpUrl(els.daemonUrlInput.value);
+      var rawVal = state.popover.open ? state.popover.draftUrl : els.daemonUrlInput.value;
+      var normalized = safeHttpUrl(rawVal);
       if (!normalized) {
-        els.daemonMsg.textContent = t("daemonInvalidUrl");
-        els.daemonMsg.className = "daemon-popover-msg is-warn";
+        if (state.popover.open) {
+          state.popover.validationKey = "daemonInvalidUrl";
+        }
+        renderDaemonPopoverMessage();
         return;
       }
-      els.daemonMsg.textContent = t("daemonTesting");
-      els.daemonMsg.className = "daemon-popover-msg";
       state.daemonOverride = normalized;
       writeStorage(STORAGE_DAEMON_KEY, normalized);
-      detectDaemon().then(function (ok) {
-        if (!ok) {
-          els.daemonMsg.textContent = t("daemonTestFailed", { url: normalized });
-          els.daemonMsg.className = "daemon-popover-msg is-warn";
-        }
-      });
+      if (state.popover.open) {
+        state.popover.draftUrl = normalized;
+        state.popover.dirty = false;
+        state.popover.validationKey = null;
+        els.daemonUrlInput.value = normalized;
+      }
+      detectDaemon({ fromUserTest: true });
     });
 
     els.daemonResetBtn.addEventListener("click", function () {
       state.daemonOverride = "";
       writeStorage(STORAGE_DAEMON_KEY, "");
-      detectDaemon();
+      var nextCandidates = getDaemonCandidates();
+      var autoUrl = nextCandidates[0] || DEFAULT_DAEMON_URL;
+      if (state.popover.open) {
+        state.popover.draftUrl = autoUrl;
+        state.popover.dirty = false;
+        state.popover.validationKey = null;
+        els.daemonUrlInput.value = autoUrl;
+      }
+      detectDaemon({ fromUserTest: false });
     });
 
     els.urlInput.addEventListener("input", function () {
       state.url = els.urlInput.value;
       syncUrlClearBtn();
+      handleUrlEdited(state.url);
+      renderFormats();
       renderCliCommand();
+      renderTemplatePreview();
     });
 
     els.urlClearBtn.addEventListener("click", function () {
       els.urlInput.value = "";
       state.url = "";
       syncUrlClearBtn();
+      handleUrlEdited("");
+      renderFormats();
       renderCliCommand();
+      renderTemplatePreview();
       els.urlInput.focus();
     });
 
@@ -1573,7 +2296,10 @@
           els.urlInput.value = cleaned;
           state.url = cleaned;
           syncUrlClearBtn();
+          handleUrlEdited(cleaned);
+          renderFormats();
           renderCliCommand();
+          renderTemplatePreview();
           if (isValidMediaUrl(cleaned)) inspectUrl(cleaned);
         }
       }).catch(function () {
@@ -1643,15 +2369,14 @@
 
     els.copyCliBtn.addEventListener("click", function () {
       var cmd = buildCliString(buildCliParts());
-      copyText(cmd, els.copyCliBtn);
+      copyText(cmd, COPY_KEY_CLI, COPY_CLI_MS);
       recordRecentCommand(cmd, snapshotState());
     });
 
     els.clearHistoryBtn.addEventListener("click", function () {
-      Object.keys(state.demoTimers).forEach(function (k) {
-        window.clearInterval(state.demoTimers[k]);
-      });
-      state.demoTimers = {};
+      state.localJobs.forEach(stopDemoJobTimer);
+      clearCopyFeedbackByPrefix("job:");
+      clearCopyFeedbackByPrefix("recent:");
       state.localJobs = [];
       state.recentCommands = [];
       saveLocalHistory();
@@ -1661,41 +2386,115 @@
       setFeedback("confirmClearHint", null, "");
     });
 
-    // PWA install prompt
+    // AE-9: Explicit InstallPromptState lifecycle.
     window.addEventListener("beforeinstallprompt", function (ev) {
       ev.preventDefault();
-      state.deferredPrompt = ev;
-      els.installBtn.hidden = false;
-    });
-    window.addEventListener("appinstalled", function () {
-      state.deferredPrompt = null;
-      els.installBtn.hidden = true;
-    });
-    els.installBtn.addEventListener("click", function () {
-      if (!state.deferredPrompt) return;
-      state.deferredPrompt.prompt();
-      state.deferredPrompt.userChoice.finally(function () {
-        state.deferredPrompt = null;
-        els.installBtn.hidden = true;
-      });
+      if (state.installPrompt.status === "installed") return;
+      state.installPrompt = { status: "ready", event: ev };
+      renderInstallButton();
     });
 
+    window.addEventListener("appinstalled", function () {
+      state.installPrompt = { status: "installed" };
+      renderInstallButton();
+    });
+
+    els.installBtn.addEventListener("click", function () {
+      if (state.installPrompt.status !== "ready") return;
+      var promptEvent = state.installPrompt.event;
+      state.installPrompt = { status: "prompting" };
+      renderInstallButton();
+
+      var settled = false;
+      function finishPrompt(outcome) {
+        if (settled) return;
+        settled = true;
+        if (state.installPrompt.status === "prompting") {
+          state.installPrompt = outcome === "accepted"
+            ? { status: "installed" }
+            : { status: "unavailable" };
+          renderInstallButton();
+        }
+      }
+
+      try {
+        var promptResult = promptEvent.prompt();
+        var choicePromise = promptEvent.userChoice;
+        Promise.resolve(promptResult)
+          .then(function () { return choicePromise; })
+          .then(function (choice) {
+            finishPrompt(choice && choice.outcome ? choice.outcome : "dismissed");
+          })
+          .catch(function () {
+            finishPrompt("dismissed");
+          });
+      } catch (_) {
+        finishPrompt("dismissed");
+      } finally {
+        if (!settled && (!promptEvent || !promptEvent.userChoice || typeof promptEvent.userChoice.then !== "function")) {
+          finishPrompt("dismissed");
+        }
+      }
+    });
+
+    // Respect discriminated BloodstreamUI.onChange(state, detail) so theme toggles never clobber workbench UI.
     if (ui) {
-      ui.onChange(function () {
-        applyTranslations();
+      var lastLang = ui.getLang();
+      ui.onChange(function (_uiState, detail, maybeDetail) {
+        var info = (detail && typeof detail === "object" && "langChanged" in detail)
+          ? detail
+          : (maybeDetail && typeof maybeDetail === "object" && "langChanged" in maybeDetail ? maybeDetail : null);
+        var langChanged;
+        if (info) {
+          langChanged = Boolean(info.langChanged);
+        } else if (typeof detail === "undefined") {
+          langChanged = true;
+        } else {
+          langChanged = ui.getLang() !== lastLang;
+        }
+        lastLang = ui.getLang();
+        if (langChanged) {
+          applyTranslations();
+        } else {
+          syncThemeButtonTitle();
+        }
       });
     }
   }
 
+  /* ---- AE-7: Explicit Service Worker Registration FSM ---- */
+
   function registerServiceWorker() {
-    if (!("serviceWorker" in navigator)) return;
+    if (!("serviceWorker" in navigator)) {
+      state.sw = { status: "unsupported" };
+      return;
+    }
     var proto = window.location.protocol;
     var host = window.location.hostname;
     var isSecure = proto === "https:" || host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-    if (!isSecure) return;
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("./sw.js").catch(function () {});
-    });
+    if (!isSecure) {
+      state.sw = { status: "unsupported" };
+      return;
+    }
+
+    function doRegister() {
+      if (state.sw.status === "registering" || state.sw.status === "registered") return;
+      state.sw = { status: "registering" };
+      navigator.serviceWorker.register("./sw.js")
+        .then(function (reg) {
+          state.sw = { status: "registered", registration: reg };
+        })
+        .catch(function (err) {
+          state.sw = { status: "failed", error: err ? String(err.message || err) : "Registration failed" };
+        });
+    }
+
+    if (document.readyState === "complete") {
+      doRegister();
+    } else {
+      state.sw = { status: "waiting_load" };
+      window.addEventListener("load", doRegister, { once: true });
+    }
   }
 
   function init() {
@@ -1706,25 +2505,44 @@
 
     var params = new URLSearchParams(window.location.search);
     var prefillUrl = params.get("url");
+    var hasValidPrefill = Boolean(prefillUrl && isValidMediaUrl(prefillUrl));
+    var initialUrl = hasValidPrefill ? prefillUrl.trim() : SAMPLE_URL;
 
-    els.urlInput.value = prefillUrl && isValidMediaUrl(prefillUrl) ? prefillUrl : SAMPLE_URL;
-    state.url = els.urlInput.value;
+    els.urlInput.value = initialUrl;
+    state.url = initialUrl;
     syncUrlClearBtn();
     syncBackendButtons();
-    syncPresetButtons();
 
     // Load initial sample media immediately so workbench feels live before health probe resolves.
-    state.media = buildSampleMedia(state.url);
-    renderMediaSummary();
+    state.inspect = {
+      status: "ready",
+      url: initialUrl,
+      inspectedUrl: initialUrl,
+      media: buildSampleMedia(initialUrl),
+      stale: false
+    };
     applyPreset("auto");
+
+    // Keep DaemonConnection in "checking" before boot probe settles so .is-checking stays visibly active.
+    var bootCandidates = getDaemonCandidates();
+    state.daemon = {
+      status: "checking",
+      targetUrl: bootCandidates[0] || DEFAULT_DAEMON_URL,
+      probeSeq: 0,
+      abort: null
+    };
+
     applyTranslations();
     bindEvents();
     registerServiceWorker();
 
-    detectDaemon().then(function (connected) {
-      if (prefillUrl && isValidMediaUrl(prefillUrl)) {
-        inspectUrl(prefillUrl);
-      } else if (!connected) {
+    var bootInspectSeq = inspectSeqCounter;
+    detectDaemon({ fromUserTest: false }).then(function (connected) {
+      if (hasValidPrefill) {
+        if (state.url.trim() === initialUrl && inspectSeqCounter === bootInspectSeq) {
+          inspectUrl(initialUrl);
+        }
+      } else if (!connected && !state.notice && inspectSeqCounter === bootInspectSeq) {
         setNotice("noticeDemoInspect", null, "warn");
       }
     });

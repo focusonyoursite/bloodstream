@@ -43,7 +43,7 @@
             title="Configure daemon URL"
           >
             <span class="daemon-dot is-checking" id="daemon-dot" aria-hidden="true"></span>
-            <span class="daemon-label" id="daemon-label" data-i18n="statusChecking">Checking</span>
+            <span class="daemon-label" id="daemon-label">Checking</span>
             <svg class="daemon-gear" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"></path>
@@ -69,7 +69,7 @@
               <button type="button" id="daemon-save-btn" class="bs-btn wb-btn-sm" data-i18n="daemonSaveTest">Save &amp; test</button>
               <button type="button" id="daemon-reset-btn" class="bs-btn bs-btn-ghost wb-btn-sm" data-i18n="daemonReset">Auto</button>
             </div>
-            <p class="daemon-popover-msg" id="daemon-popover-msg"></p>
+            <p class="daemon-popover-msg" id="daemon-popover-msg" role="status" aria-live="polite"></p>
             <div class="daemon-popover-cmd">
               <span data-i18n="daemonHint">Run locally with:</span>
               <code>bloodstream serve --port 7474</code>
@@ -137,7 +137,7 @@
           <button type="button" id="url-clear-btn" class="wb-input-action" hidden data-i18n-aria="clearBtn" aria-label="Clear">×</button>
         </div>
         <button type="button" id="paste-btn" class="bs-btn bs-btn-ghost wb-paste-btn" data-i18n="pasteBtn">Paste</button>
-        <button type="submit" id="inspect-btn" class="bs-btn wb-inspect-btn" data-i18n="inspectBtn">Inspect</button>
+        <button type="submit" id="inspect-btn" class="bs-btn wb-inspect-btn">Inspect</button>
       </form>
 
       <p id="inspect-notice" class="wb-notice" role="status" aria-live="polite" hidden></p>
@@ -257,7 +257,7 @@
           <p class="wb-opt-hint" id="postproc-hint" data-i18n="postprocHint">Sent to the CLI command bar. Daemon API handles core download parameters.</p>
         </div>
 
-        <button type="button" id="download-btn" class="bs-btn wb-download-btn" data-i18n="downloadBtn">Download</button>
+        <button type="button" id="download-btn" class="bs-btn wb-download-btn">Download</button>
         <p id="download-feedback" class="wb-feedback" role="status" aria-live="polite" hidden></p>
       </aside>
     </section>
@@ -266,7 +266,7 @@
       <div class="wb-cli-box">
         <div class="wb-cli-head">
           <h2 id="cli-heading" class="wb-h2" data-i18n="cliTitle">CLI COMMAND</h2>
-          <button type="button" id="copy-cli-btn" class="bs-btn bs-btn-ghost wb-btn-sm" data-i18n="copyBtn">Copy</button>
+          <button type="button" id="copy-cli-btn" class="bs-btn bs-btn-ghost wb-btn-sm">Copy</button>
         </div>
         <pre class="wb-cli-pre"><code id="cli-output"></code></pre>
       </div>
@@ -276,7 +276,7 @@
       <div class="wb-bar-head">
         <div class="wb-queue-title-group">
           <h2 id="queue-heading" class="wb-h2" data-i18n="queueTitle">QUEUE &amp; HISTORY</h2>
-          <span class="wb-poll-note" id="poll-note" data-i18n="pollDemo">Local browser history</span>
+          <span class="wb-poll-note" id="poll-note">Local browser history</span>
         </div>
         <button type="button" id="clear-history-btn" class="wb-inline-link" data-i18n="clearHistoryBtn">Clear history</button>
       </div>
