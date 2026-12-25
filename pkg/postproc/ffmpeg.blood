@@ -69,9 +69,82 @@ priv fn replace_ext(path: str, ext: str) -> str {
     if e.is_empty() { stem } else { "$stem.$e" }
 }
 
-priv fn is_mp4_family(ext: str) -> bool {
-    let e = normalize_ext(ext)
-    e == "mp4" || e == "m4a" || e == "m4v" || e == "mov"
+/// Explicit container format taxonomy driving FFmpeg muxing, recoding, and sidecar rules.
+@derive(Eq, Show)
+pub enum ContainerFormat {
+    Mp4
+    M4a
+    M4v
+    Mov
+    Mkv
+    Webm
+    Avi
+    Flv
+    Mp3
+    Flac
+    Other(str)
+}
+
+/// Parse a container extension (case-insensitive, optional leading dot) into `ContainerFormat`.
+pub fn ContainerFormat.parse(raw: str) -> ContainerFormat {
+    let e = normalize_ext(raw)
+    if e == "mp4" { return .Mp4 }
+    if e == "m4a" { return .M4a }
+    if e == "m4v" { return .M4v }
+    if e == "mov" { return .Mov }
+    if e == "mkv" { return .Mkv }
+    if e == "webm" { return .Webm }
+    if e == "avi" { return .Avi }
+    if e == "flv" { return .Flv }
+    if e == "mp3" { return .Mp3 }
+    if e == "flac" { return .Flac }
+    .Other(e)
+}
+
+/// Derive `ContainerFormat` from the extension of `path`.
+pub fn ContainerFormat.from_path(path: str) -> ContainerFormat {
+    ContainerFormat.parse(path_ext(path))
+}
+
+/// Normalized lowercase extension string for `c`.
+pub fn ContainerFormat.as_ext(c: ContainerFormat) -> str {
+    match c {
+        .Mp4 => "mp4"
+        .M4a => "m4a"
+        .M4v => "m4v"
+        .Mov => "mov"
+        .Mkv => "mkv"
+        .Webm => "webm"
+        .Avi => "avi"
+        .Flv => "flv"
+        .Mp3 => "mp3"
+        .Flac => "flac"
+        .Other(ext) => ext.clone()
+    }
+}
+
+/// Whether `c` belongs to the MP4/ISO-BMFF family and benefits from `-movflags +faststart`.
+pub fn ContainerFormat.uses_faststart(c: ContainerFormat) -> bool {
+    match c {
+        .Mp4 | .M4a | .M4v | .Mov => true
+        .Mkv | .Webm | .Avi | .Flv | .Mp3 | .Flac | .Other(_) => false
+    }
+}
+
+/// Whether `c` supports embedded subtitle streams.
+pub fn ContainerFormat.supports_embed_subs(c: ContainerFormat) -> bool {
+    match c {
+        .Mp4 | .M4a | .M4v | .Mov | .Mkv | .Webm => true
+        .Avi | .Flv | .Mp3 | .Flac | .Other(_) => false
+    }
+}
+
+/// Whether `c` supports embedded cover thumbnails.
+pub fn ContainerFormat.supports_embed_thumbnail(c: ContainerFormat) -> bool {
+    match c {
+        .Mp4 | .M4a | .M4v | .Mp3 | .Mkv | .Flac => true
+        .Mov | .Webm | .Avi | .Flv | .Other(_) => false
+    }
 }
 
 priv fn fs_exists(path: str) -> bool needs { std.sys.Fs } {
@@ -141,12 +214,12 @@ priv fn is_none_codec(codec: str) -> bool {
     c.is_empty() || c == "none" || c == "unknown"
 }
 
-/// Choose the best merge container: explicit `requested` if set, else `mp4`
-/// for h264/av1/hevc + aac/m4a, `webm` for vp9/av1 + opus/vorbis, otherwise `mkv`.
-pub fn choose_merge_container(video: model.Format, audio: model.Format, requested: str) -> str {
+/// Choose the best merge container as a typed `ContainerFormat`: explicit `requested` if set,
+/// else `Mp4` for h264/av1/hevc + aac/m4a, `Webm` for vp9/av1 + opus/vorbis, otherwise `Mkv`.
+pub fn choose_merge_container_format(video: model.Format, audio: model.Format, requested: str) -> ContainerFormat {
     let req = normalize_ext(requested)
     if !req.is_empty() {
-        return req
+        return ContainerFormat.parse(req)
     }
     let vc = model.ascii_lower(video.vcodec.trim())
     let ac = model.ascii_lower(audio.acodec.trim())
@@ -172,12 +245,18 @@ pub fn choose_merge_container(video: model.Format, audio: model.Format, requeste
     }
 
     if (v_h264 || v_av1 || v_hevc) && a_aac {
-        return "mp4"
+        return .Mp4
     }
     if (v_vp9 || v_av1) && a_webm {
-        return "webm"
+        return .Webm
     }
-    "mkv"
+    .Mkv
+}
+
+/// Choose the best merge container: explicit `requested` if set, else `mp4`
+/// for h264/av1/hevc + aac/m4a, `webm` for vp9/av1 + opus/vorbis, otherwise `mkv`.
+pub fn choose_merge_container(video: model.Format, audio: model.Format, requested: str) -> str {
+    choose_merge_container_format(video, audio, requested).as_ext()
 }
 
 /// Build FFmpeg args to mux separate video and audio streams with zero re-encoding.
@@ -198,7 +277,7 @@ pub fn build_merge_args(video_path: str, audio_path: str, out_path: str, contain
         "-c",
         "copy",
     ]
-    if is_mp4_family(container) {
+    if ContainerFormat.parse(container).uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -413,7 +492,7 @@ pub fn build_extract_audio_args_for_target(in_path: str, out_path: str, target: 
             .Aac { m4a, .. } => m4a
             _ => false
         }
-        if is_mp4_family(path_ext(out_path)) || target_is_m4a {
+        if ContainerFormat.from_path(out_path).uses_faststart() || target_is_m4a {
             args.push("-movflags")
             args.push("+faststart")
         }
@@ -520,7 +599,7 @@ pub fn build_remux_args(in_path: str, out_path: str, target_ext: str) -> Vec<str
         "-c",
         "copy",
     ]
-    if is_mp4_family(target_ext) {
+    if ContainerFormat.parse(target_ext).uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -530,7 +609,7 @@ pub fn build_remux_args(in_path: str, out_path: str, target_ext: str) -> Vec<str
 
 /// Build FFmpeg args to re-encode video and audio into `target_ext`.
 pub fn build_recode_args(in_path: str, out_path: str, target_ext: str) -> Vec<str> {
-    let ext = normalize_ext(target_ext)
+    let container = ContainerFormat.parse(target_ext)
     let args: Vec<str> = [
         "-y",
         "-hide_banner",
@@ -539,46 +618,51 @@ pub fn build_recode_args(in_path: str, out_path: str, target_ext: str) -> Vec<st
         "-i",
         in_path.clone(),
     ]
-    if ext == "webm" {
-        args.push("-c:v")
-        args.push("libvpx-vp9")
-        args.push("-crf")
-        args.push("30")
-        args.push("-b:v")
-        args.push("0")
-        args.push("-c:a")
-        args.push("libopus")
-        args.push("-b:a")
-        args.push("128k")
-    } else if ext == "avi" {
-        args.push("-c:v")
-        args.push("mpeg4")
-        args.push("-q:v")
-        args.push("4")
-        args.push("-c:a")
-        args.push("libmp3lame")
-        args.push("-q:a")
-        args.push("4")
-    } else if ext == "flv" {
-        args.push("-c:v")
-        args.push("libx264")
-        args.push("-c:a")
-        args.push("aac")
-        args.push("-b:a")
-        args.push("128k")
-    } else {
-        args.push("-c:v")
-        args.push("libx264")
-        args.push("-preset")
-        args.push("medium")
-        args.push("-crf")
-        args.push("23")
-        args.push("-c:a")
-        args.push("aac")
-        args.push("-b:a")
-        args.push("192k")
+    match container {
+        .Webm => {
+            args.push("-c:v")
+            args.push("libvpx-vp9")
+            args.push("-crf")
+            args.push("30")
+            args.push("-b:v")
+            args.push("0")
+            args.push("-c:a")
+            args.push("libopus")
+            args.push("-b:a")
+            args.push("128k")
+        }
+        .Avi => {
+            args.push("-c:v")
+            args.push("mpeg4")
+            args.push("-q:v")
+            args.push("4")
+            args.push("-c:a")
+            args.push("libmp3lame")
+            args.push("-q:a")
+            args.push("4")
+        }
+        .Flv => {
+            args.push("-c:v")
+            args.push("libx264")
+            args.push("-c:a")
+            args.push("aac")
+            args.push("-b:a")
+            args.push("128k")
+        }
+        .Mp4 | .M4a | .M4v | .Mov | .Mkv | .Mp3 | .Flac | .Other(_) => {
+            args.push("-c:v")
+            args.push("libx264")
+            args.push("-preset")
+            args.push("medium")
+            args.push("-crf")
+            args.push("23")
+            args.push("-c:a")
+            args.push("aac")
+            args.push("-b:a")
+            args.push("192k")
+        }
     }
-    if is_mp4_family(ext) {
+    if container.uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -727,7 +811,7 @@ pub fn build_embed_metadata_args_for_policy(in_path: str, meta_path: str, out_pa
     }
     args.push("-c")
     args.push("copy")
-    if is_mp4_family(path_ext(out_path)) {
+    if ContainerFormat.from_path(out_path).uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -749,8 +833,8 @@ priv fn image_mime_for_path(path: str) -> str {
 
 /// Build FFmpeg args to attach a cover thumbnail for `mp4`/`m4a`/`mp3`/`mkv`/`flac`.
 pub fn build_embed_thumbnail_args(in_path: str, thumb_path: str, out_path: str, ext: str) -> Vec<str> {
-    let e = normalize_ext(ext)
-    if e == "mkv" {
+    let container = ContainerFormat.parse(ext)
+    if container is .Mkv {
         let mime = image_mime_for_path(thumb_path)
         return [
             "-y",
@@ -784,23 +868,27 @@ pub fn build_embed_thumbnail_args(in_path: str, thumb_path: str, out_path: str, 
         "-c",
         "copy",
     ]
-    if e == "mp3" {
-        args.push("-id3v2_version")
-        args.push("3")
-        args.push("-metadata:s:v")
-        args.push("title=Album cover")
-        args.push("-metadata:s:v")
-        args.push("comment=Cover (front)")
-        args.push("-disposition:v:0")
-        args.push("attached_pic")
-    } else if e == "m4a" || e == "flac" {
-        args.push("-disposition:v:0")
-        args.push("attached_pic")
-    } else {
-        args.push("-disposition:v:1")
-        args.push("attached_pic")
+    match container {
+        .Mp3 => {
+            args.push("-id3v2_version")
+            args.push("3")
+            args.push("-metadata:s:v")
+            args.push("title=Album cover")
+            args.push("-metadata:s:v")
+            args.push("comment=Cover (front)")
+            args.push("-disposition:v:0")
+            args.push("attached_pic")
+        }
+        .M4a | .Flac => {
+            args.push("-disposition:v:0")
+            args.push("attached_pic")
+        }
+        .Mp4 | .M4v | .Mov | .Mkv | .Webm | .Avi | .Flv | .Other(_) => {
+            args.push("-disposition:v:1")
+            args.push("attached_pic")
+        }
     }
-    if is_mp4_family(e) {
+    if container.uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -821,7 +909,7 @@ priv fn all_copyable_mkv_subs(sub_paths: Vec<str>) -> bool {
 
 /// Build FFmpeg args to mux subtitle files (`mov_text` for mp4, `copy`/`srt` for mkv, `webvtt` for webm).
 pub fn build_embed_subs_args(in_path: str, sub_paths: Vec<str>, sub_langs: Vec<str>, out_path: str, ext: str) -> Vec<str> {
-    let e = normalize_ext(ext)
+    let container = ContainerFormat.parse(ext)
     let args: Vec<str> = [
         "-y",
         "-hide_banner",
@@ -842,15 +930,20 @@ pub fn build_embed_subs_args(in_path: str, sub_paths: Vec<str>, sub_langs: Vec<s
     }
     args.push("-c")
     args.push("copy")
-    if is_mp4_family(e) {
-        args.push("-c:s")
-        args.push("mov_text")
-    } else if e == "mkv" {
-        args.push("-c:s")
-        args.push(if all_copyable_mkv_subs(sub_paths) { "copy" } else { "srt" })
-    } else if e == "webm" {
-        args.push("-c:s")
-        args.push("webvtt")
+    match container {
+        .Mp4 | .M4a | .M4v | .Mov => {
+            args.push("-c:s")
+            args.push("mov_text")
+        }
+        .Mkv => {
+            args.push("-c:s")
+            args.push(if all_copyable_mkv_subs(sub_paths) { "copy" } else { "srt" })
+        }
+        .Webm => {
+            args.push("-c:s")
+            args.push("webvtt")
+        }
+        .Avi | .Flv | .Mp3 | .Flac | .Other(_) => {}
     }
     let meta_count = if sub_langs.len() < sub_paths.len() { sub_langs.len() } else { sub_paths.len() }
     for i in 0..meta_count {
@@ -859,7 +952,7 @@ pub fn build_embed_subs_args(in_path: str, sub_paths: Vec<str>, sub_langs: Vec<s
             args.push("language=${sub_langs[i]}")
         }
     }
-    if is_mp4_family(e) {
+    if container.uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }
@@ -923,7 +1016,7 @@ pub fn build_cut_segments_args(in_path: str, keep_ranges: Vec<(f64, f64)>, out_p
         "-map",
         "[outa]",
     ]
-    if is_mp4_family(path_ext(out_path)) {
+    if ContainerFormat.from_path(out_path).uses_faststart() {
         args.push("-movflags")
         args.push("+faststart")
     }

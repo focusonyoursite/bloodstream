@@ -73,7 +73,7 @@ pub fn planned_output_ext(plan: model.DownloadPlan, options: model.DownloadOptio
 
 /// Derive the subtitle `SidecarPolicy` after checking container and transform embedding support.
 pub fn subtitle_sidecar_policy(options: model.DownloadOptions, cur_ext: str, transform: MediaTransform) -> SidecarPolicy {
-    let can_embed = !(transform is .ExtractAudio) && supports_embed_subs(cur_ext)
+    let can_embed = !(transform is .ExtractAudio) && ContainerFormat.parse(cur_ext).supports_embed_subs()
     match options.subtitles {
         .Disabled => .Disabled
         .WriteSidecars(_) => .WriteOnly
@@ -84,7 +84,7 @@ pub fn subtitle_sidecar_policy(options: model.DownloadOptions, cur_ext: str, tra
 
 /// Derive the thumbnail `SidecarPolicy` after checking container embedding support.
 pub fn thumbnail_sidecar_policy(options: model.DownloadOptions, cur_ext: str) -> SidecarPolicy {
-    resolve_sidecar_policy(options.write_thumbnail, options.embed_thumbnail, supports_embed_thumbnail(cur_ext))
+    resolve_sidecar_policy(options.write_thumbnail, options.embed_thumbnail, ContainerFormat.parse(cur_ext).supports_embed_thumbnail())
 }
 
 /// Plan the primary media transform for `cur_ext`.
@@ -145,16 +145,6 @@ priv fn move_temp_to_final(tmp_path: str, final_path: str) needs { std.sys.Fs } 
     std.sys.Fs.rename(tmp_path, final_path) catch {
         std.sys.IoError { path, .. } => fail model.io_err("failed to move $tmp_path to $final_path ($path)")
     }
-}
-
-priv fn supports_embed_subs(ext: str) -> bool {
-    let e = normalize_ext(ext)
-    is_mp4_family(e) || e == "mkv" || e == "webm"
-}
-
-priv fn supports_embed_thumbnail(ext: str) -> bool {
-    let e = normalize_ext(ext)
-    e == "mp4" || e == "m4a" || e == "m4v" || e == "mp3" || e == "mkv" || e == "flac"
 }
 
 priv fn default_extracted_audio_ext(cur_ext: str, plan: model.DownloadPlan) -> str {

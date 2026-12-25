@@ -850,3 +850,47 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
         assert (try std.sys.Fs.exists("/tmp/ch.postproc_meta.mp4.ffmeta")).ok() == .Some(false)
     }
 }
+
+test "BIO-19: ContainerFormat classifies muxing, recoding, and sidecar rules exhaustively" {
+    assert ContainerFormat.parse(".MP4") == .Mp4
+    assert ContainerFormat.from_path("/tmp/clip.MOV") == .Mov
+    assert ContainerFormat.parse("ogv") == .Other("ogv")
+    assert ContainerFormat.Other("ogv").as_ext() == "ogv"
+
+    assert ContainerFormat.Mp4.uses_faststart()
+    assert ContainerFormat.M4a.uses_faststart()
+    assert ContainerFormat.M4v.uses_faststart()
+    assert ContainerFormat.Mov.uses_faststart()
+    assert !ContainerFormat.Mkv.uses_faststart()
+    assert !ContainerFormat.Webm.uses_faststart()
+
+    assert ContainerFormat.Mov.supports_embed_subs()
+    assert ContainerFormat.Webm.supports_embed_subs()
+    assert !ContainerFormat.Mov.supports_embed_thumbnail()
+    assert !ContainerFormat.Webm.supports_embed_thumbnail()
+    assert ContainerFormat.M4a.supports_embed_thumbnail()
+    assert ContainerFormat.Flac.supports_embed_thumbnail()
+    assert !ContainerFormat.Avi.supports_embed_subs()
+    assert !ContainerFormat.Other("ogv").supports_embed_subs()
+
+    assert choose_merge_container_format(mk_format("avc1", "none", "mp4"), mk_format("none", "mp4a", "m4a"), "") == .Mp4
+    assert choose_merge_container_format(mk_format("vp9", "none", "webm"), mk_format("none", "opus", "webm"), "") == .Webm
+    assert choose_merge_container_format(mk_format("vp9", "none", "webm"), mk_format("none", "mp4a", "m4a"), "") == .Mkv
+    assert choose_merge_container_format(mk_format("avc1", "none", "mp4"), mk_format("none", "mp4a", "m4a"), ".mkv") == .Mkv
+
+    let rec_avi = build_recode_args("in.mp4", "out.avi", "avi")
+    assert args_pair(rec_avi, "-c:v", "mpeg4")
+    assert args_pair(rec_avi, "-c:a", "libmp3lame")
+    let rec_flv = build_recode_args("in.mp4", "out.flv", "flv")
+    assert args_pair(rec_flv, "-c:v", "libx264")
+    assert args_pair(rec_flv, "-b:a", "128k")
+
+    let th_m4a = build_embed_thumbnail_args("in.m4a", "t.jpg", "out.m4a", "m4a")
+    assert args_pair(th_m4a, "-disposition:v:0", "attached_pic")
+    assert args_pair(th_m4a, "-movflags", "+faststart")
+    let th_flac = build_embed_thumbnail_args("in.flac", "t.jpg", "out.flac", "flac")
+    assert args_pair(th_flac, "-disposition:v:0", "attached_pic")
+
+    let subs_webm = build_embed_subs_args("in.webm", ["a.en.vtt"], ["en"], "out.webm", "webm")
+    assert args_pair(subs_webm, "-c:s", "webvtt")
+}
