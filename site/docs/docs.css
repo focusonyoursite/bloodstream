@@ -549,7 +549,6 @@
 }
 
 .docs-fmt-table tr.is-selected-primary td:first-child {
-  box-shadow: inset 3px 0 0 var(--accent);
   color: var(--accent);
   font-weight: 700;
 }
@@ -559,7 +558,6 @@
 }
 
 .docs-fmt-table tr.is-selected-audio td:first-child {
-  box-shadow: inset 3px 0 0 var(--ok);
   color: var(--ok);
   font-weight: 700;
 }
