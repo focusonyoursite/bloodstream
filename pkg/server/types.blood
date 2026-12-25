@@ -50,6 +50,65 @@ pub struct BenchmarkResponse {
     pub verified_bytes: u64
 }
 
+/// Validated loopback benchmark mode for `POST /api/benchmark`.
+@derive(Copy, Eq, Show)
+pub enum BenchmarkMode {
+    Range
+}
+
+/// Parse `BenchmarkRequest.mode` into an explicit `BenchmarkMode`.
+pub fn parse_benchmark_mode(raw: str) -> BenchmarkMode fails { model.AppError } {
+    let lower = model.ascii_lower(raw.trim())
+    if lower.is_empty() || lower == "range" {
+        return .Range
+    }
+    fail model.config_err("unsupported benchmark mode '$raw' (expected 'range')")
+}
+
+/// Parse `DownloadRequest.http_backend` into `model.HttpBackend`.
+pub fn parse_download_backend(raw: str) -> model.HttpBackend fails { model.AppError } {
+    let lower = model.ascii_lower(raw.trim())
+    if lower.is_empty() || lower == "auto" { return .Auto }
+    if lower == "blood" { return .Blood }
+    if lower == "curl" { return .Curl }
+    fail model.config_err("invalid http_backend '$raw' (expected auto, blood, or curl)")
+}
+
+/// Explicit internal lifecycle state machine for a server download job.
+@derive(Eq, Show)
+pub enum JobPhase {
+    Queued { queued_at: i64 }
+    Running { started_at: i64 }
+    Cancelling { started_at: i64, cancelled_at: i64 }
+    Done { started_at: i64, finished_at: i64, output_path: str }
+    Failed { started_at: i64, finished_at: i64, error: str }
+    Cancelled { started_at: Option<i64>, finished_at: i64 }
+}
+
+/// Return `true` when `phase` is a terminal state (`Done`, `Failed`, or `Cancelled`).
+pub fn JobPhase.is_terminal(phase: JobPhase) -> bool {
+    match phase {
+        .Done { .. } => true
+        .Failed { .. } => true
+        .Cancelled { .. } => true
+        .Queued { .. } => false
+        .Running { .. } => false
+        .Cancelling { .. } => false
+    }
+}
+
+/// Project `JobPhase` onto the backward-compatible HTTP wire status string (`"running"`, `"done"`, `"failed"`).
+pub fn JobPhase.wire_status(phase: JobPhase) -> str {
+    match phase {
+        .Queued { .. } => "running"
+        .Running { .. } => "running"
+        .Cancelling { .. } => "running"
+        .Done { .. } => "done"
+        .Failed { .. } => "failed"
+        .Cancelled { .. } => "failed"
+    }
+}
+
 /// Response returned with HTTP `202 Accepted` by `POST /api/download`.
 @derive(Eq, Show, std.Json)
 pub struct DownloadAccepted {

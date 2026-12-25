@@ -477,4 +477,149 @@ test "format_table, format_json, and print_lines produce expected output" {
     assert lines[4].ends_with(".mp4")
     assert lines[5] == "137:mp4"
     assert lines[6] == "https://cdn.example.com/137.mp4"
+
+    // print_lines_at preserves playlist_index and omits secondary audio URL when needs_merge is false
+    let non_merge = model.SelectedDownload {
+        primary: sel.primary.clone(),
+        audio: sel.audio.clone(),
+        output_path: "",
+        ext: "mp4",
+        needs_merge: false,
+    }
+    let idx_opts = model.DownloadOptions.default()
+    idx_opts.get_url = true
+    idx_opts.print_templates = ["%(playlist_index)02d:%(id)s"]
+    let printed_idx = print_lines_at(info, non_merge, idx_opts, 5)
+    let idx_lines = printed_idx.split("\n")
+    assert idx_lines.len() == 2
+    assert idx_lines[0] == "https://cdn.example.com/137.mp4"
+    assert idx_lines[1] == "05:bsDemo01"
+}
+
+test "BC-2: config file tokens do not break serve subcommand" {
+    let cfg: Vec<str> = ["-q", "-N", "4", "--proxy", "http://127.0.0.1:8888", "--port", "9000", "--out-dir", "/srv/cfg"]
+    let (cmd, opts) = parse_command_with_config(cfg, ["serve", "--port", "8080", "--host", "127.0.0.1"])?
+    assert opts.urls.is_empty()
+    assert opts.quiet
+    assert opts.concurrent_fragments == 4
+    assert opts.proxy == "http://127.0.0.1:8888"
+    match cmd {
+        .Serve(sc) => {
+            assert sc.host == "127.0.0.1"
+            assert sc.port == 8080
+            assert sc.out_dir == "/srv/cfg"
+            assert sc.web_dir == "site"
+        }
+        _ => assert false
+    }
+
+    // End-to-end with load_config_args from MemFs
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Fs.make_dir_all("/cfg/bloodstream")?
+        std.sys.write_text("/cfg/bloodstream/config", "-q\n--out-dir /data/media\n")?
+        let loaded = load_config_args()
+        let (fs_cmd, fs_opts) = parse_command_with_config(loaded, ["serve"])?
+        assert fs_opts.urls.is_empty()
+        match fs_cmd {
+            .Serve(sc) => {
+                assert sc.port == 7474
+                assert sc.out_dir == "/data/media"
+            }
+            _ => assert false
+        }
+    }
+}
+
+test "BC-2: CliCommand and MediaAction distinguish --skip-download from --simulate" {
+    let (v_cmd, _) = parse_command(["--version"])?
+    assert v_cmd == .Version
+
+    let (h_cmd, _) = parse_command(["--help"])?
+    assert h_cmd == .Help
+
+    let (dj_cmd, _) = parse_command(["-j", "https://example.com/v"])?
+    assert dj_cmd == .Run { urls: ["https://example.com/v"], action: .DumpJson }
+
+    let (dsj_cmd, _) = parse_command(["-J", "https://example.com/v"])?
+    assert dsj_cmd == .Run { urls: ["https://example.com/v"], action: .DumpSingleJson }
+
+    let (lf_cmd, _) = parse_command(["-F", "https://example.com/v"])?
+    assert lf_cmd == .Run { urls: ["https://example.com/v"], action: .ListFormats }
+
+    let (sim_cmd, _) = parse_command(["--simulate", "--write-info-json", "--write-thumbnail", "https://example.com/v"])?
+    assert sim_cmd == .Run { urls: ["https://example.com/v"], action: .Simulate }
+
+    let (skip_cmd, _) = parse_command(["--skip-download", "--write-info-json", "--write-thumbnail", "--write-subs", "https://example.com/v"])?
+    assert skip_cmd == .Run { urls: ["https://example.com/v"], action: .SidecarsOnly }
+
+    // --skip-download combined with print flags stays SidecarsOnly so sidecars are still written
+    let (skip_print_cmd, _) = parse_command(["--skip-download", "--get-filename", "--write-info-json", "https://example.com/v"])?
+    assert skip_print_cmd == .Run { urls: ["https://example.com/v"], action: .SidecarsOnly }
+
+    // --simulate takes precedence over --skip-download (never writes files)
+    let (both_cmd, _) = parse_command(["-s", "--skip-download", "--write-info-json", "https://example.com/v"])?
+    assert both_cmd == .Run { urls: ["https://example.com/v"], action: .Simulate }
+
+    // Print flags alone imply Simulate
+    let (print_cmd, _) = parse_command(["-g", "https://example.com/v"])?
+    assert print_cmd == .Run { urls: ["https://example.com/v"], action: .Simulate }
+
+    let (dl_cmd, _) = parse_command(["https://example.com/v"])?
+    assert dl_cmd == .Run { urls: ["https://example.com/v"], action: .Download }
+}
+
+test "BC-8: optional truthy [height?] filter, field alignment, and typed predicate validation" {
+    let info = sample_info()
+
+    // [height] rejects audio-only formats (height == 0), while [height?] allows missing height
+    assert (try select_formats(info, "ba[height]", [], "")).is_err()
+    let opt_height = select_formats(info, "ba[height?]", [], "")?
+    assert opt_height.primary.format_id == "251"
+    let req_height = select_formats(info, "bv[height]", [], "")?
+    assert req_height.primary.format_id == "313"
+
+    // Previously missing truthy fields are now aligned with matches_filter
+    let approx = select_formats(info, "b[filesize_approx]", [], "")?
+    assert approx.primary.format_id == "251"
+    let proto = select_formats(info, "b[protocol]", [], "")?
+    assert proto.primary.format_id == "313"
+    let fid = select_formats(info, "b[format_id]", [], "")?
+    assert fid.primary.format_id == "313"
+    let res = select_formats(info, "b[resolution]", [], "")?
+    assert res.primary.format_id == "313"
+    let has_url = select_formats(info, "b[url]", [], "")?
+    assert has_url.primary.format_id == "313"
+
+    // quality and preference truthy filters (unset == 0 -> missing; non-zero -> truthy)
+    assert (try select_formats(info, "b[quality]", [], "")).is_err()
+    assert (try select_formats(info, "b[quality?]", [], "")).is_ok()
+    assert (try select_formats(info, "b[preference]", [], "")).is_err()
+    assert (try select_formats(info, "b[preference?]", [], "")).is_ok()
+    let info_q = sample_info()
+    info_q.formats[0].quality = 7
+    info_q.formats[1].preference = 3
+    assert (select_formats(info_q, "b[quality]", [], "")?).primary.format_id == "18"
+    assert (select_formats(info_q, "b[preference]", [], "")?).primary.format_id == "137"
+
+    // Known boolean fields are never "missing", so [has_video?] still rejects audio-only
+    assert (try select_formats(info, "ba[has_video?]", [], "")).is_err()
+
+    // vcodec "none" is explicitly falsy, while empty vcodec "" is missing and passes [vcodec?]
+    assert (try select_formats(info, "ba[vcodec?]", [], "")).is_err()
+    let info_unk = sample_info()
+    info_unk.formats[7].vcodec = ""
+    assert (try select_formats(info_unk, "ba[vcodec]", [], "")).is_err()
+    assert (select_formats(info_unk, "ba[vcodec?]", [], "")?).primary.format_id == "251"
+
+    // Unknown fields honor allow_missing
+    assert (try select_formats(info, "b[custom_meta]", [], "")).is_err()
+    assert (try select_formats(info, "b[custom_meta?]", [], "")).is_ok()
+
+    // Invalid operator / value combinations fail cleanly at parse time
+    assert (try select_formats(info, "bv[height*=720]", [], "")).is_err()
+    assert (try select_formats(info, "bv[ext<=mp4]", [], "")).is_err()
+    assert (try select_formats(info, "bv[has_video=maybe]", [], "")).is_err()
+    assert (try select_formats(info, "bv[has_video<true]", [], "")).is_err()
+    assert (try select_formats(info, "bv[height=notanumber]", [], "")).is_err()
 }

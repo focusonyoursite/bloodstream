@@ -1,63 +1,65 @@
 namespace bloodstream
 
+priv fn write_stdout_raw(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str(s).view_of()) ?? ()
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let raw_args = std.os.args()
         // Fast path for --version / --help before loading config or cookies.
         if raw_args.len() == 1 {
             if raw_args[0] == "--version" {
-                let _ = try std.sys.Stdio.write_out(std.bytes.of_str("bloodstream ${model.VERSION}\n").view_of())
+                write_stdout_raw("bloodstream ${model.VERSION}\n")
                 return 0
             }
             if raw_args[0] == "-h" || raw_args[0] == "--help" {
-                let _ = try std.sys.Stdio.write_out(std.bytes.of_str(cli.help_text()).view_of())
+                write_stdout_raw(cli.help_text())
                 return 0
             }
         }
         let cfg_args = cli.load_config_args()
-        let merged: Vec<str> = []
-        for a in cfg_args {
-            merged.push(a.clone())
-        }
-        for a in raw_args {
-            merged.push(a.clone())
-        }
-        let opts = match try cli.parse_args(merged) {
-            .Ok(o) => o
+        let (cmd, opts) = match try cli.parse_command_with_config(cfg_args, raw_args) {
+            .Ok(parsed) => parsed
             .Err(e) => {
                 std.sys.Stdio.eprintln("ERROR: ${e.message()}")
                 return 1
             }
         }
-        if opts.show_version {
-            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("bloodstream ${model.VERSION}\n").view_of())
-            return 0
-        }
-        if opts.show_help {
-            let _ = try std.sys.Stdio.write_out(std.bytes.of_str(cli.help_text()).view_of())
-            return 0
-        }
-        let net_cfg = build_net_config(opts)
-        if opts.serve_mode {
-            let cfg = server.ServerConfig {
-                host: opts.serve_host.clone(),
-                port: opts.serve_port,
-                web_dir: opts.serve_web_dir.clone(),
-                out_dir: opts.serve_out_dir.clone(),
-                net_cfg,
+        match cmd {
+            .Version => {
+                write_stdout_raw("bloodstream ${model.VERSION}\n")
+                0
             }
-            return match try server.serve(cfg) {
-                .Ok(()) => 0
-                .Err(e) => {
-                    std.sys.Stdio.eprintln("ERROR: ${e.message()}")
-                    1
+            .Help => {
+                write_stdout_raw(cli.help_text())
+                0
+            }
+            .Serve(serve_cfg) => {
+                let net_cfg = build_net_config(opts)
+                let cfg = server.ServerConfig {
+                    host: serve_cfg.host,
+                    port: serve_cfg.port,
+                    web_dir: serve_cfg.web_dir,
+                    out_dir: serve_cfg.out_dir,
+                    net_cfg,
+                }
+                match try server.serve(cfg) {
+                    .Ok(()) => 0
+                    .Err(e) => {
+                        std.sys.Stdio.eprintln("ERROR: ${e.message()}")
+                        1
+                    }
                 }
             }
+            .Run { urls, action } => {
+                if urls.len() == 0 {
+                    write_stdout_raw(cli.help_text())
+                    return 1
+                }
+                let net_cfg = build_net_config(opts)
+                run_all_with_action(urls, action, opts, net_cfg)
+            }
         }
-        if opts.urls.len() == 0 {
-            let _ = try std.sys.Stdio.write_out(std.bytes.of_str(cli.help_text()).view_of())
-            return 1
-        }
-        run_all(opts, net_cfg)
     }
 }

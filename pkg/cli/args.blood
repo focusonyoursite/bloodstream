@@ -1,5 +1,125 @@
 namespace cli
 
+/// Explicit configuration for the `serve` subcommand.
+@derive(Eq, Show)
+pub struct ServeConfig {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 7474
+    pub web_dir: str = "site"
+    pub out_dir: str = "."
+}
+
+/// Explicit per-media execution mode for `CliCommand.Run`.
+@derive(Copy, Eq, Show)
+pub enum MediaAction {
+    DumpJson
+    DumpSingleJson
+    ListFormats
+    Simulate
+    SidecarsOnly
+    Download
+}
+
+/// Explicit top-level CLI dispatch command.
+@derive(Eq, Show)
+pub enum CliCommand {
+    Version
+    Help
+    Serve(ServeConfig)
+    Run { urls: Vec<str>, action: MediaAction }
+}
+
+priv fn has_print_flags(opts: model.DownloadOptions) -> bool {
+    opts.get_url || opts.get_title || opts.get_id || opts.get_filename || opts.print_templates.len() > 0
+}
+
+/// Derive the explicit `MediaAction` from parsed `DownloadOptions`.
+/// Distinguishes `--simulate` (write nothing) from `--skip-download` (`SidecarsOnly`: write
+/// `.info.json`, thumbnails, and subtitles without downloading media).
+pub fn resolve_media_action(options: model.DownloadOptions) -> MediaAction {
+    if options.dump_single_json {
+        return .DumpSingleJson
+    }
+    if options.dump_json {
+        return .DumpJson
+    }
+    if options.list_formats {
+        return .ListFormats
+    }
+    if options.simulate {
+        return .Simulate
+    }
+    if options.skip_download {
+        return .SidecarsOnly
+    }
+    if has_print_flags(options) {
+        return .Simulate
+    }
+    .Download
+}
+
+/// Derive the explicit top-level `CliCommand` from parsed `DownloadOptions`.
+pub fn resolve_command(options: model.DownloadOptions) -> CliCommand {
+    if options.show_version {
+        return .Version
+    }
+    if options.show_help {
+        return .Help
+    }
+    if options.serve_mode {
+        return .Serve(ServeConfig {
+            host: options.serve_host.clone(),
+            port: options.serve_port,
+            web_dir: options.serve_web_dir.clone(),
+            out_dir: options.serve_out_dir.clone(),
+        })
+    }
+    .Run {
+        urls: options.urls.clone(),
+        action: resolve_media_action(options),
+    }
+}
+
+/// Merge config file tokens with raw CLI argv while preserving the leading `serve` subcommand.
+/// Checking `raw_args[0] == "serve"` before prepending `cfg_args` ensures config options never
+/// shift `"serve"` out of position 0 into a positional URL.
+pub fn merge_config_and_argv(cfg_args: Vec<str>, raw_args: Vec<str>) -> Vec<str> {
+    let merged: Vec<str> = []
+    if raw_args.len() > 0 && raw_args[0] == "serve" {
+        merged.push("serve")
+        for a in cfg_args {
+            merged.push(a.clone())
+        }
+        for i in 1..raw_args.len() {
+            merged.push(raw_args[i].clone())
+        }
+        return merged
+    }
+    for a in cfg_args {
+        merged.push(a.clone())
+    }
+    for a in raw_args {
+        merged.push(a.clone())
+    }
+    merged
+}
+
+/// Parse merged config tokens and raw CLI argv into both an explicit `CliCommand` and `DownloadOptions`.
+pub fn parse_command_with_config(
+    cfg_args: Vec<str>,
+    raw_args: Vec<str>,
+) -> (CliCommand, model.DownloadOptions) fails { model.AppError } {
+    let merged = merge_config_and_argv(cfg_args, raw_args)
+    let opts = parse_args(merged)?
+    let cmd = resolve_command(opts)
+    (cmd, opts)
+}
+
+/// Parse CLI argv (without config tokens) into both an explicit `CliCommand` and `DownloadOptions`.
+pub fn parse_command(argv: Vec<str>) -> (CliCommand, model.DownloadOptions) fails { model.AppError } {
+    parse_command_with_config([], argv)?
+}
+
 /// Parse CLI arguments into `model.DownloadOptions`.
 pub fn parse_args(argv: Vec<str>) -> model.DownloadOptions fails { model.AppError } {
     let opts = model.DownloadOptions.default()

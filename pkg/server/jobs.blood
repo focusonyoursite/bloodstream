@@ -1,21 +1,103 @@
 namespace server
 
-/// Pending subprocess download specification queued by `POST /api/download`.
+/// Pending subprocess download specification claimed by the background worker.
 @derive(Eq, Show)
 pub struct PendingJob {
     pub id: str
     pub argv: Vec<str>
 }
 
-/// Mutable state protected by `JobStore`'s mutex.
-pub struct JobRegistry {
-    pub next_id: u64 = 1
-    pub jobs: Vec<JobRecord> = []
-    pub pending: Vec<PendingJob> = []
-    pub cancelled_ids: Vec<str> = []
+/// Internal job record owning both its explicit `JobPhase` state machine and optional queued argv.
+@derive(Eq, Show)
+pub struct JobEntry {
+    pub id: str
+    pub url: str
+    pub format: str
+    pub phase: JobPhase
+    pub pending_argv: Option<Vec<str>> = .None
+    pub deleted: bool = false
 }
 
-/// Thread-safe shared registry tracking download jobs, pending spawns, and cancellations.
+/// Project an internal `JobEntry` cleanly into the wire `JobRecord` DTO.
+pub fn JobEntry.to_record(e: JobEntry) -> JobRecord {
+    match e.phase {
+        .Queued { queued_at } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: "",
+            error: "",
+            started_at: queued_at,
+            finished_at: 0,
+        }
+        .Running { started_at } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: "",
+            error: "",
+            started_at,
+            finished_at: 0,
+        }
+        .Cancelling { started_at, cancelled_at: _ } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: "",
+            error: "",
+            started_at,
+            finished_at: 0,
+        }
+        .Done { started_at, finished_at, output_path } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: output_path.clone(),
+            error: "",
+            started_at,
+            finished_at,
+        }
+        .Failed { started_at, finished_at, error } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: "",
+            error: error.clone(),
+            started_at,
+            finished_at,
+        }
+        .Cancelled { started_at, finished_at } => JobRecord {
+            id: e.id.clone(),
+            url: e.url.clone(),
+            status: JobPhase.wire_status(e.phase),
+            format: e.format.clone(),
+            output_path: "",
+            error: "cancelled",
+            started_at: started_at ?? 0,
+            finished_at,
+        }
+    }
+}
+
+/// Atomic worker batch combining active cancellation IDs and freshly claimed queued jobs.
+@derive(Eq, Show)
+pub struct ClaimBatch {
+    pub cancel_ids: Vec<str>
+    pub claimed: Vec<PendingJob>
+}
+
+/// Mutable state protected by `JobStore`'s mutex (single source of truth).
+pub struct JobRegistry {
+    pub next_id: u64 = 1
+    pub entries: Vec<JobEntry> = []
+}
+
+/// Thread-safe shared registry tracking download jobs, queued spawns, and cancellations.
 pub linear struct JobStore {
     priv inner: std.sync.Shared<std.sync.Mutex<JobRegistry>>
 }
@@ -46,154 +128,360 @@ pub fn JobStore.release(move s: JobStore) {
     std.sync.Shared.release_mutex(move inner)
 }
 
-/// Create a new job record with a sequential ID (`job-1`, `job-2`, ...) in status `"running"`.
+/// Create a new job entry directly in `JobPhase.Running` with a sequential ID (`job-1`, `job-2`, ...).
 pub fn JobStore.create_job(s: JobStore, url: str, format: str, started_at: i64) -> JobRecord {
     std.sync.Shared.with_mutex<JobRegistry, JobRecord>(s.inner, |mut reg: JobRegistry| -> JobRecord {
         let id = "job-${reg.next_id}"
         reg.next_id += 1
-        let rec = JobRecord {
-            id: id.clone(),
+        let entry = JobEntry {
+            id,
             url: url.clone(),
-            status: "running",
             format: format.clone(),
-            output_path: "",
-            error: "",
-            started_at,
-            finished_at: 0,
+            phase: .Running { started_at },
+            pending_argv: .None,
+            deleted: false,
         }
-        reg.jobs.push(rec.clone())
+        let rec = entry.to_record()
+        reg.entries.push(move entry)
         rec
     })
 }
 
-/// Create a running job record and enqueue its subprocess argv atomically.
-pub fn JobStore.enqueue_job(s: JobStore, url: str, format: str, started_at: i64, move argv: Vec<str>) -> JobRecord {
+/// Create a `JobPhase.Queued` job entry with its subprocess argv atomically attached.
+pub fn JobStore.enqueue_job(s: JobStore, url: str, format: str, queued_at: i64, move argv: Vec<str>) -> JobRecord {
     std.sync.Shared.with_mutex<JobRegistry, JobRecord>(s.inner, |mut reg: JobRegistry| -> JobRecord {
         let id = "job-${reg.next_id}"
         reg.next_id += 1
-        let rec = JobRecord {
-            id: id.clone(),
+        let entry = JobEntry {
+            id,
             url: url.clone(),
-            status: "running",
             format: format.clone(),
-            output_path: "",
-            error: "",
-            started_at,
-            finished_at: 0,
+            phase: .Queued { queued_at },
+            pending_argv: .Some(argv),
+            deleted: false,
         }
-        reg.jobs.push(rec.clone())
-        reg.pending.push(PendingJob { id, argv })
+        let rec = entry.to_record()
+        reg.entries.push(move entry)
         rec
     })
 }
 
-/// Mark an existing job as `"done"` with its resolved output path. Returns `false` if absent.
+/// Transition a `Running` job into terminal `Done`. Rejects queued, cancelling, or terminal jobs.
 pub fn JobStore.mark_done(s: JobStore, id: str, output_path: str, finished_at: i64) -> bool {
     std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
-        for i in 0..reg.jobs.len() {
-            if reg.jobs[i].id == id {
-                reg.jobs[i].status = "done"
-                reg.jobs[i].output_path = output_path.clone()
-                reg.jobs[i].error = ""
-                reg.jobs[i].finished_at = finished_at
-                return true
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].id != id || reg.entries[i].deleted {
+                continue
+            }
+            match reg.entries[i].phase {
+                .Running { started_at } => {
+                    reg.entries[i].phase = .Done {
+                        started_at,
+                        finished_at,
+                        output_path: output_path.clone(),
+                    }
+                    reg.entries[i].pending_argv = .None
+                    return true
+                }
+                _ => return false
             }
         }
         false
     })
 }
 
-/// Mark an existing job as `"failed"` with a bounded error summary. Returns `false` if absent.
+/// Transition a `Running` or `Queued` job into terminal `Failed` with empty `output_path`.
+/// Rejects cancelling or already-terminal (`Done`, `Failed`, `Cancelled`) jobs.
 pub fn JobStore.mark_failed(s: JobStore, id: str, error_msg: str, finished_at: i64) -> bool {
     std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
-        for i in 0..reg.jobs.len() {
-            if reg.jobs[i].id == id {
-                reg.jobs[i].status = "failed"
-                reg.jobs[i].error = truncate_summary(error_msg, 512)
-                reg.jobs[i].finished_at = finished_at
-                return true
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].id != id || reg.entries[i].deleted {
+                continue
+            }
+            match reg.entries[i].phase {
+                .Running { started_at } => {
+                    reg.entries[i].phase = .Failed {
+                        started_at,
+                        finished_at,
+                        error: truncate_summary(error_msg, 512),
+                    }
+                    reg.entries[i].pending_argv = .None
+                    return true
+                }
+                .Queued { queued_at } => {
+                    reg.entries[i].phase = .Failed {
+                        started_at: queued_at,
+                        finished_at,
+                        error: truncate_summary(error_msg, 512),
+                    }
+                    reg.entries[i].pending_argv = .None
+                    return true
+                }
+                _ => return false
             }
         }
         false
     })
 }
 
-/// Return a snapshot of all jobs in insertion order.
+/// Request cancellation of a non-terminal job (`Queued` -> `Cancelled`, `Running` -> `Cancelling`).
+/// Rejects already-cancelling or terminal jobs.
+pub fn JobStore.cancel_job(s: JobStore, id: str, cancelled_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].id != id || reg.entries[i].deleted {
+                continue
+            }
+            match reg.entries[i].phase {
+                .Queued { .. } => {
+                    reg.entries[i].phase = .Cancelled { started_at: .None, finished_at: cancelled_at }
+                    reg.entries[i].pending_argv = .None
+                    return true
+                }
+                .Running { started_at } => {
+                    reg.entries[i].phase = .Cancelling { started_at, cancelled_at }
+                    return true
+                }
+                _ => return false
+            }
+        }
+        false
+    })
+}
+
+/// Complete cancellation for a job (transitioning to terminal `Cancelled`, or removing if deleted).
+/// Rejects terminal jobs.
+pub fn JobStore.mark_cancelled(s: JobStore, id: str, finished_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].id != id {
+                continue
+            }
+            match reg.entries[i].phase {
+                .Cancelling { started_at, .. } => {
+                    if reg.entries[i].deleted {
+                        let _ = (try reg.entries.remove(i)).ok()
+                    } else {
+                        reg.entries[i].phase = .Cancelled { started_at: .Some(started_at), finished_at }
+                        reg.entries[i].pending_argv = .None
+                    }
+                    return true
+                }
+                .Running { started_at } => {
+                    if reg.entries[i].deleted {
+                        let _ = (try reg.entries.remove(i)).ok()
+                    } else {
+                        reg.entries[i].phase = .Cancelled { started_at: .Some(started_at), finished_at }
+                        reg.entries[i].pending_argv = .None
+                    }
+                    return true
+                }
+                .Queued { .. } => {
+                    if reg.entries[i].deleted {
+                        let _ = (try reg.entries.remove(i)).ok()
+                    } else {
+                        reg.entries[i].phase = .Cancelled { started_at: .None, finished_at }
+                        reg.entries[i].pending_argv = .None
+                    }
+                    return true
+                }
+                _ => return false
+            }
+        }
+        false
+    })
+}
+
+/// If `id` is currently in `Cancelling`, finalize it to `Cancelled` (or remove it if deleted)
+/// and return `true`. Used to close the race between `claim_next` and subprocess spawn/exit.
+pub fn JobStore.finalize_if_cancelling(s: JobStore, id: str, finished_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].id != id {
+                continue
+            }
+            match reg.entries[i].phase {
+                .Cancelling { started_at, .. } => {
+                    if reg.entries[i].deleted {
+                        let _ = (try reg.entries.remove(i)).ok()
+                    } else {
+                        reg.entries[i].phase = .Cancelled { started_at: .Some(started_at), finished_at }
+                        reg.entries[i].pending_argv = .None
+                    }
+                    return true
+                }
+                _ => return false
+            }
+        }
+        false
+    })
+}
+
+/// Return a snapshot of all visible (non-deleted) jobs projected to wire `JobRecord`s.
 pub fn JobStore.list_jobs(s: JobStore) -> Vec<JobRecord> {
     std.sync.Shared.with_mutex<JobRegistry, Vec<JobRecord>>(s.inner, |mut reg: JobRegistry| -> Vec<JobRecord> {
         let out: Vec<JobRecord> = []
-        for j in reg.jobs {
-            out.push(j.clone())
+        for e in reg.entries {
+            if !e.deleted {
+                out.push(e.to_record())
+            }
         }
         out
     })
 }
 
-/// Look up a single job by ID, returning `None` if absent.
+/// Look up a single visible job by ID, returning `None` if absent or deleted.
 pub fn JobStore.get_job(s: JobStore, id: str) -> Option<JobRecord> {
     std.sync.Shared.with_mutex<JobRegistry, Option<JobRecord>>(s.inner, |mut reg: JobRegistry| -> Option<JobRecord> {
-        for j in reg.jobs {
-            if j.id == id {
-                return .Some(j.clone())
+        for e in reg.entries {
+            if e.id == id && !e.deleted {
+                return .Some(e.to_record())
             }
         }
         .None
     })
 }
 
-/// Delete a job by ID and schedule cancellation if it is still queued or running.
-pub fn JobStore.delete_job(s: JobStore, id: str) -> bool {
-    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
-        let found_idx: Option<u64> = .None
-        let was_running = false
-        for i in 0..reg.jobs.len() {
-            if reg.jobs[i].id == id {
-                found_idx = .Some(i)
-                was_running = reg.jobs[i].status == "running"
-                break
+/// Look up the internal `JobPhase` of a visible job by ID.
+pub fn JobStore.get_job_phase(s: JobStore, id: str) -> Option<JobPhase> {
+    std.sync.Shared.with_mutex<JobRegistry, Option<JobPhase>>(s.inner, |mut reg: JobRegistry| -> Option<JobPhase> {
+        for e in reg.entries {
+            if e.id == id && !e.deleted {
+                return .Some(e.phase.clone())
             }
+        }
+        .None
+    })
+}
+
+/// Delete a visible job by ID, recording `cancelled_at` if it is currently running and must be aborted.
+pub fn JobStore.delete_job_at(s: JobStore, id: str, cancelled_at: i64) -> bool {
+    std.sync.Shared.with_mutex<JobRegistry, bool>(s.inner, |mut reg: JobRegistry| -> bool {
+        let found_idx: Option<u64> = for i in 0..reg.entries.len() {
+            if reg.entries[i].id == id && !reg.entries[i].deleted {
+                break .Some(i)
+            }
+        } else {
+            .None
         }
         let .Some(idx) = found_idx else { return false }
-        if (try reg.jobs.remove(idx)).is_err() { return false }
-        // Drop any matching job that has not spawned yet.
-        let keep: Vec<PendingJob> = []
-        for p in reg.pending {
-            if p.id != id {
-                keep.push(p.clone())
+        match reg.entries[idx].phase {
+            .Running { started_at } => {
+                reg.entries[idx].phase = .Cancelling { started_at, cancelled_at }
+                reg.entries[idx].deleted = true
+                true
             }
+            .Cancelling { .. } => {
+                reg.entries[idx].deleted = true
+                true
+            }
+            _ => (try reg.entries.remove(idx)).is_ok()
         }
-        reg.pending = keep
-        if was_running {
-            reg.cancelled_ids.push(id.clone())
-        }
-        true
     })
 }
 
-/// Pop up to `limit` pending jobs for the background worker.
-pub fn JobStore.take_pending(s: JobStore, limit: u64) -> Vec<PendingJob> {
-    if limit == 0 { return [] }
-    std.sync.Shared.with_mutex<JobRegistry, Vec<PendingJob>>(s.inner, |mut reg: JobRegistry| -> Vec<PendingJob> {
-        if reg.pending.is_empty() { return [] }
-        let take_n = std.num.min<u64>(limit, reg.pending.len())
-        let taken: Vec<PendingJob> = []
-        let rest: Vec<PendingJob> = []
-        for i in 0..reg.pending.len() {
-            if i < take_n {
-                taken.push(reg.pending[i].clone())
-            } else {
-                rest.push(reg.pending[i].clone())
+/// Delete a visible job by ID (using `cancelled_at = 0` when no wall-clock timestamp is supplied).
+pub fn JobStore.delete_job(s: JobStore, id: str) -> bool {
+    s.delete_job_at(id, 0)
+}
+
+/// Atomically collect all `Cancelling` job IDs and claim up to `limit` `Queued` jobs into `Running`
+/// under a single mutex acquisition, eliminating the cancel/spawn race window.
+pub fn JobStore.claim_next_at(s: JobStore, limit: u64, started_at: i64) -> ClaimBatch {
+    std.sync.Shared.with_mutex<JobRegistry, ClaimBatch>(s.inner, |mut reg: JobRegistry| -> ClaimBatch {
+        let cancel_ids: Vec<str> = []
+        let claimed: Vec<PendingJob> = []
+        for i in 0..reg.entries.len() {
+            match reg.entries[i].phase {
+                .Cancelling { .. } => {
+                    cancel_ids.push(reg.entries[i].id.clone())
+                }
+                .Queued { queued_at } => {
+                    if !reg.entries[i].deleted && claimed.len() < limit {
+                        match reg.entries[i].pending_argv {
+                            .Some(argv) => {
+                                let effective_start = if started_at > 0 { started_at } else { queued_at }
+                                let argv_copy = argv.clone()
+                                reg.entries[i].phase = .Running { started_at: effective_start }
+                                reg.entries[i].pending_argv = .None
+                                claimed.push(PendingJob {
+                                    id: reg.entries[i].id.clone(),
+                                    argv: argv_copy,
+                                })
+                            }
+                            .None => {}
+                        }
+                    }
+                }
+                _ => {}
             }
         }
-        reg.pending = rest
-        taken
+        ClaimBatch { cancel_ids, claimed }
     })
 }
 
-/// Drain job IDs cancelled via `DELETE /api/jobs/{id}` while running.
-pub fn JobStore.drain_cancelled(s: JobStore) -> Vec<str> {
-    std.sync.Shared.with_mutex<JobRegistry, Vec<str>>(s.inner, |mut reg: JobRegistry| -> Vec<str> {
-        std.mem.take(mut reg.cancelled_ids)
+/// Atomically collect `Cancelling` IDs and claim up to `limit` `Queued` jobs into `Running`,
+/// preserving each queued job's original timestamp as `started_at`.
+pub fn JobStore.claim_next(s: JobStore, limit: u64) -> ClaimBatch {
+    s.claim_next_at(limit, 0)
+}
+
+/// Transition all non-terminal (`Queued`, `Running`, `Cancelling`) jobs into terminal `Cancelled`
+/// during server shutdown, dropping entries already deleted by clients. Returns the count finalized.
+pub fn JobStore.cancel_active_on_shutdown(s: JobStore, finished_at: i64) -> u64 {
+    std.sync.Shared.with_mutex<JobRegistry, u64>(s.inner, |mut reg: JobRegistry| -> u64 {
+        let kept: Vec<JobEntry> = []
+        let finalized: u64 = 0
+        for e in reg.entries {
+            match e.phase {
+                .Queued { .. } => {
+                    finalized += 1
+                    if !e.deleted {
+                        kept.push(JobEntry {
+                            id: e.id.clone(),
+                            url: e.url.clone(),
+                            format: e.format.clone(),
+                            phase: .Cancelled { started_at: .None, finished_at },
+                            pending_argv: .None,
+                            deleted: false,
+                        })
+                    }
+                }
+                .Running { started_at } => {
+                    finalized += 1
+                    if !e.deleted {
+                        kept.push(JobEntry {
+                            id: e.id.clone(),
+                            url: e.url.clone(),
+                            format: e.format.clone(),
+                            phase: .Cancelled { started_at: .Some(started_at), finished_at },
+                            pending_argv: .None,
+                            deleted: false,
+                        })
+                    }
+                }
+                .Cancelling { started_at, .. } => {
+                    finalized += 1
+                    if !e.deleted {
+                        kept.push(JobEntry {
+                            id: e.id.clone(),
+                            url: e.url.clone(),
+                            format: e.format.clone(),
+                            phase: .Cancelled { started_at: .Some(started_at), finished_at },
+                            pending_argv: .None,
+                            deleted: false,
+                        })
+                    }
+                }
+                .Done { .. } | .Failed { .. } | .Cancelled { .. } => {
+                    if !e.deleted {
+                        kept.push(e.clone())
+                    }
+                }
+            }
+        }
+        reg.entries = kept
+        finalized
     })
 }
 
@@ -406,6 +694,9 @@ priv fn finish_active_job(store: JobStore, move entry: ActiveJob) needs { std.sy
     let finished_at = now_unix_secs()
     match try std.sys.IoChild.close(move child) {
         .Ok(out) => {
+            if store.finalize_if_cancelling(job_id, finished_at) {
+                return
+            }
             append_bounded(mut stderr_buf, out.stderr)
             let err_text = (try stderr_buf.to_str()).ok() ?? ""
             match out.status {
@@ -420,6 +711,9 @@ priv fn finish_active_job(store: JobStore, move entry: ActiveJob) needs { std.sy
             }
         }
         .Err(e) => {
+            if store.finalize_if_cancelling(job_id, finished_at) {
+                return
+            }
             let err_text = (try stderr_buf.to_str()).ok() ?? ""
             let summary = summarize_stderr(err_text, "worker wait failed: ${e.kind.message()}")
             let _ = store.mark_failed(job_id, summary, finished_at)
@@ -438,40 +732,47 @@ pub fn run_job_worker_shared(
 }
 
 /// Background worker loop spawned inside `serve`'s task scope.
-/// Starts queued subprocesses with clean argv, polls exit status and drains pipes without
-/// blocking HTTP handlers, honours job deletion cancellations, and aborts active children on exit.
+/// Atomically claims queued jobs and checks cancellations, polls exit status and drains pipes
+/// without blocking HTTP handlers, and transitions remaining active/queued jobs to `Cancelled`
+/// when aborting on shutdown.
 pub fn run_job_worker(
     move store: JobStore,
     self_exe: str,
     max_concurrent: u64,
     cancel: std.tasks.CancelToken,
 ) needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
-    defer store.release()
     let cap = if max_concurrent == 0 { 1u64 } else { max_concurrent }
     let active: Vec<ActiveJob> = Vec.new_linear<ActiveJob>()
-    defer abort_active_jobs(move active)
+    defer {
+        abort_active_jobs(move active)
+        let _ = store.cancel_active_on_shutdown(now_unix_secs())
+        store.release()
+    }
 
     while !cancel.is_cancelled() {
-        let cancelled = store.drain_cancelled()
         let room = if active.len() < cap { cap - active.len() } else { 0u64 }
-        if room > 0 {
-            let batch = store.take_pending(room)
-            for p in batch {
-                if id_in_list(p.id, cancelled) { continue }
-                match spawn_pending_job(self_exe, p) {
-                    .Ok(job) => active.push_linear(move job)
-                    .Err(msg) => {
-                        let _ = store.mark_failed(p.id, msg, now_unix_secs())
-                    }
+        let batch = store.claim_next_at(room, now_unix_secs())
+        for p in batch.claimed {
+            if store.finalize_if_cancelling(p.id, now_unix_secs()) {
+                continue
+            }
+            match spawn_pending_job(self_exe, p) {
+                .Ok(job) => active.push_linear(move job)
+                .Err(msg) => {
+                    let _ = store.mark_failed(p.id, msg, now_unix_secs())
                 }
             }
         }
 
+        let cancelled_active: Vec<str> = []
         let still_running: Vec<ActiveJob> = Vec.new_linear<ActiveJob>()
         while (try active.pop_linear()).ok() is .Some(entry) {
-            if id_in_list(entry.job_id, cancelled) {
+            if id_in_list(entry.job_id, batch.cancel_ids) {
+                let job_id = entry.job_id.clone()
                 let ActiveJob { job_id: _, child, stderr_buf: _, stdout_buf: _ } = move entry
                 std.sys.IoChild.abort(move child)
+                let _ = store.mark_cancelled(job_id, now_unix_secs())
+                cancelled_active.push(job_id)
                 continue
             }
             drain_stream_nonblock(mut entry.child, true, mut entry.stderr_buf)
@@ -480,6 +781,11 @@ pub fn run_job_worker(
             match waited {
                 .Some(_) => finish_active_job(store, move entry)
                 .None => still_running.push_linear(move entry)
+            }
+        }
+        for cid in batch.cancel_ids {
+            if !id_in_list(cid, cancelled_active) {
+                let _ = store.finalize_if_cancelling(cid, now_unix_secs())
             }
         }
         while (try still_running.pop_linear()).ok() is .Some(keep) {

@@ -2,7 +2,7 @@ namespace bloodstream
 
 priv fn write_stdout_line(s: str) needs { std.sys.Stdio } {
     let line = if s.ends_with("\n") { s.clone() } else { "$s\n" }
-    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())
+    std.sys.Stdio.write_out(std.bytes.of_str(line).view_of()) ?? ()
 }
 
 priv fn log_stderr(msg: str) needs { std.sys.Stdio } {
@@ -17,7 +17,7 @@ priv fn log_verbose(opts: model.DownloadOptions, msg: str) needs { std.sys.Stdio
 
 priv fn remove_file_quiet(path: str) needs { std.sys.Fs } {
     if path.is_empty() { return }
-    let _ = try std.sys.Fs.remove(path)
+    std.sys.Fs.remove(path) ?? ()
 }
 
 priv fn parent_dir_of(path: str) -> str {
@@ -61,12 +61,6 @@ priv fn strip_ext(path: str) -> str {
     } else {
         path.clone()
     }
-}
-
-priv fn is_info_only_mode(opts: model.DownloadOptions) -> bool {
-    opts.dump_json || opts.dump_single_json || opts.list_formats || opts.get_url
-        || opts.get_title || opts.get_id || opts.get_filename || opts.simulate
-        || opts.skip_download || opts.print_templates.len() > 0
 }
 
 priv fn has_media_output(info: model.MediaInfo) -> bool {
@@ -181,7 +175,28 @@ priv fn rename_or_move(src: str, dst: str) needs { std.sys.Fs } fails { model.Ap
     }
 }
 
-priv fn download_thumbnail_if_requested(info: model.MediaInfo, out_path: str) needs { model.HttpTransport } {
+priv fn build_sidecar_request(url: str, info: model.MediaInfo, opts: model.DownloadOptions) -> model.HttpRequest {
+    let hdrs = info.http_headers.clone()
+    if !opts.user_agent.is_empty() {
+        model.header_set(mut hdrs, "User-Agent", opts.user_agent)
+    }
+    if !opts.referer.is_empty() {
+        model.header_set(mut hdrs, "Referer", opts.referer)
+    }
+    for h in opts.extra_headers {
+        model.header_set(mut hdrs, h.name, h.value)
+    }
+    model.HttpRequest.get(url)
+        .with_headers(move hdrs)
+        .with_backend(opts.http_backend)
+        .with_proxy(opts.proxy)
+}
+
+priv fn download_thumbnail_if_requested(
+    info: model.MediaInfo,
+    out_path: str,
+    opts: model.DownloadOptions,
+) needs { model.HttpTransport, std.sys.Stdio } {
     if info.thumbnails.len() == 0 { return }
     let best_idx = 0u64
     let best_score = -1i64
@@ -196,25 +211,55 @@ priv fn download_thumbnail_if_requested(info: model.MediaInfo, out_path: str) ne
     let thumb_url = info.thumbnails[best_idx].url.clone()
     if thumb_url.is_empty() { return }
     let ext = model.ext_from_url(thumb_url)
-    let t_ext = if ext.is_empty() { "jpg" } else { ext }
+    let t_ext = if ext == "png" || ext == "webp" || ext == "jpg" || ext == "jpeg" {
+        ext
+    } else {
+        "jpg"
+    }
     let t_path = "${strip_ext(out_path)}.$t_ext"
-    let req = model.HttpRequest.get(thumb_url)
-    let _ = try model.HttpTransport.download_to_file(req, t_path, 0)
+    let req = build_sidecar_request(thumb_url, info, opts)
+    match try model.HttpTransport.download_to_file(req, t_path, 0) {
+        .Ok(_) => {}
+        .Err(e) => {
+            if !opts.quiet {
+                log_stderr("warning: failed to download thumbnail '$thumb_url': ${e.message()}")
+            }
+        }
+    }
 }
 
-priv fn process_single_media(
+priv fn write_info_and_thumbnail_sidecars(
     info: model.MediaInfo,
+    out_path: str,
+    opts: model.DownloadOptions,
+) needs { model.HttpTransport, std.sys.Fs, std.sys.Stdio } fails { model.AppError } {
+    if opts.write_info_json {
+        write_info_json(info, out_path)?
+    }
+    if opts.write_thumbnail {
+        download_thumbnail_if_requested(info, out_path, opts)
+    }
+}
+
+/// Execute a single `MediaInfo` item according to the explicit `cli.MediaAction` state machine.
+pub fn process_single_media(
+    info: model.MediaInfo,
+    action: cli.MediaAction,
     opts: model.DownloadOptions,
     playlist_index: u64,
 ) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
-    if opts.dump_json || opts.dump_single_json {
-        write_stdout_line(cli.format_json(info))
-        return
+    match action {
+        .DumpJson | .DumpSingleJson => {
+            write_stdout_line(cli.format_json(info))
+            return
+        }
+        .ListFormats => {
+            write_stdout_line(cli.format_table(info))
+            return
+        }
+        .Simulate | .SidecarsOnly | .Download => {}
     }
-    if opts.list_formats {
-        write_stdout_line(cli.format_table(info))
-        return
-    }
+
     if info.formats.len() == 0 {
         fail model.format_not_found_err("no downloadable formats found for '${info.webpage_url}'")
     }
@@ -224,13 +269,26 @@ priv fn process_single_media(
     let out_path = cli.resolve_output_path(opts, info, selected.primary, out_ext, playlist_index)
     selected.output_path = out_path.clone()
 
-    let printed = cli.print_lines(info, selected, opts)
+    let printed = cli.print_lines_at(info, selected, opts, playlist_index)
     if !printed.is_empty() {
         write_stdout_line(printed)
     }
 
-    if is_info_only_mode(opts) {
-        return
+    match action {
+        .Simulate => return
+        .SidecarsOnly => {
+            let want_subs = opts.write_subs || opts.write_auto_subs
+            if opts.write_info_json || opts.write_thumbnail || want_subs {
+                ensure_parent_dir(out_path)?
+            }
+            write_info_and_thumbnail_sidecars(info, out_path, opts)?
+            if want_subs {
+                let _ = postproc.download_subtitles(info, out_path, opts)?
+            }
+            return
+        }
+        .DumpJson | .DumpSingleJson | .ListFormats => return
+        .Download => {}
     }
 
     if opts.no_overwrites && (std.sys.Fs.exists(out_path) ?? false) {
@@ -242,14 +300,13 @@ priv fn process_single_media(
 
     ensure_parent_dir(out_path)?
 
-    if opts.write_info_json {
-        write_info_json(info, out_path)?
-    }
-    if opts.write_thumbnail {
-        download_thumbnail_if_requested(info, out_path)
-    }
+    // Pipeline owns writing .info.json and standalone thumbnail once at the final out_path,
+    // preventing postproc from writing duplicate or temp-stem sidecar copies.
+    let pp_opts = opts.clone()
+    pp_opts.write_info_json = false
+    pp_opts.write_thumbnail = false
 
-    if selected.needs_merge {
+    let target_out = if selected.needs_merge {
         let aud_fmt = match selected.audio {
             .Some(a) => a
             .None => fail model.format_not_found_err("merge requested without audio format")
@@ -266,21 +323,18 @@ priv fn process_single_media(
             log_stderr("[download] audio -> $audio_tmp")
         }
         let _ = download.download_format(aud_fmt, audio_tmp, opts)?
-        let final_path = postproc.run_postprocessors(info, selected, video_tmp, .Some(audio_tmp.clone()), opts)?
+        let final_path = postproc.run_postprocessors(info, selected, video_tmp, .Some(audio_tmp.clone()), pp_opts)?
         if video_tmp != final_path {
             remove_file_quiet(video_tmp)
         }
         if audio_tmp != final_path {
             remove_file_quiet(audio_tmp)
         }
-        let target_out = if final_path != out_path {
+        if final_path != out_path {
             rename_or_move(final_path, out_path)?
             out_path.clone()
         } else {
             final_path
-        }
-        if !opts.quiet {
-            log_stderr("[done] $target_out")
         }
     } else {
         let raw_ext = if selected.primary.ext.is_empty() { "mp4" } else { selected.primary.ext.clone() }
@@ -293,29 +347,33 @@ priv fn process_single_media(
             out_path.clone()
         }
         let _ = download.download_format(selected.primary, dl_path, opts)?
-        let final_path = postproc.run_postprocessors(info, selected, dl_path, .None, opts)?
+        let final_path = postproc.run_postprocessors(info, selected, dl_path, .None, pp_opts)?
         if need_pp_temp && dl_path != final_path {
             remove_file_quiet(dl_path)
         }
-        let target_out = if need_pp_temp && final_path != out_path {
+        if need_pp_temp && final_path != out_path {
             rename_or_move(final_path, out_path)?
             out_path.clone()
         } else {
             final_path
         }
-        if !opts.quiet {
-            log_stderr("[done] $target_out")
-        }
+    }
+
+    write_info_and_thumbnail_sidecars(info, target_out, opts)?
+
+    if !opts.quiet {
+        log_stderr("[done] $target_out")
     }
 }
 
-pub fn process_url(
+pub fn process_url_with_action(
     url: str,
+    action: cli.MediaAction,
     opts: model.DownloadOptions,
 ) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
     let info = extract_url(url, opts)?
     if info.is_playlist && !opts.no_playlist && info.entries.len() > 0 {
-        if opts.dump_single_json {
+        if action is .DumpSingleJson {
             write_stdout_line(cli.format_json(info))
             return
         }
@@ -341,11 +399,18 @@ pub fn process_url(
                 log_stderr("[playlist] ($idx/${info.entries.len()}) ${entry.title}")
             }
             let child = extract_url(entry_url, opts)?
-            process_single_media(child, opts, idx)?
+            process_single_media(child, action, opts, idx)?
         }
         return
     }
-    process_single_media(info, opts, 0)?
+    process_single_media(info, action, opts, 0)?
+}
+
+pub fn process_url(
+    url: str,
+    opts: model.DownloadOptions,
+) needs { model.HttpTransport, model.ProgressSink, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { model.AppError } {
+    process_url_with_action(url, cli.resolve_media_action(opts), opts)?
 }
 
 pub fn build_net_config(opts: model.DownloadOptions) -> net.NetConfig needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -386,7 +451,9 @@ pub fn build_net_config(opts: model.DownloadOptions) -> net.NetConfig needs { st
     cfg
 }
 
-pub fn run_all(
+pub fn run_all_with_action(
+    urls: Vec<str>,
+    action: cli.MediaAction,
     opts: model.DownloadOptions,
     net_cfg: net.NetConfig,
 ) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
@@ -395,8 +462,8 @@ pub fn run_all(
         net.HybridLayer(net_cfg),
         download.ProgressSink.TerminalWith(opts.quiet, opts.no_progress, !opts.no_color),
     } {
-        for url in opts.urls {
-            match try process_url(url, opts) {
+        for url in urls {
+            match try process_url_with_action(url, action, opts) {
                 .Ok(()) => {}
                 .Err(e) => {
                     log_stderr("ERROR: [$url] ${e.message()}")
@@ -406,4 +473,198 @@ pub fn run_all(
         }
     }
     if failed { 1 } else { 0 }
+}
+
+pub fn run_all(
+    opts: model.DownloadOptions,
+    net_cfg: net.NetConfig,
+) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Dns, std.tasks.Tasks, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    run_all_with_action(opts.urls, cli.resolve_media_action(opts), opts, net_cfg)
+}
+
+@derive(Copy, Eq, Show)
+priv struct MockHttpCounts {
+    thumb_hits: u64 = 0
+    media_hits: u64 = 0
+    sub_hits: u64 = 0
+}
+
+priv layer MockSidecarHttp(
+    counts: std.sync.Shared<std.sync.Mutex<MockHttpCounts>>,
+): model.HttpTransport needs { std.sys.Fs } {
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with(".vtt") {
+            std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
+                c.sub_hits += 1
+            })
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                body: std.bytes.of_str("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n"),
+            }
+        }
+        if req.url.ends_with(".jpg") {
+            std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
+                c.thumb_hits += 1
+            })
+            return model.HttpResponse {
+                status: 200,
+                final_url: req.url.clone(),
+                body: std.bytes.of_str("JPEGDATA"),
+            }
+        }
+        std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
+            c.media_hits += 1
+        })
+        model.HttpResponse {
+            status: 200,
+            final_url: req.url.clone(),
+            body: std.bytes.of_str("MP4BYTES"),
+        }
+    }
+
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        model.HttpResponse {
+            status: 200,
+            final_url: req.url.clone(),
+            headers: [
+                model.header("Content-Length", "8"),
+                model.header("Accept-Ranges", "none"),
+            ],
+        }
+    }
+
+    fn download_to_file(req: model.HttpRequest, dest_path: str, resume_offset: u64) -> u64 fails { model.AppError } {
+        let _ = resume_offset
+        let payload = if req.url.ends_with(".jpg") {
+            std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
+                c.thumb_hits += 1
+            })
+            "JPEGDATA"
+        } else {
+            std.sync.Shared.with_mutex<MockHttpCounts, ()>(counts, |mut c: MockHttpCounts| {
+                c.media_hits += 1
+            })
+            "MP4BYTES"
+        }
+        std.sys.write_text(dest_path, payload) catch {
+            e => fail model.io_err("mock write failed: ${e.kind.message()}")
+        }
+        payload.len()
+    }
+}
+
+priv fn read_mock_counts(counts: std.sync.Shared<std.sync.Mutex<MockHttpCounts>>) -> MockHttpCounts {
+    std.sync.Shared.with_mutex<MockHttpCounts, MockHttpCounts>(counts, |mut c: MockHttpCounts| -> MockHttpCounts {
+        c
+    })
+}
+
+priv fn sample_pipeline_info() -> model.MediaInfo {
+    let info = model.MediaInfo.empty("bsPipe01", "clip", "https://example.com/watch?v=bsPipe01")
+    info.ext = "mp4"
+    info.formats = [
+        model.Format {
+            format_id: "18",
+            url: "https://cdn.example.com/clip.mp4",
+            ext: "mp4",
+            protocol: .Https,
+            vcodec: "avc1",
+            acodec: "mp4a",
+            width: 1280,
+            height: 720,
+            filesize: 8,
+            has_video: true,
+            has_audio: true,
+        },
+    ]
+    info.thumbnails = [
+        model.Thumbnail {
+            url: "https://cdn.example.com/thumb.jpg",
+            width: 640,
+            height: 360,
+        },
+    ]
+    info.subtitles = [
+        model.SubtitleTrack {
+            lang: "en",
+            url: "https://cdn.example.com/en.vtt",
+            ext: "vtt",
+            is_auto: false,
+        },
+    ]
+    info
+}
+
+test "BC-2: Simulate writes nothing while SidecarsOnly writes info.json, thumbnail, and subs without media" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let counts = std.sync.Shared.new_mutex<MockHttpCounts>(MockHttpCounts {})
+        defer std.sync.Shared.release_mutex(move counts)
+        let info = sample_pipeline_info()
+        let opts = model.DownloadOptions.default()
+        opts.paths_home = "/out"
+        opts.output_template = "%(title)s.%(ext)s"
+        opts.write_info_json = true
+        opts.write_thumbnail = true
+        opts.write_subs = true
+        opts.sub_langs = ["en"]
+        opts.quiet = true
+
+        provide {
+            std.sys.MemFs,
+            std.sys.Env.Test,
+            MockSidecarHttp(counts),
+            model.ProgressSink.Null,
+        } {
+            process_single_media(info, .Simulate, opts, 0)?
+            assert !(std.sys.Fs.exists("/out/clip.mp4") ?? false)
+            assert !(std.sys.Fs.exists("/out/clip.info.json") ?? false)
+            assert !(std.sys.Fs.exists("/out/clip.jpg") ?? false)
+            assert !(std.sys.Fs.exists("/out/clip.en.vtt") ?? false)
+            let c0 = read_mock_counts(counts)
+            assert c0.thumb_hits == 0 && c0.media_hits == 0 && c0.sub_hits == 0
+
+            process_single_media(info, .SidecarsOnly, opts, 0)?
+            assert !(std.sys.Fs.exists("/out/clip.mp4") ?? false)
+            assert (std.sys.Fs.exists("/out/clip.info.json") ?? false)
+            assert (std.sys.Fs.exists("/out/clip.jpg") ?? false)
+            assert (std.sys.Fs.exists("/out/clip.en.vtt") ?? false)
+            let c1 = read_mock_counts(counts)
+            assert c1.media_hits == 0 && c1.thumb_hits == 1 && c1.sub_hits == 1
+            let json_text = std.sys.Fs.read_text("/out/clip.info.json")?
+            assert json_text.contains("\"bsPipe01\"")
+        }
+    }
+}
+
+test "BC-2: Download writes info.json and thumbnail once without postproc duplication" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let counts = std.sync.Shared.new_mutex<MockHttpCounts>(MockHttpCounts {})
+        defer std.sync.Shared.release_mutex(move counts)
+        let info = sample_pipeline_info()
+        let opts = model.DownloadOptions.default()
+        opts.paths_home = "/dl"
+        opts.output_template = "%(title)s.%(ext)s"
+        opts.http_connections = 1
+        opts.write_info_json = true
+        opts.write_thumbnail = true
+        opts.quiet = true
+
+        provide {
+            std.sys.MemFs,
+            std.sys.Env.Test,
+            MockSidecarHttp(counts),
+            model.ProgressSink.Null,
+        } {
+            process_single_media(info, .Download, opts, 0)?
+            assert (std.sys.Fs.exists("/dl/clip.mp4") ?? false)
+            assert (std.sys.Fs.exists("/dl/clip.info.json") ?? false)
+            assert (std.sys.Fs.exists("/dl/clip.jpg") ?? false)
+            assert !(std.sys.Fs.exists("/dl/clip.f18.info.json") ?? false)
+            assert !(std.sys.Fs.exists("/dl/clip.f18.jpg") ?? false)
+            let c = read_mock_counts(counts)
+            assert c.media_hits == 1
+            assert c.thumb_hits == 1
+        }
+    }
 }

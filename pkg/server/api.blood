@@ -330,8 +330,8 @@ priv fn bind_ephemeral_loopback(base_port: u16) -> Option<(std.os.Fd, u16)> need
     .None
 }
 
-priv fn serve_bench_listener(listener: std.os.Fd, stop_flag: std.sync.Atomic<u8>) -> Option<str>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+priv fn serve_bench_listener(listener: std.os.Fd, stop_tok: std.tasks.CancelToken) -> Option<str>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
     let opts = http.ServeOptions {
         addr: http.LOOPBACK,
         tick_ms: .Some(10),
@@ -343,7 +343,7 @@ priv fn serve_bench_listener(listener: std.os.Fd, stop_flag: std.sync.Atomic<u8>
                 listener,
                 opts,
                 |_ms: u64| -> http.TickAction {
-                    if stop_flag.load(.Acquire) != 0u8 {
+                    if stop_tok.is_cancelled() {
                         http.TickAction.Stop
                     } else {
                         http.TickAction.Continue
@@ -378,6 +378,13 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
             .Err(e) => return api_error(400, "invalid_json", e.format(), origin)
         }
     }
+    let bench_mode = match try parse_benchmark_mode(body.mode) {
+        .Ok(m) => m
+        .Err(e) => return api_error(400, "invalid_mode", e.message(), origin)
+    }
+    let mode_label = match bench_mode {
+        .Range => "range"
+    }
     let size_mib = std.num.max<u64>(1u64, std.num.min<u64>(body.size_mib, 16u64))
     let connections = std.num.max<u64>(2u64, std.num.min<u64>(body.connections, 16u64))
     let size_bytes = size_mib * 1_048_576u64
@@ -387,7 +394,9 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
         return api_error(503, "bench_bind_failed", "unable to bind local benchmark loopback port", origin)
     }
 
-    let stop_flag = std.sync.Atomic.new(0u8)
+    let stop_src = std.tasks.CancelSource.new()
+    defer stop_src.close()
+    let stop_tok = stop_src.token()
     let pid = std.sys.Process.pid()
     let stamp = std.sys.Clock.now()
     let base_tmp = "/tmp/bloodstream-bench-$pid-$stamp"
@@ -433,7 +442,7 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
 
     let run_result: Result<BenchmarkResponse, model.AppError> = scope {
         let srv = fork {
-            serve_bench_listener(bench_fd, stop_flag)
+            serve_bench_listener(bench_fd, stop_tok)
         }
         let outcome: Result<BenchmarkResponse, model.AppError> = provide {
             net.HybridLayer(loop_cfg),
@@ -452,7 +461,7 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
                 let par_rate = mib_per_sec(p_bytes, par_ms)
                 let speedup = if par_ms > 0.001 { base_ms / par_ms } else { 1.0 }
                 BenchmarkResponse {
-                    mode: "range",
+                    mode: mode_label,
                     size_bytes,
                     connections,
                     parallel_ms: par_ms,
@@ -464,7 +473,7 @@ priv fn handle_benchmark(req: http.Request, base_port: u16, origin: str) -> http
                 }
             }
         }
-        stop_flag.store(1u8, .Release)
+        stop_src.cancel()
         let srv_err = std.tasks.Task.join_ok(move srv)
         match srv_err {
             .Some(msg) => .Err(model.io_err(msg))
@@ -565,6 +574,15 @@ priv fn handle_download(req: http.Request, registry: std.sync.Shared<std.sync.Mu
         .Ok(t) => t
         .Err(e) => return api_error(400, "invalid_template", e.message(), origin)
     }
+    let backend = match try parse_download_backend(body.http_backend) {
+        .Ok(b) => b
+        .Err(e) => return api_error(400, "invalid_http_backend", e.message(), origin)
+    }
+    let backend_str = match backend {
+        .Auto => "auto"
+        .Blood => "blood"
+        .Curl => "curl"
+    }
     let normalized = DownloadRequest {
         url: clean_url.clone(),
         format: body.format.clone(),
@@ -572,7 +590,7 @@ priv fn handle_download(req: http.Request, registry: std.sync.Shared<std.sync.Mu
         audio_format: body.audio_format.clone(),
         connections: body.connections,
         concurrent_fragments: body.concurrent_fragments,
-        http_backend: body.http_backend.clone(),
+        http_backend: backend_str,
         output_template: clean_template,
     }
     let argv = build_download_argv(normalized, out_dir)
@@ -676,7 +694,8 @@ pub layer ServerApp(
             let id = req.param(0) ?? ""
             let store = JobStore.from_shared(registry.share())
             defer store.release()
-            if store.delete_job(id) {
+            let cancelled_at = std.time.wall_ns() / 1_000_000_000
+            if store.delete_job_at(id, cancelled_at) {
                 return json_with_cors(200, DeleteResponse { deleted: true }, origin)
             }
             return api_error(404, "not_found", "job not found", origin)

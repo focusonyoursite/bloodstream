@@ -1,6 +1,6 @@
 namespace cli
 
-@derive(Copy)
+@derive(Copy, Eq, Show)
 priv enum FilterOp {
     Eq
     Ne
@@ -13,12 +13,26 @@ priv enum FilterOp {
     EndsWith
 }
 
-priv struct FormatFilter {
-    field: str
+@derive(Copy)
+priv struct ScannedOp {
+    pos: u64
+    len: u64
     op: FilterOp
-    value: str
-    optional: bool
-    truthy_only: bool
+}
+
+@derive(Copy, Eq)
+priv enum FieldKind {
+    Num { allow_size: bool }
+    Bool
+    Str
+    Unknown
+}
+
+priv enum FilterPredicate {
+    Truthy { field: str, allow_missing: bool }
+    NumCmp { field: str, op: FilterOp, rhs: f64, allow_missing: bool }
+    StrCmp { field: str, op: FilterOp, rhs: str, allow_missing: bool }
+    BoolCmp { field: str, equals: bool, rhs: bool }
 }
 
 priv enum SelectorKind {
@@ -37,7 +51,7 @@ priv enum SelectorKind {
 
 priv struct FormatAtom {
     kind: SelectorKind
-    filters: Vec<FormatFilter>
+    filters: Vec<FilterPredicate>
 }
 
 priv struct FormatExpr {
@@ -147,7 +161,7 @@ priv fn parse_format_atom(raw: str) -> FormatAtom fails { model.AppError } {
     }
     let base_raw = s[0..bracket].trim()
     let kind = parse_selector_kind(base_raw)
-    let filters: Vec<FormatFilter> = []
+    let filters: Vec<FilterPredicate> = []
     let pos = bracket
     while pos < s.len() {
         while pos < s.len() && (s.byte(pos) == ' ' || s.byte(pos) == '\t') {
@@ -184,100 +198,161 @@ priv fn parse_selector_kind(raw: str) -> SelectorKind {
     .FormatId(raw.clone())
 }
 
-priv fn parse_filter(body: str) -> FormatFilter fails { model.AppError } {
-    let op_pos: u64 = 0
-    let op_len: u64 = 0
-    let op: FilterOp = .Eq
-    let found = false
+priv fn scan_filter_op(body: str) -> Option<ScannedOp> {
     let i: u64 = 0
     while i < body.len() {
         let c = body.byte(i)
         if c == '!' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .Ne
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .Ne })
         }
         if c == '<' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .Le
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .Le })
         }
         if c == '>' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .Ge
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .Ge })
         }
         if c == '*' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .Contains
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .Contains })
         }
         if c == '^' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .StartsWith
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .StartsWith })
         }
         if c == '$' && i + 1 < body.len() && body.byte(i + 1) == '=' {
-            op_pos = i
-            op_len = 2
-            op = .EndsWith
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 2, op: .EndsWith })
         }
         if c == '=' {
-            op_pos = i
-            op_len = 1
-            op = .Eq
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 1, op: .Eq })
         }
         if c == '<' {
-            op_pos = i
-            op_len = 1
-            op = .Lt
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 1, op: .Lt })
         }
         if c == '>' {
-            op_pos = i
-            op_len = 1
-            op = .Gt
-            found = true
-            break
+            return .Some(ScannedOp { pos: i, len: 1, op: .Gt })
         }
         i += 1
     }
-    if !found {
-        let field = model.ascii_lower(body.trim())
-        let optional = false
-        if field.ends_with("?") && field.len() > 1 {
-            optional = true
-            field = field[0..(field.len() - 1)].trim()
-        }
-        return FormatFilter { field, op: .Eq, value: "", optional, truthy_only: true }
+    .None
+}
+
+priv fn classify_field(name: str) -> FieldKind {
+    if name == "height" || name == "width" || name == "fps"
+        || name == "tbr" || name == "br" || name == "vbr" || name == "abr"
+        || name == "asr" || name == "quality" || name == "preference" {
+        return .Num { allow_size: false }
     }
-    let field = model.ascii_lower(body[0..op_pos].trim())
+    if name == "filesize" || name == "size" || name == "filesize_approx" {
+        return .Num { allow_size: true }
+    }
+    if name == "is_drm" || name == "has_video" || name == "has_audio" {
+        return .Bool
+    }
+    if name == "ext" || name == "vcodec" || name == "acodec"
+        || name == "protocol" || name == "proto"
+        || name == "language" || name == "lang"
+        || name == "format_note" || name == "note"
+        || name == "format_id" || name == "id"
+        || name == "resolution" || name == "url" {
+        return .Str
+    }
+    .Unknown
+}
+
+priv fn is_num_op(op: FilterOp) -> bool {
+    match op {
+        .Eq | .Ne | .Lt | .Le | .Gt | .Ge => true
+        .Contains | .StartsWith | .EndsWith => false
+    }
+}
+
+priv fn is_str_op(op: FilterOp) -> bool {
+    match op {
+        .Eq | .Ne | .Contains | .StartsWith | .EndsWith => true
+        .Lt | .Le | .Gt | .Ge => false
+    }
+}
+
+priv fn parse_num_rhs(raw: str, allow_size: bool, body: str) -> f64 fails { model.AppError } {
+    if allow_size {
+        match model.parse_size_bytes(raw) {
+            .Some(n) => return n.to_f64()
+            .None => {}
+        }
+    }
+    std.num.parse_f64(raw.trim()) catch {
+        _ => fail model.parse_err("invalid numeric value '$raw' in format filter [$body]")
+    }
+}
+
+priv fn parse_bool_rhs(raw: str, body: str) -> bool fails { model.AppError } {
+    let lower = model.ascii_lower(raw.trim())
+    if lower == "true" || lower == "1" || lower == "yes" {
+        return true
+    }
+    if lower == "false" || lower == "0" || lower == "no" {
+        return false
+    }
+    fail model.parse_err("invalid boolean value '$raw' in format filter [$body]")
+}
+
+priv fn parse_filter(body: str) -> FilterPredicate fails { model.AppError } {
+    let scanned = match scan_filter_op(body) {
+        .Some(op) => op
+        .None => {
+            let field = model.ascii_lower(body.trim())
+            let allow_missing = false
+            if field.ends_with("?") && field.len() > 1 {
+                allow_missing = true
+                field = field[0..(field.len() - 1)].trim()
+            }
+            if field.is_empty() {
+                fail model.parse_err("missing field name in format filter [$body]")
+            }
+            return .Truthy { field, allow_missing }
+        }
+    }
+    let field = model.ascii_lower(body[0..scanned.pos].trim())
     if field.is_empty() {
         fail model.parse_err("missing field name in format filter [$body]")
     }
-    let rhs = body[(op_pos + op_len)..body.len()].trim()
-    let optional = false
-    if rhs.starts_with("?") {
-        optional = true
-        rhs = rhs[1..rhs.len()].trim()
+    let rhs_raw = body[(scanned.pos + scanned.len)..body.len()].trim()
+    let allow_missing = false
+    if rhs_raw.starts_with("?") {
+        allow_missing = true
+        rhs_raw = rhs_raw[1..rhs_raw.len()].trim()
     }
-    let value = strip_quotes(rhs)
-    FormatFilter { field, op, value, optional, truthy_only: false }
+    let value = strip_quotes(rhs_raw)
+    match classify_field(field) {
+        .Num { allow_size } => {
+            if !is_num_op(scanned.op) {
+                fail model.parse_err("invalid numeric operator in format filter [$body]")
+            }
+            let rhs = parse_num_rhs(value, allow_size, body)?
+            .NumCmp { field, op: scanned.op, rhs, allow_missing }
+        }
+        .Bool => {
+            let equals = match scanned.op {
+                .Eq => true
+                .Ne => false
+                _ => fail model.parse_err("invalid boolean operator in format filter [$body]")
+            }
+            let rhs = parse_bool_rhs(value, body)?
+            .BoolCmp { field, equals, rhs }
+        }
+        .Str => {
+            if !is_str_op(scanned.op) {
+                fail model.parse_err("invalid string operator in format filter [$body]")
+            }
+            .StrCmp { field, op: scanned.op, rhs: model.ascii_lower(value), allow_missing }
+        }
+        .Unknown => {
+            if is_str_op(scanned.op) {
+                .StrCmp { field, op: scanned.op, rhs: model.ascii_lower(value), allow_missing }
+            } else {
+                let rhs = parse_num_rhs(value, false, body)?
+                .NumCmp { field, op: scanned.op, rhs, allow_missing }
+            }
+        }
+    }
 }
 
 priv fn strip_quotes(s: str) -> str {
@@ -470,7 +545,7 @@ priv fn pick_format_index(
     best_idx
 }
 
-priv fn matches_all_filters(f: model.Format, filters: Vec<FormatFilter>) -> bool {
+priv fn matches_all_filters(f: model.Format, filters: Vec<FilterPredicate>) -> bool {
     for flt in filters {
         if !matches_filter(f, flt) {
             return false
@@ -479,117 +554,142 @@ priv fn matches_all_filters(f: model.Format, filters: Vec<FormatFilter>) -> bool
     true
 }
 
-priv fn matches_filter(f: model.Format, flt: FormatFilter) -> bool {
-    let name = flt.field
-    if flt.truthy_only {
-        return field_is_truthy(f, name)
+priv fn matches_filter(f: model.Format, flt: FilterPredicate) -> bool {
+    match flt {
+        .Truthy { field, allow_missing } => {
+            match field_truthiness(f, field) {
+                .Some(val) => val
+                .None => allow_missing
+            }
+        }
+        .NumCmp { field, op, rhs, allow_missing } => {
+            match lookup_num_field(f, field) {
+                .Some(lhs) => eval_num_op(lhs, op, rhs)
+                .None => allow_missing
+            }
+        }
+        .StrCmp { field, op, rhs, allow_missing } => {
+            match lookup_str_field(f, field) {
+                .Some(lhs_raw) => {
+                    if lhs_raw.is_empty() && allow_missing {
+                        return true
+                    }
+                    eval_str_op(model.ascii_lower(lhs_raw), op, rhs)
+                }
+                .None => allow_missing
+            }
+        }
+        .BoolCmp { field, equals, rhs } => {
+            match lookup_bool_field(f, field) {
+                .Some(lhs) => if equals { lhs == rhs } else { lhs != rhs }
+                .None => false
+            }
+        }
     }
-    if name == "height" {
-        return cmp_num_opt(f.height.to_f64(), f.height > 0, flt.op, flt.value, flt.optional, false)
-    }
-    if name == "width" {
-        return cmp_num_opt(f.width.to_f64(), f.width > 0, flt.op, flt.value, flt.optional, false)
-    }
-    if name == "fps" {
-        return cmp_num_opt(f.fps, f.fps > 0.0, flt.op, flt.value, flt.optional, false)
-    }
+}
+
+priv fn lookup_num_field(f: model.Format, name: str) -> Option<f64> {
+    if name == "height" { return if f.height > 0 { .Some(f.height.to_f64()) } else { .None } }
+    if name == "width" { return if f.width > 0 { .Some(f.width.to_f64()) } else { .None } }
+    if name == "fps" { return if f.fps > 0.0 { .Some(f.fps) } else { .None } }
     if name == "tbr" || name == "br" {
         let v = if f.tbr > 0.0 { f.tbr } else { f.vbr + f.abr }
-        return cmp_num_opt(v, v > 0.0, flt.op, flt.value, flt.optional, false)
+        return if v > 0.0 { .Some(v) } else { .None }
     }
-    if name == "vbr" {
-        return cmp_num_opt(f.vbr, f.vbr > 0.0, flt.op, flt.value, flt.optional, false)
-    }
-    if name == "abr" {
-        return cmp_num_opt(f.abr, f.abr > 0.0, flt.op, flt.value, flt.optional, false)
-    }
-    if name == "asr" {
-        return cmp_num_opt(f.asr.to_f64(), f.asr > 0, flt.op, flt.value, flt.optional, false)
-    }
+    if name == "vbr" { return if f.vbr > 0.0 { .Some(f.vbr) } else { .None } }
+    if name == "abr" { return if f.abr > 0.0 { .Some(f.abr) } else { .None } }
+    if name == "asr" { return if f.asr > 0 { .Some(f.asr.to_f64()) } else { .None } }
     if name == "filesize" || name == "size" {
         let sz = f.effective_size()
-        return cmp_num_opt(sz.to_f64(), sz > 0, flt.op, flt.value, flt.optional, true)
+        return if sz > 0 { .Some(sz.to_f64()) } else { .None }
     }
     if name == "filesize_approx" {
-        return cmp_num_opt(f.filesize_approx.to_f64(), f.filesize_approx > 0, flt.op, flt.value, flt.optional, true)
+        return if f.filesize_approx > 0 { .Some(f.filesize_approx.to_f64()) } else { .None }
     }
-    if name == "quality" {
-        return cmp_num_opt(f.quality.to_f64(), true, flt.op, flt.value, flt.optional, false)
+    if name == "quality" { return .Some(f.quality.to_f64()) }
+    if name == "preference" { return .Some(f.preference.to_f64()) }
+    .None
+}
+
+priv fn lookup_bool_field(f: model.Format, name: str) -> Option<bool> {
+    if name == "is_drm" { return .Some(f.is_drm) }
+    if name == "has_video" { return .Some(fmt_has_video(f)) }
+    if name == "has_audio" { return .Some(fmt_has_audio(f)) }
+    .None
+}
+
+priv fn lookup_str_field(f: model.Format, name: str) -> Option<str> {
+    if name == "ext" { return .Some(f.ext.clone()) }
+    if name == "vcodec" { return .Some(f.vcodec.clone()) }
+    if name == "acodec" { return .Some(f.acodec.clone()) }
+    if name == "protocol" || name == "proto" { return .Some(model.Protocol.as_str(f.protocol)) }
+    if name == "language" || name == "lang" { return .Some(f.language.clone()) }
+    if name == "format_note" || name == "note" { return .Some(f.format_note.clone()) }
+    if name == "format_id" || name == "id" { return .Some(f.format_id.clone()) }
+    if name == "resolution" { return .Some(f.resolution_label()) }
+    if name == "url" { return .Some(f.url.clone()) }
+    .None
+}
+
+/// Evaluate truthiness of every field supported by `matches_filter`.
+/// Returns `.None` when the field is unset/missing so `[field?]` honors `allow_missing: true`,
+/// and `.Some(bool)` when the field has a known truthy or falsy value.
+priv fn field_truthiness(f: model.Format, name: str) -> Option<bool> {
+    if name == "height" { return if f.height > 0 { .Some(true) } else { .None } }
+    if name == "width" { return if f.width > 0 { .Some(true) } else { .None } }
+    if name == "fps" { return if f.fps > 0.0 { .Some(true) } else { .None } }
+    if name == "tbr" || name == "br" {
+        let v = if f.tbr > 0.0 { f.tbr } else { f.vbr + f.abr }
+        return if v > 0.0 { .Some(true) } else { .None }
     }
-    if name == "preference" {
-        return cmp_num_opt(f.preference.to_f64(), true, flt.op, flt.value, flt.optional, false)
+    if name == "vbr" { return if f.vbr > 0.0 { .Some(true) } else { .None } }
+    if name == "abr" { return if f.abr > 0.0 { .Some(true) } else { .None } }
+    if name == "asr" { return if f.asr > 0 { .Some(true) } else { .None } }
+    if name == "filesize" || name == "size" {
+        return if f.effective_size() > 0 { .Some(true) } else { .None }
     }
-    if name == "is_drm" {
-        return cmp_bool(f.is_drm, flt.op, flt.value)
+    if name == "filesize_approx" {
+        return if f.filesize_approx > 0 { .Some(true) } else { .None }
     }
-    if name == "has_video" {
-        return cmp_bool(fmt_has_video(f), flt.op, flt.value)
-    }
-    if name == "has_audio" {
-        return cmp_bool(fmt_has_audio(f), flt.op, flt.value)
-    }
-    if name == "ext" {
-        return cmp_str(f.ext, flt.op, flt.value, flt.optional)
-    }
+    if name == "quality" { return if f.quality != 0 { .Some(true) } else { .None } }
+    if name == "preference" { return if f.preference != 0 { .Some(true) } else { .None } }
+    if name == "has_video" { return .Some(fmt_has_video(f)) }
+    if name == "has_audio" { return .Some(fmt_has_audio(f)) }
+    if name == "is_drm" { return .Some(f.is_drm) }
     if name == "vcodec" {
-        return cmp_str(f.vcodec, flt.op, flt.value, flt.optional)
+        if f.vcodec.is_empty() { return .None }
+        return .Some(model.ascii_lower(f.vcodec) != "none")
     }
     if name == "acodec" {
-        return cmp_str(f.acodec, flt.op, flt.value, flt.optional)
+        if f.acodec.is_empty() { return .None }
+        return .Some(model.ascii_lower(f.acodec) != "none")
     }
     if name == "protocol" || name == "proto" {
-        return cmp_str(model.Protocol.as_str(f.protocol), flt.op, flt.value, flt.optional)
+        return if f.protocol == .Unknown { .None } else { .Some(true) }
     }
     if name == "language" || name == "lang" {
-        return cmp_str(f.language, flt.op, flt.value, flt.optional)
+        return if f.language.is_empty() { .None } else { .Some(true) }
     }
     if name == "format_note" || name == "note" {
-        return cmp_str(f.format_note, flt.op, flt.value, flt.optional)
+        return if f.format_note.is_empty() { .None } else { .Some(true) }
+    }
+    if name == "ext" {
+        return if f.ext.is_empty() { .None } else { .Some(true) }
     }
     if name == "format_id" || name == "id" {
-        return cmp_str(f.format_id, flt.op, flt.value, flt.optional)
+        return if f.format_id.is_empty() { .None } else { .Some(true) }
     }
     if name == "resolution" {
-        return cmp_str(f.resolution_label(), flt.op, flt.value, flt.optional)
+        let res = f.resolution_label()
+        return if res.is_empty() || res == "unknown" { .None } else { .Some(true) }
     }
     if name == "url" {
-        return cmp_str(f.url, flt.op, flt.value, flt.optional)
+        return if f.url.is_empty() { .None } else { .Some(true) }
     }
-    flt.optional
+    .None
 }
 
-priv fn field_is_truthy(f: model.Format, name: str) -> bool {
-    if name == "height" { return f.height > 0 }
-    if name == "width" { return f.width > 0 }
-    if name == "fps" { return f.fps > 0.0 }
-    if name == "tbr" || name == "br" { return f.tbr > 0.0 || f.vbr > 0.0 || f.abr > 0.0 }
-    if name == "vbr" { return f.vbr > 0.0 }
-    if name == "abr" { return f.abr > 0.0 }
-    if name == "asr" { return f.asr > 0 }
-    if name == "filesize" || name == "size" { return f.effective_size() > 0 }
-    if name == "has_video" { return fmt_has_video(f) }
-    if name == "has_audio" { return fmt_has_audio(f) }
-    if name == "is_drm" { return f.is_drm }
-    if name == "vcodec" { return !f.vcodec.is_empty() && model.ascii_lower(f.vcodec) != "none" }
-    if name == "acodec" { return !f.acodec.is_empty() && model.ascii_lower(f.acodec) != "none" }
-    if name == "language" || name == "lang" { return !f.language.is_empty() }
-    if name == "format_note" || name == "note" { return !f.format_note.is_empty() }
-    if name == "ext" { return !f.ext.is_empty() }
-    false
-}
-
-priv fn cmp_num_opt(lhs: f64, present: bool, op: FilterOp, rhs_raw: str, optional: bool, allow_size: bool) -> bool {
-    if !present {
-        return optional
-    }
-    let rhs = if allow_size {
-        match model.parse_size_bytes(rhs_raw) {
-            .Some(n) => n.to_f64()
-            .None => std.num.parse_f64(rhs_raw.trim()) ?? return false
-        }
-    } else {
-        std.num.parse_f64(rhs_raw.trim()) ?? return false
-    }
+priv fn eval_num_op(lhs: f64, op: FilterOp, rhs: f64) -> bool {
     match op {
         .Eq => lhs == rhs
         .Ne => lhs != rhs
@@ -601,28 +701,7 @@ priv fn cmp_num_opt(lhs: f64, present: bool, op: FilterOp, rhs_raw: str, optiona
     }
 }
 
-priv fn cmp_bool(lhs: bool, op: FilterOp, rhs_raw: str) -> bool {
-    let lower = model.ascii_lower(rhs_raw.trim())
-    let rhs = if lower == "true" || lower == "1" || lower == "yes" {
-        true
-    } else if lower == "false" || lower == "0" || lower == "no" {
-        false
-    } else {
-        return false
-    }
-    match op {
-        .Eq => lhs == rhs
-        .Ne => lhs != rhs
-        _ => false
-    }
-}
-
-priv fn cmp_str(lhs_raw: str, op: FilterOp, rhs_raw: str, optional: bool) -> bool {
-    if lhs_raw.is_empty() && optional {
-        return true
-    }
-    let lhs = model.ascii_lower(lhs_raw)
-    let rhs = model.ascii_lower(rhs_raw)
+priv fn eval_str_op(lhs: str, op: FilterOp, rhs: str) -> bool {
     match op {
         .Eq => lhs == rhs
         .Ne => lhs != rhs

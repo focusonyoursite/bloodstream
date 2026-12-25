@@ -159,43 +159,56 @@ pub fn format_json(info: model.MediaInfo) -> str {
     std.json.encode(info)
 }
 
+/// Render lines requested by `-g`, `-e`, `--get-id`, `--get-filename`, and `--print`
+/// with an explicit `playlist_index`.
+pub fn print_lines_at(
+    info: model.MediaInfo,
+    selected: model.SelectedDownload,
+    options: model.DownloadOptions,
+    playlist_index: u64,
+) -> str {
+    let lines: Vec<str> = []
+    if options.get_title {
+        lines.push(info.title.clone())
+    }
+    if options.get_id {
+        lines.push(info.id.clone())
+    }
+    if options.get_url {
+        lines.push(selected.primary.url.clone())
+        if selected.needs_merge {
+            match selected.audio {
+                .Some(a) => lines.push(a.url.clone())
+                .None => {}
+            }
+        }
+    }
+    let resolved_path = if !selected.output_path.is_empty() {
+        selected.output_path.clone()
+    } else {
+        resolve_output_path(options, info, selected.primary, selected.ext, playlist_index)
+    }
+    if options.get_filename {
+        lines.push(resolved_path.clone())
+    }
+    for tmpl in options.print_templates {
+        if tmpl.contains("%(") {
+            lines.push(expand_print_template(tmpl, info, selected.primary, selected.ext, playlist_index))
+        } else if tmpl == "filename" || tmpl == "filepath" {
+            lines.push(resolved_path.clone())
+        } else {
+            let val = lookup_template_field(tmpl.trim(), info, selected.primary, selected.ext, playlist_index, true) ?? tmpl.clone()
+            lines.push(val)
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
 /// Render lines requested by `-g`, `-e`, `--get-id`, `--get-filename`, and `--print`.
 pub fn print_lines(
     info: model.MediaInfo,
     selected: model.SelectedDownload,
     opts: model.DownloadOptions,
 ) -> str {
-    let lines: Vec<str> = []
-    if opts.get_title {
-        lines.push(info.title.clone())
-    }
-    if opts.get_id {
-        lines.push(info.id.clone())
-    }
-    if opts.get_url {
-        lines.push(selected.primary.url.clone())
-        match selected.audio {
-            .Some(a) => lines.push(a.url.clone())
-            .None => {}
-        }
-    }
-    let resolved_path = if !selected.output_path.is_empty() {
-        selected.output_path.clone()
-    } else {
-        resolve_output_path(opts, info, selected.primary, selected.ext, 0)
-    }
-    if opts.get_filename {
-        lines.push(resolved_path.clone())
-    }
-    for tmpl in opts.print_templates {
-        if tmpl.contains("%(") {
-            lines.push(expand_print_template(tmpl, info, selected.primary, selected.ext, 0))
-        } else if tmpl == "filename" || tmpl == "filepath" {
-            lines.push(resolved_path.clone())
-        } else {
-            let val = lookup_template_field(tmpl.trim(), info, selected.primary, selected.ext, 0, true) ?? tmpl.clone()
-            lines.push(val)
-        }
-    }
-    std.text.join(lines, "\n")
+    print_lines_at(info, selected, opts, 0)
 }

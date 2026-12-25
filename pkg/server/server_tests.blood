@@ -249,6 +249,12 @@ test "ServerApp enforces strict CORS, template confinement, SSRF blocking, bench
             let bad_dl = http.call(http.Method.Post, "/api/download", "Content-Type: application/json\r\n", "{\"url\":\"file:///etc/passwd\"}")
             assert bad_dl.status == 400
 
+            let bad_backend = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\",\"http_backend\":\"bogus\"}")
+            assert bad_backend.status == 400
+
+            let bad_bench_mode = http.call(http.Method.Post, "/api/benchmark", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"mode\":\"bogus\"}")
+            assert bad_bench_mode.status == 400
+
             let ok_dl = http.call(http.Method.Post, "/api/download", "Origin: http://127.0.0.1:7474\r\nContent-Type: application/json\r\n", "{\"url\":\"https://example.com/v.mp4\",\"format\":\"best\"}")
             assert ok_dl.status == 202
             let dl_body = match ok_dl.body { .Text(s) => s, _ => "" }
@@ -298,5 +304,130 @@ test "ServerApp enforces strict CORS, template confinement, SSRF blocking, bench
             let trav_res = http.call(http.Method.Get, "/assets/%2e%2e/secret")
             assert trav_res.status == 400 || trav_res.status == 403
         }
+    }
+}
+
+test "BC-1: JobPhase enforces terminal immutability and empty output_path on Failed" {
+    let store = JobStore.new()
+    defer store.release()
+
+    let q1 = store.enqueue_job("https://example.com/1.mp4", "best", 100, ["--", "https://example.com/1.mp4"])
+    assert q1.status == "running"
+    assert store.get_job_phase("job-1") == .Some(.Queued { queued_at: 100 })
+    // Cannot complete a Queued job before it is claimed into Running
+    assert !store.mark_done("job-1", "/tmp/1.mp4", 105)
+
+    let batch = store.claim_next_at(4, 110)
+    assert batch.claimed.len() == 1 && batch.claimed[0].id == "job-1"
+    assert store.get_job_phase("job-1") == .Some(.Running { started_at: 110 })
+
+    // Transition Running -> Done and assert terminal immutability
+    assert store.mark_done("job-1", "/tmp/1.mp4", 120)
+    assert store.get_job_phase("job-1") == .Some(.Done { started_at: 110, finished_at: 120, output_path: "/tmp/1.mp4" })
+    assert !store.mark_failed("job-1", "late failure", 130)
+    assert !store.mark_done("job-1", "/tmp/other.mp4", 131)
+    assert !store.cancel_job("job-1", 132)
+    assert !store.mark_cancelled("job-1", 133)
+    assert store.get_job("job-1") is .Some(r1) && r1.status == "done" && r1.output_path == "/tmp/1.mp4" && r1.error.is_empty()
+
+    // Transition Running -> Failed and assert output_path is empty + terminal immutability
+    let _ = store.create_job("https://example.com/2.mp4", "best", 200)
+    assert store.mark_failed("job-2", "ERROR: network lost", 210)
+    assert store.get_job_phase("job-2") == .Some(.Failed { started_at: 200, finished_at: 210, error: "ERROR: network lost" })
+    assert !store.mark_done("job-2", "/tmp/late.mp4", 220)
+    assert !store.mark_failed("job-2", "second error", 221)
+    assert !store.cancel_job("job-2", 222)
+    assert store.get_job("job-2") is .Some(r2) && r2.status == "failed" && r2.output_path.is_empty() && r2.error == "ERROR: network lost"
+
+    // Transition Queued -> Cancelled and assert terminal immutability
+    let _ = store.enqueue_job("https://example.com/3.mp4", "best", 300, ["--", "https://example.com/3.mp4"])
+    assert store.cancel_job("job-3", 305)
+    assert store.get_job_phase("job-3") == .Some(.Cancelled { started_at: .None, finished_at: 305 })
+    assert !store.mark_done("job-3", "/tmp/3.mp4", 310)
+    assert !store.mark_failed("job-3", "err", 311)
+    assert store.get_job("job-3") is .Some(r3) && r3.status == "failed" && r3.output_path.is_empty() && r3.error == "cancelled"
+}
+
+test "BC-1: atomic cancel-before-claim prevents spawning deleted or cancelled jobs" {
+    let store = JobStore.new()
+    defer store.release()
+
+    let _ = store.enqueue_job("https://example.com/1.mp4", "best", 100, ["--", "https://example.com/1.mp4"])
+    let _ = store.enqueue_job("https://example.com/2.mp4", "best", 101, ["--", "https://example.com/2.mp4"])
+    let _ = store.enqueue_job("https://example.com/3.mp4", "best", 102, ["--", "https://example.com/3.mp4"])
+
+    // Delete job-1 and cancel job-2 BEFORE claim_next: neither may ever be claimed
+    assert store.delete_job_at("job-1", 105)
+    assert store.cancel_job("job-2", 106)
+    let b1 = store.claim_next_at(4, 110)
+    assert b1.cancel_ids.is_empty()
+    assert b1.claimed.len() == 1 && b1.claimed[0].id == "job-3"
+    assert store.get_job("job-1").is_none()
+    assert store.get_job_phase("job-2") == .Some(.Cancelled { started_at: .None, finished_at: 106 })
+    assert store.get_job_phase("job-3") == .Some(.Running { started_at: 110 })
+
+    // Delete job-3 while Running: immediately hidden from GET/DELETE, surfaced atomically via claim_next(0)
+    assert store.delete_job_at("job-3", 115)
+    assert store.get_job("job-3").is_none()
+    assert !store.delete_job("job-3")
+    let b2 = store.claim_next(0)
+    assert b2.claimed.is_empty()
+    assert b2.cancel_ids.len() == 1 && b2.cancel_ids[0] == "job-3"
+
+    // Worker finalizes cancellation: deleted entry is pruned cleanly
+    assert store.finalize_if_cancelling("job-3", 120)
+    let b3 = store.claim_next(4)
+    assert b3.cancel_ids.is_empty() && b3.claimed.is_empty()
+}
+
+test "BC-1: shutdown finalizes all active/queued jobs to Cancelled without altering terminal jobs" {
+    let store = JobStore.new()
+    defer store.release()
+
+    // job-1: Queued
+    let _ = store.enqueue_job("https://example.com/1.mp4", "best", 500, ["--", "https://example.com/1.mp4"])
+    // job-2: Running
+    let _ = store.enqueue_job("https://example.com/2.mp4", "best", 501, ["--", "https://example.com/2.mp4"])
+    let _ = store.claim_next_at(1, 510)
+    // Wait: claim_next_at(1) claimed job-1! So job-1 is Running (started_at 510) and job-2 is Queued.
+    // job-3: Cancelling (visible)
+    let _ = store.create_job("https://example.com/3.mp4", "best", 520)
+    assert store.cancel_job("job-3", 525)
+    // job-4: Cancelling (deleted)
+    let _ = store.create_job("https://example.com/4.mp4", "best", 530)
+    assert store.delete_job_at("job-4", 535)
+    // job-5: Done (terminal)
+    let _ = store.create_job("https://example.com/5.mp4", "best", 540)
+    assert store.mark_done("job-5", "/tmp/5.mp4", 545)
+    // job-6: Failed (terminal)
+    let _ = store.create_job("https://example.com/6.mp4", "best", 550)
+    assert store.mark_failed("job-6", "bad status", 555)
+
+    let finalized = store.cancel_active_on_shutdown(999)
+    assert finalized == 4
+
+    assert store.get_job_phase("job-1") == .Some(.Cancelled { started_at: .Some(510), finished_at: 999 })
+    assert store.get_job_phase("job-2") == .Some(.Cancelled { started_at: .None, finished_at: 999 })
+    assert store.get_job_phase("job-3") == .Some(.Cancelled { started_at: .Some(520), finished_at: 999 })
+    assert store.get_job_phase("job-4").is_none()
+    assert store.get_job_phase("job-5") == .Some(.Done { started_at: 540, finished_at: 545, output_path: "/tmp/5.mp4" })
+    assert store.get_job_phase("job-6") == .Some(.Failed { started_at: 550, finished_at: 555, error: "bad status" })
+
+    // No remaining job appears as wire "running" after shutdown
+    for j in store.list_jobs() {
+        assert j.status != "running"
+    }
+
+    // Worker loop shutdown path finalizes queued jobs on cancelled token
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let w_store = JobStore.new()
+        let _ = w_store.enqueue_job("https://example.com/w.mp4", "best", 700, ["--", "https://example.com/w.mp4"])
+        let cancel_src = std.tasks.CancelSource.new()
+        defer cancel_src.close()
+        cancel_src.cancel()
+        run_job_worker(move w_store.share(), "", 2, cancel_src.token())
+        assert w_store.get_job_phase("job-1") is .Some(.Cancelled { started_at: .None, finished_at }) && finished_at > 0
+        assert w_store.get_job("job-1") is .Some(wr) && wr.status == "failed" && wr.error == "cancelled"
+        w_store.release()
     }
 }
