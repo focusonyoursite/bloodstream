@@ -582,9 +582,45 @@ layer MockProbeFallbackTransport: model.HttpTransport {
 
 test "probe_content_info falls back to Range GET when HEAD fails" {
     provide { MockProbeFallbackTransport } {
-        let (total, ranges) = probe_content_info("https://cdn.example.com/file.bin", [], model.DownloadOptions.default())
-        assert total == 4096
-        assert ranges
+        let probe = probe_content_info("https://cdn.example.com/file.bin", [], model.DownloadOptions.default())
+        assert probe == ContentProbe { total_bytes: .Some(4096), supports_ranges: true }
+    }
+}
+
+layer MockHeadExplicitNoRangesTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        ok_resp(req.url, [], [model.header("Accept-Ranges", "none")])
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.download_err("GET Range probe must not be sent after explicit Accept-Ranges: none for ${req.url}")
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = start
+        fail model.download_err("unused")
+    }
+}
+
+test "BIO-12: classify_head_probe and probe_content_info skip Range GET on explicit Accept-Ranges: none" {
+    assert classify_head_probe(ok_resp("https://e/a", [], [
+        model.header("Content-Length", "4096"),
+        model.header("Accept-Ranges", "bytes"),
+    ])) == .Complete { total_bytes: 4096, supports_ranges: true }
+    assert classify_head_probe(ok_resp("https://e/b", [], [
+        model.header("Accept-Ranges", "none"),
+    ])) == .ExplicitNoRanges { total_bytes: .None }
+    assert classify_head_probe(ok_resp("https://e/c", [], [
+        model.header("Content-Length", "2048"),
+        model.header("Accept-Ranges", "none"),
+    ])) == .ExplicitNoRanges { total_bytes: .Some(2048) }
+    assert classify_head_probe(ok_resp("https://e/d", [], [
+        model.header("Content-Length", "2048"),
+    ])) == .NeedsRangeProbe { known_total: .Some(2048) }
+
+    provide { MockHeadExplicitNoRangesTransport } {
+        let probe = probe_content_info("https://cdn.example.com/no-len-no-range.bin", [], model.DownloadOptions.default())
+        assert probe == ContentProbe { total_bytes: .None, supports_ranges: false }
     }
 }
 
@@ -860,7 +896,7 @@ test "plan_http_transfer never splits parallel ranges from filesize_approx" {
         protocol: .Https,
     }
     let opts = model.DownloadOptions { http_connections: 4 }
-    let plan = plan_http_transfer(0, true, approx_fmt, opts)
+    let plan = plan_http_transfer(ContentProbe { total_bytes: .None, supports_ranges: true }, approx_fmt, opts)
     match plan {
         .SingleStream { total_hint, resumable } => {
             assert total_hint is .None
@@ -875,7 +911,7 @@ test "plan_http_transfer never splits parallel ranges from filesize_approx" {
         filesize: 4194304,
         protocol: .Https,
     }
-    let exact_plan = plan_http_transfer(0, true, exact_fmt, opts)
+    let exact_plan = plan_http_transfer(ContentProbe { total_bytes: .None, supports_ranges: true }, exact_fmt, opts)
     match exact_plan {
         .ParallelRanges { exact_total, ranges, conc } => {
             assert exact_total == 4194304
@@ -1215,10 +1251,93 @@ test "download_range_chunk handles Complete, Partial 206 append, Partial 200 ful
         assert n == 10
         assert std.sys.Fs.read_text("/tmp/c2.part")? == "0123456789"
     }
-    // Partial chunk rejects truncated 200 OK (6 bytes instead of full 10 bytes).
+        // Partial chunk rejects truncated 200 OK (6 bytes instead of full 10 bytes).
     provide { std.sys.MemFs, std.tasks.Tasks.Deterministic, MockChunkStateTransport(200, std.bytes.of_str("456789")) } {
         std.sys.Fs.make_dir_all("/tmp")?
         std.sys.Fs.write("/tmp/c3.part", std.bytes.of_str("0123"))?
         assert (try download_range_chunk("https://cdn.example.com/f", [], opts, "/tmp/c3.part", 0, 9)).is_err()
+    }
+}
+
+test "BIO-10: classify_hls_playlist handles Master, Media, Empty, and prevents cross-mode flips" {
+    let empty = classify_hls_playlist("https://cdn.example.com/empty.m3u8", "#EXTM3U\n", [])
+    assert empty == .Empty
+
+    let media_ts = classify_hls_playlist(
+        "https://cdn.example.com/live.m3u8",
+        "#EXTM3U\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nignored.m3u8\n",
+        [],
+    )
+    assert media_ts == .Media { has_map: false }
+
+    let media_fmp4 = classify_hls_playlist(
+        "https://cdn.example.com/fmp4.m3u8",
+        "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.0,\nseg0.m4s\n",
+        [],
+    )
+    assert media_fmp4 == .Media { has_map: true }
+
+    let master_mixed = classify_hls_playlist(
+        "https://cdn.example.com/master.m3u8",
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow.m3u8\n#EXTINF:4.0,\n#EXT-X-ENDLIST\n",
+        [],
+    )
+    match master_mixed {
+        .Master(fmts) => {
+            assert fmts.len() == 1
+            assert fmts[0].url == "https://cdn.example.com/low.m3u8"
+        }
+        _ => assert false
+    }
+}
+
+layer MockHlsStaleTmpTransport: model.HttpTransport {
+    fn head(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        fail model.http_status_err(405, req.url)
+    }
+    fn send(req: model.HttpRequest) -> model.HttpResponse fails { model.AppError } {
+        if req.url.ends_with("list.m3u8") {
+            return text_resp(req.url, "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\na.ts\n#EXTINF:2.0,\nb.ts\n#EXT-X-ENDLIST\n")
+        }
+        if req.url.ends_with("a.ts") {
+            return ok_resp(req.url, std.bytes.of_str("FRESH_A"), [])
+        }
+        if req.url.ends_with("b.ts") {
+            fail model.download_err("committed fragment b.ts should be reused")
+        }
+        fail model.http_status_err(404, req.url)
+    }
+    fn download_to_file(req: model.HttpRequest, dest_path: str, start: model.TransferStart) -> model.TransferWrite fails { model.AppError } {
+        let _ = req
+        let _ = dest_path
+        let _ = start
+        fail model.download_err("unused")
+    }
+}
+
+test "BIO-11: FragmentState discards stale .tmp, reuses committed parts, and InitTracker deduplicates" {
+    let t0 = InitTracker.Unset
+    let (e1, t1) = init_tracker_step(t0, "initA")
+    let (e2, t2) = init_tracker_step(t1, "initA")
+    let (e3, t3) = init_tracker_step(t2, "initB")
+    let (e4, _) = init_tracker_step(t3, "initA")
+    assert e1
+    assert !e2
+    assert e3
+    assert e4
+
+    let fmt = model.Format { format_id: "hls", url: "https://cdn.example.com/hls/list.m3u8", protocol: .Hls }
+    let opts = model.DownloadOptions { concurrent_fragments: 2, continue_dl: true }
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic, model.ProgressSink.Null, MockHlsStaleTmpTransport } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        // Frag0 only has a stale .tmp (interrupted write); Frag1 is already committed.
+        std.sys.Fs.write("/tmp/atomic.ts.part-Frag0.tmp", std.bytes.of_str("STALE"))?
+        std.sys.Fs.write("/tmp/atomic.ts.part-Frag1", std.bytes.of_str("|B"))?
+        let written = download_hls(fmt, "/tmp/atomic.ts", opts)?
+        assert written == 9
+        assert std.sys.Fs.read_text("/tmp/atomic.ts")? == "FRESH_A|B"
+        assert !std.sys.Fs.exists("/tmp/atomic.ts.part-Frag0.tmp")?
+        assert !std.sys.Fs.exists("/tmp/atomic.ts.part-Frag0")?
+        assert !std.sys.Fs.exists("/tmp/atomic.ts.part-Frag1")?
     }
 }

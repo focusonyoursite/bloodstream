@@ -594,132 +594,208 @@ priv fn parse_resolution(res: str) -> (u64, u64) {
     (w, h)
 }
 
-priv fn is_master_playlist(content: str) -> bool {
-    content.contains("#EXT-X-STREAM-INF:")
+/// Classified HLS playlist kind returned by the single-pass `HlsPlaylistParse` state machine.
+@derive(Eq, Show)
+pub enum HlsPlaylistKind {
+    Master(Vec<model.Format>)
+    Media { has_map: bool }
+    Empty
+}
+
+priv enum HlsPlaylistParse {
+    Undetermined { has_map: bool }
+    Master {
+        formats: Vec<model.Format>
+        pending_stream: Option<Vec<(str, str)>>
+        next_idx: u64
+    }
+    Media { has_map: bool }
+}
+
+priv fn parse_hls_media_tag_format(
+    manifest_url: str,
+    raw_attrs: str,
+    base_headers: Vec<model.Header>,
+    idx: u64,
+) -> Option<model.Format> {
+    let attrs = parse_attr_list(raw_attrs)
+    let uri = attr_lookup(attrs, "URI") ?? return .None
+    if uri.is_empty() {
+        return .None
+    }
+    let mtype = model.ascii_lower(attr_lookup(attrs, "TYPE") ?? "")
+    if mtype != "audio" && mtype != "subtitles" {
+        return .None
+    }
+    let resolved = model.url_resolve(manifest_url, uri)
+    let lang = attr_lookup(attrs, "LANGUAGE") ?? ""
+    let name = attr_lookup(attrs, "NAME") ?? ""
+    let is_audio = mtype == "audio"
+    let fid = if !name.is_empty() {
+        "hls-${mtype}-${model.sanitize_filename(name)}"
+    } else {
+        "hls-${mtype}-$idx"
+    }
+    .Some(model.Format {
+        format_id: fid,
+        url: resolved,
+        manifest_url: manifest_url.clone(),
+        ext: if is_audio { "m4a" } else { "vtt" },
+        protocol: .Hls,
+        vcodec: "none",
+        acodec: if is_audio { "aac" } else { "none" },
+        format_note: name,
+        language: lang,
+        http_headers: clone_headers(base_headers),
+        has_video: false,
+        has_audio: is_audio,
+    })
+}
+
+priv fn build_hls_variant_format(
+    manifest_url: str,
+    variant_line: str,
+    attrs: Vec<(str, str)>,
+    base_headers: Vec<model.Header>,
+    idx: u64,
+) -> model.Format {
+    let resolved = model.url_resolve(manifest_url, variant_line)
+    let bw_bps = match attr_lookup(attrs, "BANDWIDTH") {
+        .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
+        .None => 0u64
+    }
+    let avg_bps = match attr_lookup(attrs, "AVERAGE-BANDWIDTH") {
+        .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
+        .None => 0u64
+    }
+    let eff_bps = if avg_bps > 0 { avg_bps } else { bw_bps }
+    let tbr = eff_bps.to_f64() / 1000.0
+    let (width, height) = match attr_lookup(attrs, "RESOLUTION") {
+        .Some(r) => parse_resolution(r)
+        .None => (0u64, 0u64)
+    }
+    let fps = match attr_lookup(attrs, "FRAME-RATE") {
+        .Some(f) => (try std.num.parse_f64(f)).ok() ?? 0.0
+        .None => 0.0
+    }
+    let (vcodec, acodec) = match attr_lookup(attrs, "CODECS") {
+        .Some(c) => split_codecs(c)
+        .None => ("unknown", "unknown")
+    }
+    let has_video = vcodec != "none" || width > 0 || height > 0
+    let has_audio = acodec != "none"
+    let fid = if height > 0 {
+        "hls-${height}p-${eff_bps / 1000}"
+    } else {
+        "hls-$idx"
+    }
+    model.Format {
+        format_id: fid,
+        url: resolved,
+        manifest_url: manifest_url.clone(),
+        ext: if has_video { "mp4" } else { "m4a" },
+        protocol: .Hls,
+        vcodec,
+        acodec,
+        width,
+        height,
+        fps,
+        tbr,
+        http_headers: clone_headers(base_headers),
+        has_video,
+        has_audio,
+    }
+}
+
+/// Classify and parse an HLS playlist in a single explicit state-machine pass.
+/// Once locked into `.Master` or `.Media`, stray tags belonging to the opposite playlist
+/// kind cannot flip the classification.
+pub fn classify_hls_playlist(
+    manifest_url: str,
+    content: str,
+    base_headers: Vec<model.Header>,
+) -> HlsPlaylistKind {
+    let state: HlsPlaylistParse = .Undetermined { has_map: false }
+    for raw_line in content.lines() {
+        let line = raw_line.trim()
+        if line.is_empty() {
+            continue
+        }
+        state = match state {
+            .Undetermined { has_map } => {
+                if line.starts_with("#EXT-X-MAP:") {
+                    .Undetermined { has_map: true }
+                } else if line.starts_with("#EXTINF:") {
+                    .Media { has_map }
+                } else if line.starts_with("#EXT-X-STREAM-INF:") {
+                    .Master {
+                        formats: [],
+                        pending_stream: .Some(parse_attr_list(line[18..line.len()].clone())),
+                        next_idx: 0u64,
+                    }
+                } else if line.starts_with("#EXT-X-MEDIA:") {
+                    match parse_hls_media_tag_format(manifest_url, line[13..line.len()].clone(), base_headers, 0u64) {
+                        .Some(fmt) => .Master {
+                            formats: [fmt],
+                            pending_stream: .None,
+                            next_idx: 1u64,
+                        }
+                        .None => .Undetermined { has_map }
+                    }
+                } else {
+                    .Undetermined { has_map }
+                }
+            }
+            .Media { has_map } => {
+                if line.starts_with("#EXT-X-MAP:") {
+                    .Media { has_map: true }
+                } else {
+                    .Media { has_map }
+                }
+            }
+            .Master { formats, pending_stream, next_idx } => {
+                if line.starts_with("#EXT-X-MEDIA:") {
+                    let next_formats = formats
+                    let updated_idx = next_idx
+                    if parse_hls_media_tag_format(manifest_url, line[13..line.len()].clone(), base_headers, next_idx) is .Some(fmt) {
+                        next_formats.push(fmt)
+                        updated_idx += 1u64
+                    }
+                    .Master { formats: next_formats, pending_stream, next_idx: updated_idx }
+                } else if line.starts_with("#EXT-X-STREAM-INF:") {
+                    .Master {
+                        formats,
+                        pending_stream: .Some(parse_attr_list(line[18..line.len()].clone())),
+                        next_idx,
+                    }
+                } else if line.starts_with("#") {
+                    .Master { formats, pending_stream, next_idx }
+                } else {
+                    match pending_stream {
+                        .Some(attrs) => {
+                            let next_formats = formats
+                            next_formats.push(build_hls_variant_format(manifest_url, line, attrs, base_headers, next_idx))
+                            .Master { formats: next_formats, pending_stream: .None, next_idx: next_idx + 1u64 }
+                        }
+                        .None => .Master { formats, pending_stream: .None, next_idx }
+                    }
+                }
+            }
+        }
+    }
+    match state {
+        .Master { formats, .. } => .Master(formats)
+        .Media { has_map } => .Media { has_map }
+        .Undetermined { .. } => .Empty
+    }
 }
 
 /// Parse an HLS master playlist into selectable `model.Format` entries (or return
 /// a single `.Hls` format when `content` is already a media playlist).
 pub fn parse_hls_formats(manifest_url: str, content: str, base_headers: Vec<model.Header>) -> Vec<model.Format> {
-    let out: Vec<model.Format> = []
-    let lines = content.lines()
-    let has_stream_inf = false
-    let has_extinf = false
-    let has_map = false
-    let pending_attrs: Option<Vec<(str, str)>> = .None
-    let idx: u64 = 0
-
-    for raw_line in lines {
-        let line = raw_line.trim()
-        if line.is_empty() {
-            continue
-        }
-        if line.starts_with("#EXT-X-MAP:") {
-            has_map = true
-            continue
-        }
-        if line.starts_with("#EXTINF:") {
-            has_extinf = true
-            continue
-        }
-        if line.starts_with("#EXT-X-MEDIA:") {
-            let attrs = parse_attr_list(line[13..line.len()].clone())
-            let uri = attr_lookup(attrs, "URI") ?? continue
-            if uri.is_empty() {
-                continue
-            }
-            let mtype = model.ascii_lower(attr_lookup(attrs, "TYPE") ?? "")
-            if mtype != "audio" && mtype != "subtitles" {
-                continue
-            }
-            let resolved = model.url_resolve(manifest_url, uri)
-            let lang = attr_lookup(attrs, "LANGUAGE") ?? ""
-            let name = attr_lookup(attrs, "NAME") ?? ""
-            let is_audio = mtype == "audio"
-            let fid = if !name.is_empty() {
-                "hls-${mtype}-${model.sanitize_filename(name)}"
-            } else {
-                "hls-${mtype}-${idx}"
-            }
-            out.push(model.Format {
-                format_id: fid,
-                url: resolved,
-                manifest_url: manifest_url.clone(),
-                ext: if is_audio { "m4a" } else { "vtt" },
-                protocol: .Hls,
-                vcodec: "none",
-                acodec: if is_audio { "aac" } else { "none" },
-                format_note: name,
-                language: lang,
-                http_headers: clone_headers(base_headers),
-                has_video: false,
-                has_audio: is_audio,
-            })
-            idx += 1
-            continue
-        }
-        if line.starts_with("#EXT-X-STREAM-INF:") {
-            has_stream_inf = true
-            pending_attrs = .Some(parse_attr_list(line[18..line.len()].clone()))
-            continue
-        }
-        if line.starts_with("#") {
-            continue
-        }
-        if pending_attrs is .Some(attrs) {
-            let resolved = model.url_resolve(manifest_url, line)
-            let bw_bps = match attr_lookup(attrs, "BANDWIDTH") {
-                .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
-                .None => 0u64
-            }
-            let avg_bps = match attr_lookup(attrs, "AVERAGE-BANDWIDTH") {
-                .Some(s) => (try std.num.parse_u64(s)).ok() ?? 0u64
-                .None => 0u64
-            }
-            let eff_bps = if avg_bps > 0 { avg_bps } else { bw_bps }
-            let tbr = eff_bps.to_f64() / 1000.0
-            let (width, height) = match attr_lookup(attrs, "RESOLUTION") {
-                .Some(r) => parse_resolution(r)
-                .None => (0u64, 0u64)
-            }
-            let fps = match attr_lookup(attrs, "FRAME-RATE") {
-                .Some(f) => (try std.num.parse_f64(f)).ok() ?? 0.0
-                .None => 0.0
-            }
-            let (vcodec, acodec) = match attr_lookup(attrs, "CODECS") {
-                .Some(c) => split_codecs(c)
-                .None => ("unknown", "unknown")
-            }
-            let has_video = vcodec != "none" || width > 0 || height > 0
-            let has_audio = acodec != "none"
-            let fid = if height > 0 {
-                "hls-${height}p-${eff_bps / 1000}"
-            } else {
-                "hls-$idx"
-            }
-            out.push(model.Format {
-                format_id: fid,
-                url: resolved,
-                manifest_url: manifest_url.clone(),
-                ext: if has_video { "mp4" } else { "m4a" },
-                protocol: .Hls,
-                vcodec,
-                acodec,
-                width,
-                height,
-                fps,
-                tbr,
-                http_headers: clone_headers(base_headers),
-                has_video,
-                has_audio,
-            })
-            idx += 1
-            pending_attrs = .None
-        }
-    }
-
-    if !has_stream_inf && has_extinf {
-        let single_out: Vec<model.Format> = [model.Format {
+    match classify_hls_playlist(manifest_url, content, base_headers) {
+        .Master(formats) => formats
+        .Media { has_map } => [model.Format {
             format_id: "hls-0",
             url: manifest_url.clone(),
             manifest_url: manifest_url.clone(),
@@ -731,9 +807,8 @@ pub fn parse_hls_formats(manifest_url: str, content: str, base_headers: Vec<mode
             has_video: true,
             has_audio: true,
         }]
-        return single_out
+        .Empty => []
     }
-    out
 }
 
 /// Parse an HLS media playlist into target duration, sequence, playlist phase, and segments.
@@ -870,13 +945,23 @@ pub fn parse_hls_media_playlist(manifest_url: str, content: str) -> HlsMediaPlay
     }
 }
 
-priv fn find_bytes_cache(keys: Vec<str>, target: str) -> Option<u64> {
-    for i in 0u64..keys.len() {
-        if keys[i] == target {
-            return .Some(i)
+@derive(Eq, Show)
+priv enum InitTracker {
+    Unset
+    Active(str)
+}
+
+priv fn init_tracker_step(tracker: InitTracker, key: str) -> (bool, InitTracker) {
+    match tracker {
+        .Unset => (true, .Active(key.clone()))
+        .Active(cur) => {
+            if cur == key {
+                (false, .Active(cur.clone()))
+            } else {
+                (true, .Active(key.clone()))
+            }
         }
     }
-    .None
 }
 
 priv fn fetch_hls_bytes(url: str, byterange: Option<ByteRange>, headers: Vec<model.Header>, opts: model.DownloadOptions) -> Vec<u8> needs { model.HttpTransport, std.tasks.Tasks } fails { model.AppError } {
@@ -935,12 +1020,14 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
     let resp = send_with_retries(make_request(active_url, headers, opts), opts.retries)?
     let text = resp.text()?
 
-    if is_master_playlist(text) {
-        let variants = parse_hls_formats(active_url, text, headers)
-        let next_url = select_best_variant_url(variants) ?? fail model.format_not_found_err("HLS master playlist contains no playable variants")
-        active_url = next_url
-        let media_resp = send_with_retries(make_request(active_url, headers, opts), opts.retries)?
-        text = media_resp.text()?
+    match classify_hls_playlist(active_url, text, headers) {
+        .Master(variants) => {
+            let next_url = select_best_variant_url(variants) ?? fail model.format_not_found_err("HLS master playlist contains no playable variants")
+            active_url = next_url
+            let media_resp = send_with_retries(make_request(active_url, headers, opts), opts.retries)?
+            text = media_resp.text()?
+        }
+        .Media { .. } | .Empty => {}
     }
 
     let playlist = parse_hls_media_playlist(active_url, text)?
@@ -949,24 +1036,21 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         fail model.format_not_found_err("HLS playlist contains no segments")
     }
 
-    // Validate encryption methods and pre-fetch unique AES-128 keys before fan-out.
-    let key_uris: Vec<str> = []
-    let key_blobs: Vec<Vec<u8>> = []
-    let init_keys: Vec<str> = []
-    let init_paths: Vec<str> = []
+    // Validate encryption methods and pre-fetch unique AES-128 keys and init segments before fan-out.
+    let key_cache: Map<str, Vec<u8>> = Map.new()
+    let init_cache: Map<str, str> = Map.new()
 
     for i in 0u64..n_segs {
         let seg = playlist.segments[i]
         match seg.encryption {
             .Clear => {}
             .Aes128 { uri, .. } => {
-                if find_bytes_cache(key_uris, uri) is .None {
+                if !key_cache.contains(uri) {
                     let raw_key = fetch_hls_bytes(uri, .None, headers, opts)?
                     if raw_key.len() != std.crypto.AES128_KEY_LEN {
                         fail model.download_err("HLS AES-128 key must be 16 bytes, got ${raw_key.len()}")
                     }
-                    key_uris.push(uri.clone())
-                    key_blobs.push(raw_key)
+                    key_cache.insert(uri.clone(), move raw_key)
                 }
             }
             .Unsupported(method_name) => {
@@ -975,15 +1059,15 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         }
         if seg.map is .Some(m) {
             let mk = map_cache_key(m)
-            if find_bytes_cache(init_keys, mk) is .None {
-                let init_idx = init_keys.len()
+            if !init_cache.contains(mk) {
+                let init_idx = init_cache.len()
                 let init_path = "${dest_path}.part-Init$init_idx"
-                if !opts.continue_dl || (file_size_if_exists(init_path) ?? 0u64) == 0 {
+                let init_state = inspect_fragment(init_path, opts.continue_dl)
+                if !(init_state is .Committed { .. }) {
                     let init_bytes = fetch_hls_bytes(m.uri, m.byterange, headers, opts)?
-                    write_file_bytes(init_path, init_bytes)?
+                    let _ = commit_fragment_bytes(begin_fragment_write(init_state), init_bytes)?
                 }
-                init_keys.push(mk)
-                init_paths.push(init_path)
+                init_cache.insert(mk, init_path)
             }
         }
     }
@@ -996,30 +1080,26 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         let seg = playlist.segments[i]
         let frag_path = "${dest_path}.part-Frag$i"
         let r: Result<u64, model.AppError> = try {
-            let cached_sz: u64 = if opts.continue_dl {
-                file_size_if_exists(frag_path) ?? 0u64
-            } else {
-                remove_quiet(frag_path)
-                0u64
-            }
-            let sz = if cached_sz > 0 {
-                cached_sz
-            } else {
-                let raw = fetch_hls_bytes(seg.url, seg.byterange, headers, opts)?
-                let final_data = match seg.encryption {
-                    .Clear => raw
-                    .Aes128 { uri, iv } => {
-                        let k_idx = find_bytes_cache(key_uris, uri) ?? fail model.download_err("missing cached HLS key")
-                        let resolved_iv = iv ?? iv_from_sequence(seg.sequence)
-                        aes128_cbc_decrypt(key_blobs[k_idx].view_of(), resolved_iv, raw.view_of())?
+            let frag_state = inspect_fragment(frag_path, opts.continue_dl)
+            let sz = match frag_state {
+                .Committed { size, .. } => size
+                .Pending { .. } | .WritingTemp { .. } => {
+                    let raw = fetch_hls_bytes(seg.url, seg.byterange, headers, opts)?
+                    let final_data = match seg.encryption {
+                        .Clear => raw
+                        .Aes128 { uri, iv } => {
+                            let key_view = key_cache.get_view(uri) ?? fail model.download_err("missing cached HLS key")
+                            let resolved_iv = iv ?? iv_from_sequence(seg.sequence)
+                            aes128_cbc_decrypt(key_view.view_of(), resolved_iv, raw.view_of())?
+                        }
+                        .Unsupported(method_name) => {
+                            fail model.download_err("unsupported HLS encryption method: $method_name")
+                        }
                     }
-                    .Unsupported(method_name) => {
-                        fail model.download_err("unsupported HLS encryption method: $method_name")
-                    }
+                    let out_sz = final_data.len()
+                    let _ = commit_fragment_bytes(begin_fragment_write(frag_state), final_data)?
+                    out_sz
                 }
-                let out_sz = final_data.len()
-                write_file_bytes(frag_path, final_data)?
-                out_sz
             }
             let cur_bytes = done_bytes.fetch_add(sz, .Relaxed) + sz
             let cur_frags = done_frags.fetch_add(1u64, .Relaxed) + 1
@@ -1042,9 +1122,9 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         r
     })
 
-    let concat_parts: Vec<str> = Vec.with_capacity(n_segs + init_paths.len())
-    let cleanup_paths: Vec<str> = Vec.with_capacity(n_segs + init_paths.len())
-    let last_init_key = ""
+    let concat_parts: Vec<str> = Vec.with_capacity(n_segs + init_cache.len())
+    let cleanup_paths: Vec<str> = Vec.with_capacity(n_segs + init_cache.len())
+    let init_tracker: InitTracker = .Unset
     for i in 0u64..n_segs {
         if results[i] is .Err(err) {
             fail err.clone()
@@ -1052,20 +1132,21 @@ pub fn download_hls(fmt: model.Format, dest_path: str, opts: model.DownloadOptio
         let seg = playlist.segments[i]
         if seg.map is .Some(m) {
             let mk = map_cache_key(m)
-            if mk != last_init_key {
-                if find_bytes_cache(init_keys, mk) is .Some(init_idx) {
-                    concat_parts.push(init_paths[init_idx].clone())
+            let (emit, next_tracker) = init_tracker_step(init_tracker, mk)
+            init_tracker = next_tracker
+            if emit {
+                if init_cache.get_view(mk) is .Some(init_path) {
+                    concat_parts.push(init_path.to_owned())
                 }
-                last_init_key = mk
             }
         }
         let frag_path = "${dest_path}.part-Frag$i"
         concat_parts.push(frag_path.clone())
         cleanup_paths.push(frag_path)
     }
-    for p in init_paths {
+    init_cache.for_each(|_k, p| {
         cleanup_paths.push(p.clone())
-    }
+    })
 
     let written = concat_files(concat_parts, dest_path)?
     for p in cleanup_paths {

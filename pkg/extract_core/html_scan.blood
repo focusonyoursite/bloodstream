@@ -457,8 +457,22 @@ pub fn extract_inline_scripts(html: str) -> Vec<str> {
     out
 }
 
+@derive(Copy, Eq, Show)
+priv enum JsonDelimiter {
+    Brace
+    Bracket
+}
+
+@derive(Copy, Eq, Show)
+priv enum JsonScanState {
+    Code
+    InString
+    InStringEscape
+}
+
 /// Extract the first balanced JSON object (`{...}`) or array (`[...]`) following `marker`.
-/// Respects JSON string literals and backslash escapes so braces inside strings are ignored.
+/// Uses an explicit delimiter stack and lexer state machine so mismatched `{]` / `[}` are
+/// rejected and braces inside escaped JSON strings are ignored.
 pub fn extract_balanced_json(text: str, marker: str) -> Option<str> {
     let mpos = (try text.find(marker)).ok() ?? return .None
     let start = mpos + marker.len()
@@ -470,29 +484,48 @@ pub fn extract_balanced_json(text: str, marker: str) -> Option<str> {
     if opener != '{' && opener != '[' {
         return .None
     }
-    let stack_depth: u64 = 0
-    let in_str = false
-    let escaped = false
+    let stack: Vec<JsonDelimiter> = []
+    let state: JsonScanState = .Code
     let i = start
     while i < text.len() {
         let c = text.byte(i)
-        if in_str {
-            if escaped {
-                escaped = false
-            } else if c == '\\' {
-                escaped = true
-            } else if c == '"' {
-                in_str = false
+        state = match state {
+            .InStringEscape => .InString
+            .InString => {
+                if c == '\\' {
+                    .InStringEscape
+                } else if c == '"' {
+                    .Code
+                } else {
+                    .InString
+                }
             }
-        } else if c == '"' {
-            in_str = true
-        } else if c == '{' || c == '[' {
-            stack_depth += 1
-        } else if c == '}' || c == ']' {
-            if stack_depth == 0 { return .None }
-            stack_depth -= 1
-            if stack_depth == 0 {
-                return .Some(text[start..(i + 1)].clone())
+            .Code => {
+                if c == '"' {
+                    .InString
+                } else if c == '{' {
+                    stack.push(.Brace)
+                    .Code
+                } else if c == '[' {
+                    stack.push(.Bracket)
+                    .Code
+                } else if c == '}' || c == ']' {
+                    let expected: JsonDelimiter = if c == '}' { .Brace } else { .Bracket }
+                    match (try stack.pop()).ok() {
+                        .Some(top) => {
+                            if top != expected {
+                                return .None
+                            }
+                        }
+                        .None => return .None
+                    }
+                    if stack.is_empty() {
+                        return .Some(text[start..(i + 1)].clone())
+                    }
+                    .Code
+                } else {
+                    .Code
+                }
             }
         }
         i += 1

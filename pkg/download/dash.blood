@@ -1071,9 +1071,10 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
 
     if !track.init_url.is_empty() {
         let init_path = "${dest_path}.part-Init"
-        if !opts.continue_dl || (file_size_if_exists(init_path) ?? 0u64) == 0 {
+        let init_state = inspect_fragment(init_path, opts.continue_dl)
+        if !(init_state is .Committed { .. }) {
             let init_bytes = fetch_dash_bytes(track.init_url, track.init_range, headers, opts)?
-            write_file_bytes(init_path, init_bytes)?
+            let _ = commit_fragment_bytes(begin_fragment_write(init_state), init_bytes)?
         }
         concat_parts.push(init_path.clone())
         cleanup_paths.push(init_path)
@@ -1088,19 +1089,15 @@ pub fn download_dash(fmt: model.Format, dest_path: str, opts: model.DownloadOpti
         let seg = track.segments[i]
         let frag_path = "${dest_path}.part-Frag$i"
         let r: Result<u64, model.AppError> = try {
-            let cached_sz: u64 = if opts.continue_dl {
-                file_size_if_exists(frag_path) ?? 0u64
-            } else {
-                remove_quiet(frag_path)
-                0u64
-            }
-            let sz = if cached_sz > 0 {
-                cached_sz
-            } else {
-                let body = fetch_dash_bytes(seg.url, seg.byterange, headers, opts)?
-                let out_sz = body.len()
-                write_file_bytes(frag_path, body)?
-                out_sz
+            let frag_state = inspect_fragment(frag_path, opts.continue_dl)
+            let sz = match frag_state {
+                .Committed { size, .. } => size
+                .Pending { .. } | .WritingTemp { .. } => {
+                    let body = fetch_dash_bytes(seg.url, seg.byterange, headers, opts)?
+                    let out_sz = body.len()
+                    let _ = commit_fragment_bytes(begin_fragment_write(frag_state), body)?
+                    out_sz
+                }
             }
             let cur_bytes = done_bytes.fetch_add(sz, .Relaxed) + sz
             let cur_frags = done_frags.fetch_add(1u64, .Relaxed) + 1

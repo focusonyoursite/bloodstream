@@ -136,6 +136,13 @@ test "html_scan extract_balanced_json respects escaped quotes and braces" {
     assert got == .Some("{\"a\":\"hello } \\\"world\\\" { ]\",\"nested\":{\"arr\":[1,2,{\"b\":true}]}}")
     assert extract_balanced_json(text, "missingMarker = ") == .None
     assert extract_balanced_json("var x = {unclosed", "var x = ") == .None
+
+    // BIO-15: delimiter stack rejects mismatched closers and handles escaped backslashes and arrays.
+    assert extract_balanced_json("v = {]", "v = ") == .None
+    assert extract_balanced_json("v = [}", "v = ") == .None
+    assert extract_balanced_json("v = {\"a\":[1,2}}", "v = ") == .None
+    assert extract_balanced_json("v = {\"p\":\"C:\\\\\",\"q\":\"\\\"}\"} tail", "v = ") == .Some("{\"p\":\"C:\\\\\",\"q\":\"\\\"}\"}")
+    assert extract_balanced_json("arr = [1, {\"k\": [2, 3]}];", "arr = ") == .Some("[1, {\"k\": [2, 3]}]")
 }
 
 // ---------------------------------------------------------------------------

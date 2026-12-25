@@ -63,9 +63,53 @@ pub fn plan_bounded_ranges(total_size: u64, num_connections: u64, min_chunk_byte
     out
 }
 
-/// Probe remote resource metadata via `HEAD`, falling back to `Range: bytes=0-0` `GET`.
-/// Returns `(total_bytes, supports_ranges)`.
-pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions) -> (u64, bool) needs { model.HttpTransport } {
+/// Explicit outcome of probing a remote HTTP resource with `HEAD`.
+@derive(Copy, Eq, Show)
+pub enum HeadProbeResult {
+    Complete { total_bytes: u64, supports_ranges: bool }
+    ExplicitNoRanges { total_bytes: Option<u64> }
+    NeedsRangeProbe { known_total: Option<u64> }
+}
+
+/// Resolved remote content length and byte-range support metadata.
+@derive(Copy, Eq, Show)
+pub struct ContentProbe {
+    pub total_bytes: Option<u64>
+    pub supports_ranges: bool
+}
+
+/// Classify a `HEAD` response into an explicit `HeadProbeResult`.
+/// Treats `Accept-Ranges: none` as authoritative even when `Content-Length` is omitted.
+pub fn classify_head_probe(resp: model.HttpResponse) -> HeadProbeResult {
+    if !resp.is_ok() {
+        return .NeedsRangeProbe { known_total: .None }
+    }
+    let known_total: Option<u64> = match resp.header("Content-Length") {
+        .Some(cl) => (try std.num.parse_u64(cl.trim())).ok()
+        .None => .None
+    }
+    match resp.header("Accept-Ranges") {
+        .Some(ar) => {
+            let low = model.ascii_lower(ar.trim())
+            if low == "none" {
+                return .ExplicitNoRanges { total_bytes: known_total }
+            }
+            if low.contains("bytes") {
+                if known_total is .Some(n) {
+                    if n > 0 {
+                        return .Complete { total_bytes: n, supports_ranges: true }
+                    }
+                }
+            }
+            .NeedsRangeProbe { known_total }
+        }
+        .None => .NeedsRangeProbe { known_total }
+    }
+}
+
+/// Probe remote resource metadata via `HEAD`, falling back to `Range: bytes=0-0` `GET`
+/// only when `HEAD` did not produce a complete result or explicit `Accept-Ranges: none`.
+pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.DownloadOptions) -> ContentProbe needs { model.HttpTransport } {
     let head_req = model.HttpRequest {
         url: url.clone(),
         method: .Head,
@@ -73,32 +117,18 @@ pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.Down
         backend: opts.http_backend,
         proxy: opts.proxy.clone(),
     }
-    let head_total: u64 = 0
-    let explicit_no_ranges = false
-    match try model.HttpTransport.head(head_req) {
-        .Ok(resp) => {
-            if resp.is_ok() {
-                if resp.header("Content-Length") is .Some(cl) {
-                    if (try std.num.parse_u64(cl.trim())).ok() is .Some(n) {
-                        head_total = n
-                    }
-                }
-                if resp.header("Accept-Ranges") is .Some(ar) {
-                    let low = model.ascii_lower(ar.trim())
-                    if low.contains("bytes") {
-                        if head_total > 0 {
-                            return (head_total, true)
-                        }
-                    } else if low == "none" {
-                        explicit_no_ranges = true
-                    }
-                }
-            }
-        }
-        .Err(_) => {}
+    let head_result: HeadProbeResult = match try model.HttpTransport.head(head_req) {
+        .Ok(resp) => classify_head_probe(resp)
+        .Err(_) => .NeedsRangeProbe { known_total: .None }
     }
-    if explicit_no_ranges && head_total > 0 {
-        return (head_total, false)
+    let known_total: Option<u64> = match head_result {
+        .Complete { total_bytes, supports_ranges } => {
+            return ContentProbe { total_bytes: .Some(total_bytes), supports_ranges }
+        }
+        .ExplicitNoRanges { total_bytes } => {
+            return ContentProbe { total_bytes, supports_ranges: false }
+        }
+        .NeedsRangeProbe { known_total } => known_total
     }
 
     let range_headers = clone_headers(headers)
@@ -114,23 +144,29 @@ pub fn probe_content_info(url: str, headers: Vec<model.Header>, opts: model.Down
     match try model.HttpTransport.send(probe_req) {
         .Ok(resp) => {
             if resp.status == 206 {
-                let total = match resp.header("Content-Range") {
-                    .Some(cr) => parse_content_range_total(cr) ?? head_total
-                    .None => head_total
+                let total: Option<u64> = match resp.header("Content-Range") {
+                    .Some(cr) => match parse_content_range_total(cr) {
+                        .Some(n) => .Some(n)
+                        .None => known_total
+                    }
+                    .None => known_total
                 }
-                return (total, true)
+                return ContentProbe { total_bytes: total, supports_ranges: true }
             }
             if resp.is_ok() {
-                let total = match resp.header("Content-Length") {
-                    .Some(cl) => (try std.num.parse_u64(cl.trim())).ok() ?? head_total
-                    .None => head_total
+                let total: Option<u64> = match resp.header("Content-Length") {
+                    .Some(cl) => match (try std.num.parse_u64(cl.trim())).ok() {
+                        .Some(n) => .Some(n)
+                        .None => known_total
+                    }
+                    .None => known_total
                 }
-                return (total, false)
+                return ContentProbe { total_bytes: total, supports_ranges: false }
             }
         }
         .Err(_) => {}
     }
-    (head_total, false)
+    ContentProbe { total_bytes: known_total, supports_ranges: false }
 }
 
 priv enum HttpTransferPlan {
@@ -173,17 +209,16 @@ priv fn TransferOutcome.total_bytes(outcome: TransferOutcome) -> u64 {
 }
 
 /// Build an explicit HTTP transfer plan. Parallel byte-range splitting requires an
-/// exact known size (`probed_total` or `fmt.filesize`) and never uses `filesize_approx`.
-priv fn plan_http_transfer(probed_total: u64, supports_ranges: bool, fmt: model.Format, opts: model.DownloadOptions) -> HttpTransferPlan {
-    let exact_total: Option<u64> = if probed_total > 0 {
-        .Some(probed_total)
-    } else {
-        fmt.file_size().exact_bytes()
+/// exact known size (`probe.total_bytes` or `fmt.filesize`) and never uses `filesize_approx`.
+priv fn plan_http_transfer(probe: ContentProbe, fmt: model.Format, opts: model.DownloadOptions) -> HttpTransferPlan {
+    let exact_total: Option<u64> = match probe.total_bytes {
+        .Some(n) => if n > 0 { .Some(n) } else { fmt.file_size().exact_bytes() }
+        .None => fmt.file_size().exact_bytes()
     }
     let conc = clamp_concurrency(opts.http_connections, 4)
     let min_chunk = if opts.http_chunk_size > 0 { opts.http_chunk_size } else { 524288u64 }
 
-    if supports_ranges && conc > 1 {
+    if probe.supports_ranges && conc > 1 {
         if exact_total is .Some(total) {
             if total >= MIN_PARALLEL_BYTES {
                 let ranges = plan_bounded_ranges(total, conc, min_chunk, MAX_RANGE_CHUNK_BYTES)
@@ -196,7 +231,7 @@ priv fn plan_http_transfer(probed_total: u64, supports_ranges: bool, fmt: model.
 
     .SingleStream {
         total_hint: exact_total,
-        resumable: supports_ranges,
+        resumable: probe.supports_ranges,
     }
 }
 
@@ -426,8 +461,8 @@ priv fn download_range_chunk(url: str, headers: Vec<model.Header>, opts: model.D
 pub fn download_http(fmt: model.Format, dest_path: str, opts: model.DownloadOptions) -> u64 needs { model.HttpTransport, model.ProgressSink, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { model.AppError } {
     let start_ns = std.sys.Clock.now()
     let headers = merge_headers(fmt.http_headers, opts)
-    let (probed_total, supports_ranges) = probe_content_info(fmt.url, headers, opts)
-    let plan = plan_http_transfer(probed_total, supports_ranges, fmt, opts)
+    let probe = probe_content_info(fmt.url, headers, opts)
+    let plan = plan_http_transfer(probe, fmt, opts)
 
     match plan {
         .ParallelRanges { exact_total, ranges, conc } => {

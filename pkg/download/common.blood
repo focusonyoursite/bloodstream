@@ -194,6 +194,69 @@ priv fn write_file_bytes(path: str, data: Vec<u8>) needs { std.sys.Fs } fails { 
     }
 }
 
+/// Explicit atomic fragment lifecycle eliminating partial-file cache poisoning.
+@derive(Eq, Show)
+priv enum FragmentState {
+    Pending { final_path: str }
+    WritingTemp { temp_path: str, final_path: str }
+    Committed { final_path: str, size: u64 }
+}
+
+/// Inspect a fragment's final path, always discarding any stale `.tmp` file from a prior crash.
+priv fn inspect_fragment(final_path: str, continue_dl: bool) -> FragmentState needs { std.sys.Fs } {
+    let temp_path = "${final_path}.tmp"
+    remove_quiet(temp_path)
+    if !continue_dl {
+        remove_quiet(final_path)
+        return .Pending { final_path: final_path.clone() }
+    }
+    match file_size_if_exists(final_path) {
+        .Some(sz) => {
+            if sz > 0 {
+                .Committed { final_path: final_path.clone(), size: sz }
+            } else {
+                remove_quiet(final_path)
+                .Pending { final_path: final_path.clone() }
+            }
+        }
+        .None => .Pending { final_path: final_path.clone() }
+    }
+}
+
+priv fn begin_fragment_write(state: FragmentState) -> FragmentState {
+    match state {
+        .Pending { final_path } => .WritingTemp {
+            temp_path: "${final_path}.tmp",
+            final_path: final_path.clone(),
+        }
+        .WritingTemp { temp_path, final_path } => .WritingTemp {
+            temp_path: temp_path.clone(),
+            final_path: final_path.clone(),
+        }
+        .Committed { final_path, size } => .Committed {
+            final_path: final_path.clone(),
+            size,
+        }
+    }
+}
+
+/// Write fragment bytes to its staging `.tmp` file (cleaned via `errdefer` on failure)
+/// and atomically rename into `final_path`.
+priv fn commit_fragment_bytes(state: FragmentState, data: Vec<u8>) -> FragmentState needs { std.sys.Fs } fails { model.AppError } {
+    let (temp_path, final_path): (str, str) = match state {
+        .Committed { final_path, size } => return .Committed { final_path: final_path.clone(), size },
+        .Pending { final_path } => ("${final_path}.tmp", final_path.clone()),
+        .WritingTemp { temp_path, final_path } => (temp_path.clone(), final_path.clone()),
+    }
+    let sz = data.len()
+    errdefer remove_quiet(temp_path)
+    write_file_bytes(temp_path, data)?
+    std.sys.Fs.rename(temp_path, final_path) catch {
+        e => fail io_to_app_err(e, "rename fragment failed")
+    }
+    .Committed { final_path, size: sz }
+}
+
 priv fn append_file_bytes(path: str, data: [u8]) needs { std.sys.Fs } fails { model.AppError } {
     let fd = std.sys.Fs.open(path, .Append) catch {
         e => fail io_to_app_err(e, "open append failed")
