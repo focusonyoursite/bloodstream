@@ -309,9 +309,23 @@ priv fn prepare_req_headers_with_range(req: model.HttpRequest, start: model.Tran
     hdrs
 }
 
-priv fn read_full_body(move body: http.BodyHandle, max_bytes: u64) -> Vec<u8> needs { http.Client } fails { model.AppError } {
+priv fn parse_content_length_hint(headers: Vec<model.Header>, max_bytes: u64) -> u64 {
+    let raw = match model.header_get(headers, "content-length") {
+        .Some(v) => v,
+        .None => return 0u64,
+    }
+    let parsed = (try std.num.parse_u64(raw.trim())).ok() ?? return 0u64
+    let capped = std.num.min<u64>(parsed, 16_777_216u64)
+    if max_bytes > 0 {
+        std.num.min<u64>(capped, max_bytes)
+    } else {
+        capped
+    }
+}
+
+priv fn read_full_body(move body: http.BodyHandle, max_bytes: u64, initial_cap: u64) -> Vec<u8> needs { http.Client } fails { model.AppError } {
     defer http.Client.close_body_quiet(move body)
-    let out: Vec<u8> = []
+    let out: Vec<u8> = if initial_cap > 0 { Vec.with_capacity(initial_cap) } else { [] }
     loop {
         let chunk = http.Client.read_body(mut body, 65_536) catch {
             e => fail map_http_client_error(e)
@@ -422,7 +436,8 @@ pub fn blood_send_with_client(
             http.Client.close_body_quiet(move body_handle)
             []
         } else {
-            read_full_body(move body_handle, req.max_response_bytes)?
+            let cap = parse_content_length_hint(headers, req.max_response_bytes)
+            read_full_body(move body_handle, req.max_response_bytes, cap)?
         }
         let resp = model.HttpResponse {
             status,
@@ -509,7 +524,7 @@ pub fn blood_download_with_client(
             fail model.tls_fallback_err("bot challenge detected on HTTP $status for $cur_url")
         }
         if status >= 400 {
-            let err_body = read_full_body(move body_handle, 65_536) ?? []
+            let err_body = read_full_body(move body_handle, 65_536, 0u64) ?? []
             if is_bot_challenge(status, headers, err_body.view_of()) {
                 fail model.tls_fallback_err("bot challenge detected on HTTP $status for $cur_url")
             }

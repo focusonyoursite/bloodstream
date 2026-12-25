@@ -209,6 +209,13 @@ def run_bloodstream_download(binary: str, url: str, dest: Path, extra: list[str]
     return (round(elapsed_ms, 1), size)
 
 
+class BenchHTTPServer(http.server.ThreadingHTTPServer):
+    # Python's default TCPServer.request_queue_size is 5, which overflows under
+    # 8 concurrent loopback connections and causes +200ms/+1000ms TCP SYN retransmits.
+    request_queue_size = 128
+    allow_reuse_address = True
+
+
 def main() -> int:
     default_binary = "./bloodstream" if os.access("./bloodstream", os.X_OK) else "bloodstream"
     parser = argparse.ArgumentParser(description="Run local bloodstream benchmarks.")
@@ -234,7 +241,7 @@ def main() -> int:
         range_delay_s=args.range_delay_ms / 1000.0,
         seg_delay_s=args.segment_delay_ms / 1000.0,
     )
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = BenchHTTPServer(("127.0.0.1", 0), handler)
     port = server.server_address[1]
     base_url = f"http://127.0.0.1:{port}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)

@@ -273,7 +273,7 @@ priv fn concat_files(parts: Vec<str>, dest_path: str) -> u64 needs { std.sys.Fs 
         e => fail io_to_app_err(e, "create output failed")
     }
     defer std.sys.Fs.close_quiet(move out_fd)
-    let buf = std.bytes.Bytes.with_capacity(65536)
+    let buf = std.bytes.Bytes.with_capacity(262144)
     let total: u64 = 0
     for part in parts {
         let in_fd = std.sys.Fs.open(part, .Read) catch {

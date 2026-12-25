@@ -44,7 +44,7 @@ Replace all 54 verified implicit state machines in Bloodstream with explicit Blo
 ## Remaining Backlog (`0 / 54` — All explicit state machine refactors complete)
 
 ## Separate Performance Follow-Up
-- [ ] Investigate why `bench/run.py` 8-conn Range against Python `ThreadingHTTPServer` takes ~219 ms (4 MiB) / ~1042 ms (8 MiB) while native Blood loopback `POST /api/benchmark` hits 272-381 MiB/s.
+- [x] Root cause: Python's `http.server.ThreadingHTTPServer` defaults to `request_queue_size = 5`, overflowing the listen backlog under 8 concurrent loopback connections and triggering Linux TCP SYN/SYN-ACK retransmits (+200 ms / +1000 ms). Fixed in `bench/run.py` (`BenchHTTPServer.request_queue_size = 128`, `allow_reuse_address = True`), plus pre-allocated `Content-Length` buffers in `pkg/net/blood_transport.blood`, `Accept-Encoding: identity` in `download_range_chunk` (`pkg/download/http_dl.blood`), and a 256 KiB copy buffer in `concat_files` (`pkg/download/common.blood`).
 
 ## Resume Quick-Ref
 ```sh

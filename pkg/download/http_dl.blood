@@ -423,6 +423,7 @@ priv fn download_range_chunk(url: str, headers: Vec<model.Header>, opts: model.D
     }
     let req_headers = clone_headers(headers)
     model.header_set(mut req_headers, "Range", "bytes=$fetch_start-$end")
+    model.header_set(mut req_headers, "Accept-Encoding", "identity")
     let req = model.HttpRequest {
         url: url.clone(),
         method: .Get,
