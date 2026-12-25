@@ -527,7 +527,7 @@ priv fn handle_inspect(req: http.Request, net_cfg: net.NetConfig, env_map: std.s
     match try inspect_media_url(clean_url, net_cfg, env_map) {
         .Ok(info) => json_with_cors(200, info, origin)
         .Err(e) => {
-            let status: u16 = if e.kind is .InvalidUrl { 400 } else { 502 }
+            let status: u16 = if e is .InvalidUrl(_) { 400 } else { 502 }
             api_error(status, "inspect_failed", e.message(), origin)
         }
     }

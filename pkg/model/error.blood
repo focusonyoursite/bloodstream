@@ -1,101 +1,118 @@
 namespace model
 
 /// Unified error type shared across all bloodstream packages.
-@derive(Copy, Eq, Show)
-pub enum ErrorKind {
-    InvalidUrl
-    UnsupportedSite
-    Network
-    HttpStatus
-    TlsFallbackNeeded
-    Parse
-    Extractor
-    Download
-    Io
-    Process
-    FormatNotFound
-    Cancelled
-    Config
-}
-
 @derive(Eq, Show)
-pub struct AppError {
-    pub kind: ErrorKind
-    pub msg: str
-    pub status: u16 = 0
-}
-
-pub fn app_err(kind: ErrorKind, msg: str) -> AppError {
-    AppError { kind, msg: msg.clone(), status: 0 }
+pub enum AppError {
+    InvalidUrl(str)
+    UnsupportedSite(str)
+    Network(str)
+    HttpStatus { status: u16, msg: str }
+    TlsFallbackNeeded(str)
+    Parse(str)
+    Extractor(str)
+    Download(str)
+    Io(str)
+    Process(str)
+    FormatNotFound(str)
+    Cancelled(str)
+    Config(str)
 }
 
 pub fn http_status_err(status: u16, msg: str) -> AppError {
-    AppError { kind: .HttpStatus, msg: msg.clone(), status }
+    .HttpStatus { status, msg: msg.clone() }
 }
 
 pub fn invalid_url_err(msg: str) -> AppError {
-    app_err(.InvalidUrl, msg)
+    .InvalidUrl(msg.clone())
 }
 
 pub fn unsupported_site_err(msg: str) -> AppError {
-    app_err(.UnsupportedSite, msg)
+    .UnsupportedSite(msg.clone())
 }
 
 pub fn network_err(msg: str) -> AppError {
-    app_err(.Network, msg)
+    .Network(msg.clone())
 }
 
 pub fn tls_fallback_err(msg: str) -> AppError {
-    app_err(.TlsFallbackNeeded, msg)
+    .TlsFallbackNeeded(msg.clone())
 }
 
 pub fn parse_err(msg: str) -> AppError {
-    app_err(.Parse, msg)
+    .Parse(msg.clone())
 }
 
 pub fn extractor_err(msg: str) -> AppError {
-    app_err(.Extractor, msg)
+    .Extractor(msg.clone())
 }
 
 pub fn download_err(msg: str) -> AppError {
-    app_err(.Download, msg)
+    .Download(msg.clone())
 }
 
 pub fn io_err(msg: str) -> AppError {
-    app_err(.Io, msg)
+    .Io(msg.clone())
 }
 
 pub fn process_err(msg: str) -> AppError {
-    app_err(.Process, msg)
+    .Process(msg.clone())
 }
 
 pub fn format_not_found_err(msg: str) -> AppError {
-    app_err(.FormatNotFound, msg)
+    .FormatNotFound(msg.clone())
 }
 
 pub fn cancelled_err(msg: str) -> AppError {
-    app_err(.Cancelled, msg)
+    .Cancelled(msg.clone())
 }
 
 pub fn config_err(msg: str) -> AppError {
-    app_err(.Config, msg)
+    .Config(msg.clone())
+}
+
+pub fn AppError.detail(e: AppError) -> str {
+    match e {
+        .InvalidUrl(msg) => msg.clone()
+        .UnsupportedSite(msg) => msg.clone()
+        .Network(msg) => msg.clone()
+        .HttpStatus { msg, .. } => msg.clone()
+        .TlsFallbackNeeded(msg) => msg.clone()
+        .Parse(msg) => msg.clone()
+        .Extractor(msg) => msg.clone()
+        .Download(msg) => msg.clone()
+        .Io(msg) => msg.clone()
+        .Process(msg) => msg.clone()
+        .FormatNotFound(msg) => msg.clone()
+        .Cancelled(msg) => msg.clone()
+        .Config(msg) => msg.clone()
+    }
+}
+
+pub fn AppError.http_status(e: AppError) -> Option<u16> {
+    match e {
+        .HttpStatus { status, .. } => .Some(status)
+        _ => .None
+    }
+}
+
+priv fn format_err_msg(prefix: str, detail: str) -> str {
+    if detail.is_empty() { prefix.clone() } else { "$prefix: $detail" }
 }
 
 pub fn AppError.message(e: AppError) -> str {
-    let prefix = match e.kind {
-        .InvalidUrl => "invalid url"
-        .UnsupportedSite => "unsupported site"
-        .Network => "network error"
-        .HttpStatus => "http ${e.status}"
-        .TlsFallbackNeeded => "tls fallback needed"
-        .Parse => "parse error"
-        .Extractor => "extractor error"
-        .Download => "download error"
-        .Io => "io error"
-        .Process => "process error"
-        .FormatNotFound => "format not found"
-        .Cancelled => "cancelled"
-        .Config => "config error"
+    match e {
+        .InvalidUrl(msg) => format_err_msg("invalid url", msg)
+        .UnsupportedSite(msg) => format_err_msg("unsupported site", msg)
+        .Network(msg) => format_err_msg("network error", msg)
+        .HttpStatus { status, msg } => format_err_msg("http $status", msg)
+        .TlsFallbackNeeded(msg) => format_err_msg("tls fallback needed", msg)
+        .Parse(msg) => format_err_msg("parse error", msg)
+        .Extractor(msg) => format_err_msg("extractor error", msg)
+        .Download(msg) => format_err_msg("download error", msg)
+        .Io(msg) => format_err_msg("io error", msg)
+        .Process(msg) => format_err_msg("process error", msg)
+        .FormatNotFound(msg) => format_err_msg("format not found", msg)
+        .Cancelled(msg) => format_err_msg("cancelled", msg)
+        .Config(msg) => format_err_msg("config error", msg)
     }
-    if e.msg.is_empty() { prefix } else { "$prefix: ${e.msg}" }
 }

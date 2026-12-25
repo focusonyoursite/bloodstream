@@ -47,7 +47,19 @@ test "ext_from_url and protocol detection" {
 
 test "app_error message formatting" {
     let e = http_status_err(403, "forbidden")
+    assert e == .HttpStatus { status: 403, msg: "forbidden" }
+    assert e.http_status() == .Some(403)
+    assert e.detail() == "forbidden"
     assert e.message() == "http 403: forbidden"
+
+    let cfg = config_err("bad flag")
+    assert cfg.http_status() is .None
+    assert cfg.detail() == "bad flag"
+    assert cfg.message() == "config error: bad flag"
+
+    let c = cancelled_err("")
+    assert c.detail().is_empty()
+    assert c.message() == "cancelled"
 }
 
 test "Wave 3A model state machines and JSON wire compatibility" {

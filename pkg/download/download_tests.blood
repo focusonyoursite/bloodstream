@@ -1078,7 +1078,7 @@ test "download_hls rejects invalid AES-128 IV eagerly before fetching keys or se
         std.sys.Fs.make_dir_all("/tmp")?
         match try download_hls(fmt, "/tmp/bad_iv.ts", opts) {
             .Ok(_) => assert false
-            .Err(err) => assert err.kind == .Parse
+            .Err(err) => assert err is .Parse(_)
         }
     }
 }

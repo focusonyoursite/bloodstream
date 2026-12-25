@@ -56,12 +56,12 @@ test "decompress chained gzip then deflate in reverse order" {
 test "decompress rejects unknown encoding and enforces max_out" {
     let raw = std.bytes.of_str("abc")
     let unknown = try decode_content_encoding("lzma", raw.view_of(), 1024)
-    assert unknown is .Err(e) && e.kind is .Parse
+    assert unknown is .Err(e) && e is .Parse(_)
 
     let big_src = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     let gz = std.compress.gzip.compress(std.bytes.of_str(big_src).view_of())
     let capped = try decode_content_encoding("gzip", gz.view_of(), 8)
-    assert capped is .Err(e) && e.kind is .Parse
+    assert capped is .Err(e) && e is .Parse(_)
 }
 
 test "normalize_response_encoding decodes body and strips Content-Encoding" {

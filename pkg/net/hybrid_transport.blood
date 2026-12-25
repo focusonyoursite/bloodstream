@@ -123,7 +123,7 @@ pub fn resolve_transport_plan(config: NetConfig, req: model.HttpRequest) -> Tran
 /// Whether a resolved `TransportPlan` permits retrying a failed Blood request on `curl`.
 pub fn TransportPlan.allows_curl_fallback(plan: TransportPlan, err: model.AppError) -> bool {
     match plan {
-        .BloodWithCurlFallback => err.kind is .TlsFallbackNeeded,
+        .BloodWithCurlFallback => err is .TlsFallbackNeeded(_),
         .BloodOnly | .CurlOnly { .. } => false,
     }
 }

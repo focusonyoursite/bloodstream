@@ -325,10 +325,10 @@ test "BC-9: ConfigLexState rejects unterminated quotes and trailing escapes and 
     assert escaped[5] == "a b"
     assert escaped[6] == "foo#bar"
 
-    assert (try parse_config_text("-o \"unterminated\n")) is .Err(e1) && e1.kind is .Config
-    assert (try parse_config_text("-o 'unterminated\n")) is .Err(e2) && e2.kind is .Config
-    assert (try parse_config_text("-o trailing\\")) is .Err(e3) && e3.kind is .Config
-    assert (try parse_config_text("-o \"trailing\\")) is .Err(e4) && e4.kind is .Config
+    assert (try parse_config_text("-o \"unterminated\n")) is .Err(e1) && e1 is .Config(_)
+    assert (try parse_config_text("-o 'unterminated\n")) is .Err(e2) && e2 is .Config(_)
+    assert (try parse_config_text("-o trailing\\")) is .Err(e3) && e3 is .Config(_)
+    assert (try parse_config_text("-o \"trailing\\")) is .Err(e4) && e4 is .Config(_)
 }
 
 test "load_config_args reads XDG config in MemFs" {
@@ -344,7 +344,7 @@ test "load_config_args reads XDG config in MemFs" {
 
         // Malformed config file fails with Config error instead of silently ignoring.
         std.sys.write_text("/cfg/bloodstream/config", "-o \"unterminated\n")?
-        assert (try load_config_args()) is .Err(e) && e.kind is .Config
+        assert (try load_config_args()) is .Err(e) && e is .Config(_)
     }
 }
 

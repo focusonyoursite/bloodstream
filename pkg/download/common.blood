@@ -54,10 +54,10 @@ priv fn is_retryable_status(status: u16) -> bool {
 }
 
 priv fn is_retryable_err(err: model.AppError) -> bool {
-    match err.kind {
-        .Network => true
-        .HttpStatus => is_retryable_status(err.status)
-        .Download => true
+    match err {
+        .Network(_) => true
+        .HttpStatus { status, .. } => is_retryable_status(status)
+        .Download(_) => true
         _ => false
     }
 }

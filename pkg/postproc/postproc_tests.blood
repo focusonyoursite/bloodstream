@@ -458,7 +458,7 @@ test "BIO-16 audio quality best maps to VBR 0 and unknown audio_format fails con
         let _ = build_extract_audio_args("video.mp4", "out.wma", "wma", "5")?
         false
     } catch {
-        e => e.kind == .Config
+        e => e is .Config(_)
     }
     assert bad_err
 
@@ -474,7 +474,7 @@ test "BIO-16 audio quality best maps to VBR 0 and unknown audio_format fails con
             let _ = run_postprocessors(info, selected, "/tmp/in.mp4", .None, opts)?
             false
         } catch {
-            e => e.kind == .Config
+            e => e is .Config(_)
         }
         assert pp_err
     }
@@ -703,7 +703,7 @@ test "BIO-4 pre-checks container support so unsupported embed_* never leaks side
             let _ = run_postprocessors(info_avi, sel_ex, "/tmp/rfail.mp4", .None, opts_rfail)?
             false
         } catch {
-            e => e.kind == .Io
+            e => e is .Io(_)
         }
         assert rfail_is_io
         assert (try std.sys.Fs.exists("/tmp/rfail.postproc_remux.mkv")).ok() == .Some(false)
@@ -753,7 +753,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(mk_info(), selected, "/tmp/rec.mp4", .None, rec_opts)?
             ""
         } catch {
-            e => e.msg.clone()
+            e => e.detail()
         }
         assert rec_msg.contains("libvpx-vp9")
         assert rec_msg.contains("/tmp/rec.postproc_recode.webm")
@@ -767,7 +767,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(mk_info(), selected, "/tmp/mg.mp4", .Some("/tmp/mg.m4a"), model.DownloadOptions.default())?
             false
         } catch {
-            e => e.kind == .Process
+            e => e is .Process(_)
         }
         assert mg_failed
         assert (try std.sys.Fs.exists("/tmp/mg.postproc_merge.mp4")).ok() == .Some(false)
@@ -787,7 +787,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(info_sub, selected, "/tmp/sub.mp4", .None, sub_opts)?
             ""
         } catch {
-            e => e.msg.clone()
+            e => e.detail()
         }
         assert sub_msg.contains("/tmp/sub.postproc_sub.en.vtt")
         assert (try std.sys.Fs.exists("/tmp/sub.postproc_sub.en.vtt")).ok() == .Some(false)
@@ -807,7 +807,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(info_part, selected, "/tmp/part.mp4", .None, part_opts)?
             false
         } catch {
-            e => e.kind == .HttpStatus
+            e => e is .HttpStatus { .. }
         }
         assert part_failed
         assert (try std.sys.Fs.exists("/tmp/part.postproc_sub.en.vtt")).ok() == .Some(false)
@@ -825,7 +825,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(info_th, selected, "/tmp/th.mp4", .None, th_opts)?
             ""
         } catch {
-            e => e.msg.clone()
+            e => e.detail()
         }
         assert th_msg.contains("/tmp/th.postproc_thumb_img.png")
         assert (try std.sys.Fs.exists("/tmp/th.postproc_thumb_img.png")).ok() == .Some(false)
@@ -844,7 +844,7 @@ test "BIO-4 cleans up stage .postproc_* temps and EmbedAndCleanup sidecars via d
             let _ = run_postprocessors(info_ch, selected, "/tmp/ch.mp4", .None, ch_opts)?
             ""
         } catch {
-            e => e.msg.clone()
+            e => e.detail()
         }
         assert ch_msg.contains("-map_metadata 0")
         assert ch_msg.contains("-map_chapters 1")

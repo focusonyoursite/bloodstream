@@ -138,7 +138,7 @@ test "parse_browser_spec and missing db error" {
 
     provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Clock.Fixed } {
         let res = try load_browser_cookies("/does/not/exist.sqlite")
-        assert res is .Err(e) && e.kind is .Config
+        assert res is .Err(e) && e is .Config(_)
     }
 }
 

@@ -80,23 +80,23 @@ test "resolve_transport_plan honors backend pins, proxy routing, and rejects Blo
 
     // BIO-7: Blood backend + non-empty proxy MUST fail with Config error (never silently bypass proxy or switch to curl).
     let bypass_cfg_proxy = try resolve_transport_plan(NetConfig.default().with_proxy("http://127.0.0.1:8080"), blood_only_req)
-    assert bypass_cfg_proxy is .Err(e) && e.kind is .Config
+    assert bypass_cfg_proxy is .Err(e) && e is .Config(_)
 
     let bypass_req_proxy = try resolve_transport_plan(base_cfg, model.HttpRequest.get("https://example.test/").with_backend(.Blood).with_proxy("http://127.0.0.1:8080"))
-    assert bypass_req_proxy is .Err(e) && e.kind is .Config
+    assert bypass_req_proxy is .Err(e) && e is .Config(_)
 
     let pin_cfg_proxy = try resolve_transport_plan(NetConfig.default().with_backend(.Blood).with_proxy("http://127.0.0.1:8080"), req)
-    assert pin_cfg_proxy is .Err(e) && e.kind is .Config
+    assert pin_cfg_proxy is .Err(e) && e is .Config(_)
 
     let pin_req_proxy = try resolve_transport_plan(NetConfig.default().with_backend(.Blood), proxy_req)
-    assert pin_req_proxy is .Err(e) && e.kind is .Config
+    assert pin_req_proxy is .Err(e) && e is .Config(_)
 
     // Request-level .Curl override still works when config.backend == .Blood + proxy.
     let override_curl = resolve_transport_plan(NetConfig.default().with_backend(.Blood).with_proxy("http://127.0.0.1:8080"), curl_req)?
     assert override_curl == .CurlOnly { proxy: .Some("http://127.0.0.1:8080") }
 
     // BloodLayer proxy guard rejects proxy consistently and accepts absent proxy.
-    assert (try reject_proxy_for_blood(resolve_proxy(NetConfig.default().with_proxy("http://127.0.0.1:8080"), req))) is .Err(e) && e.kind is .Config
+    assert (try reject_proxy_for_blood(resolve_proxy(NetConfig.default().with_proxy("http://127.0.0.1:8080"), req))) is .Err(e) && e is .Config(_)
     assert (try reject_proxy_for_blood(resolve_proxy(base_cfg, req))) is .Ok(_)
 }
 
@@ -192,26 +192,26 @@ test "parse_curl_headers_dump skips 1xx and proxy CONNECT blocks and rejects mis
 
     // BIO-6: require_curl_headers and parse_curl_download_status reject Missing / status == 0 as Network error.
     let empty_dl = try parse_curl_download_status("", "https://example.test/video.mp4")
-    assert empty_dl is .Err(e) && e.kind is .Network
+    assert empty_dl is .Err(e) && e is .Network(_)
 
     let zero_dl = try parse_curl_download_status("HTTP/1.1 000\r\n\r\n", "https://example.test/video.mp4")
-    assert zero_dl is .Err(e) && e.kind is .Network
+    assert zero_dl is .Err(e) && e is .Network(_)
 
     let connect_only_dl = try parse_curl_download_status("HTTP/1.1 200 Connection established\r\n\r\n", "https://example.test/video.mp4")
-    assert connect_only_dl is .Err(e) && e.kind is .Network
+    assert connect_only_dl is .Err(e) && e is .Network(_)
 
     let continue_only_dl = try parse_curl_download_status("HTTP/1.1 100 Continue\r\n\r\n", "https://example.test/video.mp4")
-    assert continue_only_dl is .Err(e) && e.kind is .Network
+    assert continue_only_dl is .Err(e) && e is .Network(_)
 
     let direct_zero = try require_curl_headers(.Final { status: 0, headers: [] }, "https://example.test/video.mp4")
-    assert direct_zero is .Err(e) && e.kind is .Network
+    assert direct_zero is .Err(e) && e is .Network(_)
 
     // Proxy 407 and HTTP 404 still fail with HttpStatus; valid 206 passes.
     let proxy_407 = try parse_curl_download_status("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "https://example.test/video.mp4")
-    assert proxy_407 is .Err(e) && e.kind is .HttpStatus && e.status == 407
+    assert proxy_407 is .Err(e) && e.http_status() == .Some(407)
 
     let err_404 = try parse_curl_download_status("HTTP/2 404\r\n\r\n", "https://example.test/video.mp4")
-    assert err_404 is .Err(e) && e.kind is .HttpStatus && e.status == 404
+    assert err_404 is .Err(e) && e.http_status() == .Some(404)
 
     assert parse_curl_download_status("HTTP/2 206\r\ncontent-length: 10\r\n\r\n", "https://example.test/video.mp4")? == 206
 }
@@ -390,13 +390,13 @@ test "blood_send_with_client maps TLS errors and Cloudflare 403 to TlsFallbackNe
     provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
         http.ClientStubCtrl.on_error(.Get, .Exact { path: "/tls" }, http.RequestError.Tls { kind: .Handshake, detail: "alert 70" })
         let tls_res = try blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/tls"))
-        assert tls_res is .Err(e) && e.kind is .TlsFallbackNeeded
+        assert tls_res is .Err(e) && e is .TlsFallbackNeeded(_)
 
         let cf_hdrs = http.ClientHeaders.new()
         cf_hdrs.set("cf-mitigated", "challenge")?
         http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/cf" }, 403, move cf_hdrs, std.bytes.of_str("Attention Required")))
         let cf_res = try blood_send_with_client(cfg, model.HttpRequest.get("https://example.test/cf"))
-        assert cf_res is .Err(e) && e.kind is .TlsFallbackNeeded
+        assert cf_res is .Err(e) && e is .TlsFallbackNeeded(_)
     }
 }
 
@@ -405,7 +405,7 @@ test "blood_send_with_client enforces allow_http false" {
     cfg.allow_http = false
     provide { std.sys.Clock.Fixed, http.Client.Stub(http.ClientStubConfig.empty()) } {
         let res = try blood_send_with_client(cfg, model.HttpRequest.get("http://example.test/"))
-        assert res is .Err(e) && e.kind is .Network
+        assert res is .Err(e) && e is .Network(_)
     }
 }
 
@@ -458,7 +458,7 @@ test "BIO-9: parse_content_range_start, FileWriteMode validation, 200 downgrade,
         bad_hdrs.set("Content-Range", "bytes 0-10/11")?
         http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Exact { path: "/mismatch" }, 206, move bad_hdrs, std.bytes.of_str("corrupted!!")))
         let bad_res = try blood_download_with_client(cfg, model.HttpRequest.get("https://example.test/mismatch"), "/keep.bin", .ResumeFrom(5))
-        assert bad_res is .Err(e) && e.kind is .Download
+        assert bad_res is .Err(e) && e is .Download(_)
         assert std.sys.Fs.read_text("/keep.bin")? == "hello"
 
         // Missing Content-Range on 206 fails without modifying existing file.
