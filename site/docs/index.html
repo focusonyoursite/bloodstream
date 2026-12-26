@@ -183,6 +183,7 @@
         <a href="#format-selector" data-section="format-selector" data-i18n="toc_formats">Format Selector DSL</a>
         <a href="#output-templates" data-section="output-templates" data-i18n="toc_templates">Output Templates</a>
         <a href="#architecture" data-section="architecture" data-i18n="toc_arch">Architecture</a>
+        <a href="#plugins" data-section="plugins" data-i18n="toc_plugins">Local Plugins</a>
         <a href="#server-api" data-section="server-api" data-i18n="toc_api">HTTP Server API</a>
         <a href="#clients" data-section="clients" data-i18n="toc_clients">PWA &amp; Extension</a>
         <a href="#benchmarks" data-section="benchmarks" data-i18n="toc_bench">Benchmarks</a>
@@ -196,7 +197,7 @@
 
       <div class="docs-sidebar-meta">
         <div><span>site</span> <strong>bdle.stream</strong></div>
-        <div><span>bloodstream</span> <strong>v<span data-bdle-version>0.1.4</span></strong></div>
+        <div><span>bloodstream</span> <strong>v<span data-bdle-version>0.1.5</span></strong></div>
         <div><span>toolchain</span> <strong>Blood v0.0.22</strong></div>
         <div><span>serve</span> <strong>127.0.0.1:7474</strong></div>
       </div>
@@ -574,6 +575,136 @@ start.bat -f <span class="tk-s">"bestaudio/best"</span> -x --audio-format mp3 <s
         </div>
       </section>
 
+      <!-- 5B. LOCAL PLUGINS (--plugin) -->
+      <section class="docs-section" id="plugins" aria-labelledby="h-plugins">
+        <h2 id="h-plugins" data-i18n="plugins_heading">Local Plugins (--plugin)</h2>
+        <p data-i18n="plugins_intro">Bloodstream only implements open web media protocols natively. For non-DRM sources outside those protocols (or internal authenticated APIs), pass a local executable with --plugin PATH. The core binary executes it without a shell, validates its MediaInfo JSON output, rejects DRM, and handles the parallel download.</p>
+
+        <h3 id="plugins-matrix" data-i18n="plugins_matrix_h">Direct vs. Local Plugin Support</h3>
+        <div class="bs-table-wrap">
+          <table class="bs-table">
+            <thead>
+              <tr>
+                <th data-i18n="plugins_th_source">Source type</th>
+                <th data-i18n="plugins_th_examples">Examples</th>
+                <th data-i18n="plugins_th_status">Support</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="plugins_row1_src">Open protocols</td>
+                <td data-i18n="plugins_row1_ex">HTTP Byte-Range, HLS .m3u8 (AES-128-CBC), DASH .mpd, HTML5, OpenGraph/JSON-LD, RSS podcasts, PeerTube</td>
+                <td><span class="docs-badge-ok" data-i18n="plugins_badge_ok">Built-in</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="plugins_row2_src">Closed or authenticated sources</td>
+                <td data-i18n="plugins_row2_ex">Closed video &amp; social platforms (e.g. YouTube, Vimeo, Twitch, TikTok, X), internal CMS, signed CDN APIs</td>
+                <td><span class="docs-badge-plugin" data-i18n="plugins_badge_plugin">Local --plugin PATH</span></td>
+              </tr>
+              <tr>
+                <td data-i18n="plugins_row3_src">DRM-protected streams</td>
+                <td data-i18n="plugins_row3_ex">Widevine, FairPlay, PlayReady (any format with is_drm: true)</td>
+                <td><span class="docs-badge-blocked" data-i18n="plugins_badge_blocked">Always refused</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="plugins-rules" data-i18n="plugins_rules_h">Execution &amp; Security Rules</h3>
+        <ol class="docs-steps">
+          <li data-i18n="plugins_r1">Executed directly as &lt;PATH&gt; --extract &lt;url&gt; with no shell expansion and a hard 15-second timeout (pkg/extract_core/plugin.blood).</li>
+          <li data-i18n="plugins_r2">PATH must refer to a local file: remote URLs (://), data:, javascript:, and control characters are always rejected.</li>
+          <li data-i18n="plugins_r3">Stdout is decoded strictly as model.MediaInfo JSON; only http:// and https:// stream URLs are retained.</li>
+          <li data-i18n="plugins_r4">Every format marked is_drm: true is stripped automatically. If no playable non-DRM HTTP(S) format remains, extraction fails.</li>
+        </ol>
+
+        <h3 id="plugins-contract" data-i18n="plugins_contract_h">MediaInfo JSON Contract</h3>
+        <p data-i18n="plugins_contract_p">Verified minimal JSON accepted by ./bloodstream -j --plugin PATH &lt;url&gt;. Allowed protocol values: Https, Http, Hls, Dash, Direct, or Unknown.</p>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>json</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-plugin-json" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-plugin-json"><code>{
+  <span class="tk-s">"id"</span>: <span class="tk-s">"demo-item"</span>,
+  <span class="tk-s">"title"</span>: <span class="tk-s">"Example Media"</span>,
+  <span class="tk-s">"webpage_url"</span>: <span class="tk-s">"https://media.example.org/item"</span>,
+  <span class="tk-s">"formats"</span>: [
+    {
+      <span class="tk-s">"format_id"</span>: <span class="tk-s">"1080p"</span>,
+      <span class="tk-s">"url"</span>: <span class="tk-s">"https://cdn.example.org/media/demo-1080p.mp4"</span>,
+      <span class="tk-s">"ext"</span>: <span class="tk-s">"mp4"</span>,
+      <span class="tk-s">"protocol"</span>: <span class="tk-s">"Https"</span>,
+      <span class="tk-s">"vcodec"</span>: <span class="tk-s">"avc1"</span>,
+      <span class="tk-s">"acodec"</span>: <span class="tk-s">"mp4a"</span>,
+      <span class="tk-s">"width"</span>: <span class="tk-n">1920</span>,
+      <span class="tk-s">"height"</span>: <span class="tk-n">1080</span>,
+      <span class="tk-s">"has_video"</span>: <span class="tk-k">true</span>,
+      <span class="tk-s">"has_audio"</span>: <span class="tk-k">true</span>,
+      <span class="tk-s">"is_drm"</span>: <span class="tk-k">false</span>
+    }
+  ]
+}</code></pre>
+        </div>
+
+        <h3 id="plugins-example" data-i18n="plugins_example_h">Minimal Local Plugin Example</h3>
+        <p data-i18n="plugins_example_p">Neutral starter template in Python 3 for resolving an internal JSON API or custom feed endpoint into MediaInfo JSON.</p>
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>python · my-resolver.py</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-plugin-py" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-plugin-py"><code><span class="tk-c">#!/usr/bin/env python3</span>
+<span class="tk-k">import</span> json
+<span class="tk-k">import</span> sys
+
+<span class="tk-k">def</span> <span class="tk-f">resolve</span>(url):
+    <span class="tk-c"># Replace with your local lookup (e.g. internal API or signed CDN endpoint).</span>
+    <span class="tk-k">return</span> {
+        <span class="tk-s">"id"</span>: <span class="tk-s">"demo-item"</span>,
+        <span class="tk-s">"title"</span>: <span class="tk-s">"Example Media"</span>,
+        <span class="tk-s">"webpage_url"</span>: url,
+        <span class="tk-s">"formats"</span>: [{
+            <span class="tk-s">"format_id"</span>: <span class="tk-s">"1080p"</span>,
+            <span class="tk-s">"url"</span>: <span class="tk-s">"https://cdn.example.org/media/demo-1080p.mp4"</span>,
+            <span class="tk-s">"ext"</span>: <span class="tk-s">"mp4"</span>,
+            <span class="tk-s">"protocol"</span>: <span class="tk-s">"Https"</span>,
+            <span class="tk-s">"vcodec"</span>: <span class="tk-s">"avc1"</span>,
+            <span class="tk-s">"acodec"</span>: <span class="tk-s">"mp4a"</span>,
+            <span class="tk-s">"width"</span>: <span class="tk-n">1920</span>,
+            <span class="tk-s">"height"</span>: <span class="tk-n">1080</span>,
+            <span class="tk-s">"has_video"</span>: <span class="tk-k">True</span>,
+            <span class="tk-s">"has_audio"</span>: <span class="tk-k">True</span>,
+            <span class="tk-s">"is_drm"</span>: <span class="tk-k">False</span>,
+        }],
+    }
+
+<span class="tk-k">if</span> len(sys.argv) &lt; <span class="tk-n">3</span> <span class="tk-k">or</span> sys.argv[<span class="tk-n">1</span>] != <span class="tk-s">"--extract"</span>:
+    sys.stderr.write(<span class="tk-s">"usage: my-resolver.py --extract &lt;url&gt;\n"</span>)
+    sys.exit(<span class="tk-n">2</span>)
+
+print(json.dumps(resolve(sys.argv[<span class="tk-n">2</span>])))</code></pre>
+        </div>
+
+        <div class="docs-codeblock">
+          <div class="docs-code-head">
+            <span>sh</span>
+            <button type="button" class="docs-copy-btn" data-copy-target="code-plugin-run" data-i18n="copy">Copy</button>
+          </div>
+          <pre id="code-plugin-run"><code>chmod +x ./my-resolver.py
+./bloodstream -j --plugin ./my-resolver.py https://media.example.org/item
+./bloodstream --plugin ./my-resolver.py -N <span class="tk-n">8</span> https://media.example.org/item
+
+<span class="tk-c"># Optional default in ~/.config/bloodstream/config:</span>
+<span class="tk-c"># --plugin /path/to/my-resolver.py</span></code></pre>
+        </div>
+
+        <div class="docs-callout">
+          <strong data-i18n="plugins_callout_title">Responsibility &amp; DRM policy</strong>
+          <span data-i18n="plugins_callout_body">Bloodstream does not ship or host third-party platform extractors. Any local executable passed to --plugin is supplied and run at your own responsibility for complying with applicable copyright law and platform terms. DRM-protected streams are always refused.</span>
+        </div>
+      </section>
+
       <!-- 6. HTTP SERVER API + LIVE DAEMON TESTER -->
       <section class="docs-section" id="server-api" aria-labelledby="h-api">
         <h2 id="h-api" data-i18n="api_heading">HTTP Server API</h2>
@@ -592,7 +723,7 @@ start.bat -f <span class="tk-s">"bestaudio/best"</span> -x --audio-format mp3 <s
               <tr>
                 <td><code>GET /api/health</code></td>
                 <td data-i18n="api_none">none</td>
-                <td><code>{"status":"ok","version":"<span data-bdle-version>0.1.4</span>","engine":"blood","port":7474}</code></td>
+                <td><code>{"status":"ok","version":"<span data-bdle-version>0.1.5</span>","engine":"blood","port":7474}</code></td>
               </tr>
               <tr>
                 <td><code>POST /api/inspect</code></td>
@@ -809,7 +940,7 @@ curl -X POST http://127.0.0.1:7474/api/download \
 
   <footer class="bs-footer">
     <div class="bs-footer-inner">
-      <span>Bloodstream Download Engine (bdle) Documentation (v<span data-bdle-version>0.1.4</span>): Open-source Blood v0.0.22 showcase at bdle.stream. Independent of Anomaly / blood-lang.org. See NOTICE.</span>
+      <span>Bloodstream Download Engine (bdle) Documentation (v<span data-bdle-version>0.1.5</span>): Open-source Blood v0.0.22 showcase at bdle.stream. Independent of Anomaly / blood-lang.org. See NOTICE.</span>
       <div class="bs-footer-links">
         <a href="https://bdle.stream/">bdle.stream</a>
         <a href="../" data-i18n="nav_home">Home</a>

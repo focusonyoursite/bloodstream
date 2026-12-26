@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var BDLE_VERSION = "0.1.4"; // @bdle:version
+  var BDLE_VERSION = "0.1.5"; // @bdle:version
   window.BDLE_VERSION = BDLE_VERSION;
   var REPO_URL = "https://github.com/focusonyoursite/bloodstream";
   var CANONICAL_HOME = "https://bdle.stream/";

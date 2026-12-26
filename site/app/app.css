@@ -328,6 +328,61 @@ html[data-theme="light"] .daemon-popover {
   color: var(--warn);
 }
 
+.wb-proto-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+}
+
+.wb-proto-direct,
+.wb-proto-ext {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-proto-label {
+  color: var(--fg-dim);
+  font-weight: 600;
+}
+
+.wb-proto-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.wb-proto-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.wb-proto-link:hover {
+  color: var(--accent-hover);
+  border-bottom-color: var(--accent-hover);
+}
+
+.wb-proto-sep {
+  color: var(--fg-dim);
+}
+
+.wb-proto-drm {
+  color: var(--warn);
+}
+
 .wb-media-strip {
   display: flex;
   align-items: center;

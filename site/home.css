@@ -588,6 +588,185 @@ html[data-theme="light"] .bs-hero-lead {
   color: var(--fg-dim);
 }
 
+/* Supported Media Matrix */
+.bs-media-group + .bs-media-group {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.bs-media-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+
+.bs-media-kicker::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+  flex-shrink: 0;
+}
+
+.bs-media-kicker.is-direct::before {
+  background: var(--ok);
+}
+
+.bs-media-kicker.is-ext::before {
+  background: var(--warn);
+}
+
+.bs-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bs-media-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  transition: border-color 160ms var(--ease);
+}
+
+.bs-media-card:hover {
+  border-color: var(--border-strong);
+}
+
+.bs-media-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg);
+}
+
+.bs-media-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--fg);
+  line-height: 1.3;
+}
+
+.bs-media-sub {
+  margin-top: 3px;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+  line-height: 1.45;
+}
+
+.bs-media-callout {
+  margin: 0 0 14px;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--fg-muted);
+  max-width: 72ch;
+}
+
+.bs-media-ext-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bs-media-ext-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  transition: border-color 160ms var(--ease);
+}
+
+.bs-media-ext-card:hover {
+  border-color: var(--border-strong);
+}
+
+.bs-media-ext-card.is-blocked {
+  border-style: dashed;
+}
+
+.bs-media-ext-card.is-blocked .bs-media-icon {
+  color: var(--fg-muted);
+}
+
+.bs-media-ext-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bs-media-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.bs-media-pill.is-plugin {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.bs-media-pill.is-blocked {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.bs-media-ext-examples {
+  font-size: 0.78rem;
+  color: var(--fg-dim);
+  line-height: 1.4;
+}
+
+.bs-media-ext-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+  line-height: 1.5;
+  flex: 1;
+}
+
+.bs-media-link {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+
+.bs-media-link:hover {
+  color: var(--accent-hover);
+  border-bottom-color: var(--accent-hover);
+}
+
 /* Open-Protocol Pipeline */
 .bs-route-tabs {
   display: flex;
@@ -840,6 +1019,12 @@ html[data-theme="light"] .bs-hero-lead {
     max-width: calc(100vw - 34px);
     white-space: normal;
   }
+  .bs-media-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bs-media-ext-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .bs-lab-foot {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -856,6 +1041,12 @@ html[data-theme="light"] .bs-hero-lead {
   }
   .bs-est-rate {
     display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .bs-media-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

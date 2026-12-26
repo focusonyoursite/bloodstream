@@ -1,5 +1,5 @@
 /* Localization dictionary for Bloodstream GUI & PWA (en, nl, zh). */
-const BDLE_VERSION = "0.1.4"; // @bdle:version
+const BDLE_VERSION = "0.1.5"; // @bdle:version
 window.BLOODSTREAM_APP_I18N = {
   en: {
     pageTitle: "Bloodstream Download Engine (bdle) Workbench",
@@ -46,6 +46,10 @@ window.BLOODSTREAM_APP_I18N = {
     noticeInvalidUrl: "Enter a valid http:// or https:// media URL first.",
     noticeClipboardDenied: "Clipboard access denied. Paste directly into the input field.",
     noticeLiveFallback: "Daemon inspect failed ({error}). Showing Demo Mode sample metadata.",
+    protoDirectLabel: "Out of the box:",
+    protoExtHint: "Closed platforms (e.g. YouTube, Twitch) need a local",
+    protoPluginLink: "--plugin →",
+    protoDrmNote: "DRM always refused",
     mediaLiveSource: "Live metadata",
     mediaDemoSource: "Demo sample",
     mediaDurationLive: "LIVE",
@@ -168,6 +172,10 @@ window.BLOODSTREAM_APP_I18N = {
     noticeInvalidUrl: "Vul eerst een geldige http:// of https:// media-URL in.",
     noticeClipboardDenied: "Klembordtoegang geweigerd. Plak direct in het invoerveld.",
     noticeLiveFallback: "Daemon-inspectie mislukt ({error}). Demomodus-voorbeeld wordt getoond.",
+    protoDirectLabel: "Direct ondersteund:",
+    protoExtHint: "Gesloten platforms (bijv. YouTube, Twitch) vereisen een lokale",
+    protoPluginLink: "--plugin →",
+    protoDrmNote: "DRM altijd geweigerd",
     mediaLiveSource: "Live metadata",
     mediaDemoSource: "Demovoorbeeld",
     mediaDurationLive: "LIVE",
@@ -290,6 +298,10 @@ window.BLOODSTREAM_APP_I18N = {
     noticeInvalidUrl: "请先输入有效的 http:// 或 https:// 媒体 URL。",
     noticeClipboardDenied: "无法读取剪贴板，请直接粘贴到输入框。",
     noticeLiveFallback: "守护进程解析失败 ({error})，已切换为演示示例元数据。",
+    protoDirectLabel: "直接支持:",
+    protoExtHint: "闭源平台 (如 YouTube、Twitch) 需配合本地",
+    protoPluginLink: "--plugin →",
+    protoDrmNote: "一律拒绝 DRM",
     mediaLiveSource: "实时元数据",
     mediaDemoSource: "演示示例",
     mediaDurationLive: "直播",

@@ -223,6 +223,22 @@
 
       <p id="inspect-notice" class="wb-notice" role="status" aria-live="polite" hidden></p>
 
+      <div class="wb-proto-bar" aria-label="Supported protocols">
+        <div class="wb-proto-direct">
+          <span class="wb-proto-label" data-i18n="protoDirectLabel">Out of the box:</span>
+          <span class="wb-proto-chip">HTTP Range</span>
+          <span class="wb-proto-chip">HLS .m3u8</span>
+          <span class="wb-proto-chip">DASH .mpd</span>
+          <span class="wb-proto-chip">HTML5 / OG</span>
+        </div>
+        <div class="wb-proto-ext">
+          <span data-i18n="protoExtHint">Closed platforms (e.g. YouTube, Twitch) need a local</span>
+          <a href="../docs/#plugins" class="wb-proto-link" data-i18n="protoPluginLink">--plugin →</a>
+          <span class="wb-proto-sep" aria-hidden="true">·</span>
+          <span class="wb-proto-drm" data-i18n="protoDrmNote">DRM always refused</span>
+        </div>
+      </div>
+
       <div id="media-summary" class="wb-media-strip" hidden>
         <div class="wb-thumb" id="media-thumb" aria-hidden="true"></div>
         <div class="wb-media-meta">
@@ -399,7 +415,7 @@
       <div class="wb-footer-meta">
         <span id="footer-daemon-url">http://127.0.0.1:7474</span>
         <span aria-hidden="true">/</span>
-        <span data-i18n="footerNote">Bloodstream Download Engine (bdle) v<span data-bdle-version>0.1.4</span> (Blood showcase, static UI, local daemon only)</span>
+        <span data-i18n="footerNote">Bloodstream Download Engine (bdle) v<span data-bdle-version>0.1.5</span> (Blood showcase, static UI, local daemon only)</span>
       </div>
       <div class="bs-footer-community">
         <span class="bs-maker-badge">

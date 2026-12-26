@@ -1,6 +1,6 @@
 # VERSIEBEHEER — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.4<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.5<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.5 (2026-12-26)
+- **Wat:** Overzicht van direct ondersteunde open protocollen vs. niet-ingebouwde media (`--plugin` / DRM) toegevoegd op de homepage (`#media`), een compacte protocolstrip in de Web App (`/app/`), en één neutrale `--plugin`-handleiding in de Docs (`/docs/#plugins`).
+- **Waarom:** Direct duidelijk maken wat out-of-the-box werkt, hoe niet-DRM-bronnen buiten open protocollen lokaal via `--plugin PATH` te activeren zijn en dat DRM altijd geweigerd wordt — zonder merkinbreuk (eigen protocol- en categorie-badges in plaats van platformlogo's) en zonder omzeilingshandleidingen per platform.
+- **Hoe:** 6 eigen monochrome+karmozijnen SVG-protocolkaarten en 3 categoriekaarten (gesloten platforms, geauthenticeerde/eigen API's, DRM-geweigerd) met dieplinks naar `/docs/#plugins`, `#plugins-contract` en `#plugins-rules` in `site/index.html`, `site/home.css` en `site/i18n-home.js`; compacte `.wb-proto-bar` in `site/app/`; geverifieerde `MediaInfo`-JSON (getest met `./bloodstream -j --plugin`), veiligheidsregels en neutraal Python 3-voorbeeldscript in `site/docs/` (EN/NL/中文).
 
 ### v0.1.4 (2026-12-26)
 - **Wat:** Zwevende live 8-baans voortgangsdock (`#live-transfer-card`) in de Web App (`/app/`) en directe WSL2/repo-root commando's (`./ext/install-native-host.sh`, `./bloodstream`) in extensie, Web App en `ext/README.md`.
