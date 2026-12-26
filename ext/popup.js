@@ -319,6 +319,12 @@
     box.hidden = !show;
   }
 
+  function renderBleedToggle() {
+    var btn = qs("bleed-toggle");
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", cfg.bleedCue !== false ? "true" : "false");
+  }
+
   function render() {
     BS.applyPopupScale(cfg.popupScale);
     BS.applyTranslations(cfg.lang);
@@ -326,6 +332,7 @@
     updateSegmented("data-lang-btn", cfg.lang);
     updateSegmented("data-preset-btn", cfg.preset);
     updateSegmented("data-backend-btn", cfg.httpBackend);
+    renderBleedToggle();
     renderDaemonDot();
     renderMediaList();
     renderSendButton();
@@ -739,6 +746,16 @@
       rescanBtn.addEventListener("click", function () {
         scanActiveTab();
         checkDaemonHealth();
+      });
+    }
+
+    var bleedToggle = qs("bleed-toggle");
+    if (bleedToggle) {
+      bleedToggle.addEventListener("click", function () {
+        var next = !(cfg.bleedCue !== false);
+        cfg.bleedCue = next;
+        renderBleedToggle();
+        BS.saveConfig({ bleedCue: next });
       });
     }
 

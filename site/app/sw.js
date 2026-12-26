@@ -1,6 +1,6 @@
 /* Bloodstream Web App service worker: bypass /api/* and /_vercel/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v0.1.2"; // @bdle:version
+const CACHE_NAME = CACHE_PREFIX + "v0.1.3"; // @bdle:version
 
 const CORE_SHELL = [
   "./",

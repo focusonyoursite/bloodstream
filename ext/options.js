@@ -106,6 +106,7 @@
     return {
       daemonUrl: c.daemonUrl,
       autoStart: c.autoStart !== false,
+      bleedCue: c.bleedCue !== false,
       popupScale: BS.clampScale(c.popupScale),
       preset: c.preset,
       connections: String(c.connections),
@@ -131,6 +132,7 @@
   function computeDirty(persisted, draft) {
     if (draft.daemonUrl.trim() !== persisted.daemonUrl) return true;
     if (Boolean(draft.autoStart) !== Boolean(persisted.autoStart)) return true;
+    if (Boolean(draft.bleedCue) !== Boolean(persisted.bleedCue)) return true;
     if (BS.clampScale(draft.popupScale) !== BS.clampScale(persisted.popupScale)) return true;
     if (draft.preset !== persisted.preset) return true;
     if (String(draft.connections).trim() !== String(persisted.connections)) return true;
@@ -222,6 +224,7 @@
       setDisabledById("reset-btn", true);
       setDisabledById("theme-toggle", true);
       setDisabledList("[data-preset-btn]", true);
+      setDisabledList("[data-bleed-btn]", true);
       setDisabledList("[data-backend-btn]", true);
       setDisabledList("[data-lang-btn]", true);
       setDisabledList("[data-opt-lang]", true);
@@ -256,6 +259,7 @@
     if (scaleVal) scaleVal.textContent = scalePct + "%";
 
     updateSegmented("data-autostart-btn", draft.autoStart ? "on" : "off");
+    updateSegmented("data-bleed-btn", draft.bleedCue ? "on" : "off");
     updateSegmented("data-preset-btn", draft.preset);
     updateSegmented("data-backend-btn", draft.httpBackend);
     updateSegmented("data-lang-btn", lang);
@@ -271,6 +275,7 @@
     setDisabledById("save-btn", formDisabled);
     setDisabledById("reset-btn", formDisabled);
     setDisabledList("[data-autostart-btn]", formDisabled);
+    setDisabledList("[data-bleed-btn]", formDisabled);
     setDisabledList("[data-preset-btn]", formDisabled);
     setDisabledList("[data-backend-btn]", formDisabled);
     setDisabledList("[data-opt-lang]", formDisabled);
@@ -453,6 +458,7 @@
     var next = {
       daemonUrl: cleanUrl,
       autoStart: Boolean(optionsState.draft.autoStart),
+      bleedCue: Boolean(optionsState.draft.bleedCue),
       popupScale: BS.clampScale(optionsState.draft.popupScale),
       preset: optionsState.draft.preset,
       connections: BS.clampInt(optionsState.draft.connections, 1, 16, BS.DEFAULT_CONFIG.connections),
@@ -560,6 +566,13 @@
     for (var a = 0; a < autoBtns.length; a++) {
       autoBtns[a].addEventListener("click", function () {
         updateDraftField("autoStart", this.getAttribute("data-autostart-btn") === "on");
+      });
+    }
+
+    var bleedBtns = document.querySelectorAll("[data-bleed-btn]");
+    for (var b = 0; b < bleedBtns.length; b++) {
+      bleedBtns[b].addEventListener("click", function () {
+        updateDraftField("bleedCue", this.getAttribute("data-bleed-btn") === "on");
       });
     }
 

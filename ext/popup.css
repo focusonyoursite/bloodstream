@@ -260,6 +260,12 @@ html[data-theme="light"] [data-theme-only="light"] { display: block; }
   display: block;
 }
 
+.bs-bleed-btn[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .bs-icon-btn .bs-ico-moon {
   display: none;
 }

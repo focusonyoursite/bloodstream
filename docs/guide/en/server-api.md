@@ -26,7 +26,7 @@ API hardening rules:
 Returns daemon liveness and engine metadata (`200 OK`):
 
 ```json
-{"status":"ok","version":"0.1.2","engine":"blood","port":7474}
+{"status":"ok","version":"0.1.3","engine":"blood","port":7474}
 ```
 
 ### `POST /api/inspect`

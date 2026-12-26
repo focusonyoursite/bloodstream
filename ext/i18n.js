@@ -9,6 +9,7 @@
   var DEFAULT_CONFIG = {
     daemonUrl: "http://127.0.0.1:7474",
     autoStart: true,
+    bleedCue: true,
     popupScale: 1,
     preset: "best",
     connections: 8,
@@ -104,6 +105,11 @@
       themeLight: "Light",
       popupScaleLabel: "Popup scale",
       popupScaleHint: "Scale popup width and content proportionally (85%–145%). You can also drag the bottom corners.",
+      bleedCueLabel: "Page bleed cue",
+      bleedCueHint: "Subtle animated crimson drips beneath up to 3 visible detected media elements on the active tab.",
+      bleedCueOn: "Enabled",
+      bleedCueOff: "Disabled",
+      bleedToggleTitle: "Toggle page bleed cue",
       resizeHandleTitle: "Drag to resize · Double-click to reset",
       saveBtn: "Save settings",
       savingBtn: "Saving...",
@@ -192,6 +198,11 @@
       themeLight: "Licht",
       popupScaleLabel: "Popup-schaal",
       popupScaleHint: "Schaal popupbreedte en inhoud proportioneel (85%–145%). Je kunt ook aan de onderhoeken slepen.",
+      bleedCueLabel: "Pagina-bloedeffect",
+      bleedCueHint: "Subtiele rode druppels onder maximaal 3 zichtbare gedetecteerde media-elementen op het actieve tabblad.",
+      bleedCueOn: "Aan",
+      bleedCueOff: "Uit",
+      bleedToggleTitle: "Schakel pagina-bloedeffect aan/uit",
       resizeHandleTitle: "Sleep om te schalen · Dubbelklik voor 100%",
       saveBtn: "Opslaan",
       savingBtn: "Opslaan...",
@@ -280,6 +291,11 @@
       themeLight: "浅色",
       popupScaleLabel: "弹窗缩放",
       popupScaleHint: "按比例缩放弹窗宽度与内容（85%–145%），也可拖动底部边角调整。",
+      bleedCueLabel: "页面渗红提示",
+      bleedCueHint: "在当前标签页最多 3 个可见的已检测媒体元素底部显示轻量红色渗滴提示。",
+      bleedCueOn: "开启",
+      bleedCueOff: "关闭",
+      bleedToggleTitle: "切换页面渗红提示",
       resizeHandleTitle: "拖动缩放 · 双击重置 100%",
       saveBtn: "保存设置",
       savingBtn: "保存中...",
@@ -346,6 +362,7 @@
     var cleanUrl = normalizeDaemonUrl(cfg.daemonUrl);
     cfg.daemonUrl = cleanUrl || DEFAULT_CONFIG.daemonUrl;
     cfg.autoStart = typeof cfg.autoStart === "boolean" ? cfg.autoStart : DEFAULT_CONFIG.autoStart;
+    cfg.bleedCue = typeof cfg.bleedCue === "boolean" ? cfg.bleedCue : DEFAULT_CONFIG.bleedCue;
     cfg.popupScale = clampScale(cfg.popupScale);
     if (VALID_PRESETS.indexOf(cfg.preset) === -1) cfg.preset = DEFAULT_CONFIG.preset;
     if (VALID_BACKENDS.indexOf(cfg.httpBackend) === -1) cfg.httpBackend = DEFAULT_CONFIG.httpBackend;

@@ -4,6 +4,7 @@
 var DEFAULT_SETTINGS = {
   daemonUrl: "http://127.0.0.1:7474",
   autoStart: true,
+  bleedCue: true,
   preset: "best",
   connections: 8,
   fragments: 8,
@@ -84,6 +85,7 @@ function readSettings() {
       var cfg = Object.assign({}, DEFAULT_SETTINGS, res || {});
       cfg.daemonUrl = normalizeDaemonUrl(cfg.daemonUrl);
       cfg.autoStart = typeof cfg.autoStart === "boolean" ? cfg.autoStart : DEFAULT_SETTINGS.autoStart;
+      cfg.bleedCue = typeof cfg.bleedCue === "boolean" ? cfg.bleedCue : DEFAULT_SETTINGS.bleedCue;
       cfg.connections = clampInt(cfg.connections, 1, 16, DEFAULT_SETTINGS.connections);
       cfg.fragments = clampInt(cfg.fragments, 1, 16, DEFAULT_SETTINGS.fragments);
       resolve(cfg);

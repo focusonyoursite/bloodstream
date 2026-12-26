@@ -1,6 +1,6 @@
 # Bloodstream Browser Extension (Manifest V3)
 
-Zero-bloat browser extension for the **Bloodstream Download Engine (`bdle`)** on Chrome, Edge, Brave, and Firefox (MV3). Detects `<video>`, `<audio>`, `<source>`, Open Graph media tags, direct media links, and inline `.m3u8`/`.mpd` manifests on the active tab, then dispatches them to your local Bloodstream daemon (`http://127.0.0.1:7474` by default). Website: [bdle.stream](https://bdle.stream) · Docs: [bdle.stream/docs/#clients](https://bdle.stream/docs/#clients).
+Zero-bloat browser extension for the **Bloodstream Download Engine (`bdle`)** on Chrome, Edge, Brave, and Firefox (MV3). Detects `<video>`, `<audio>`, `<source>`, Open Graph media tags, direct media links, and inline `.m3u8`/`.mpd` manifests on the active tab, marks up to 3 visible detected elements with a lightweight toggleable crimson bleed cue (enabled by default), then dispatches them to your local Bloodstream daemon (`http://127.0.0.1:7474` by default). Website: [bdle.stream](https://bdle.stream) · Docs: [bdle.stream/docs/#clients](https://bdle.stream/docs/#clients).
 
 If the daemon is offline, the popup keeps **Copy CLI command** and **Open Web App** immediately available.
 

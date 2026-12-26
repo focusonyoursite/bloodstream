@@ -121,7 +121,7 @@ Default bind: `http://127.0.0.1:7474`. CORS is strictly limited to loopback (`12
 
 | Method & Path | Request Body | Response JSON |
 |---|---|---|
-| `GET /api/health` | none | `{"status":"ok","version":"0.1.2","engine":"blood","port":7474}` |
+| `GET /api/health` | none | `{"status":"ok","version":"0.1.3","engine":"blood","port":7474}` |
 | `POST /api/inspect` | `{"url":"https://..."}` | `model.MediaInfo` JSON |
 | `POST /api/download` | `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` | `{"job_id":"job-1","status":"running"}` |
 | `GET /api/jobs` | none | `{"jobs":[{"id":"...","url":"...","status":"running\|done\|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}` |
