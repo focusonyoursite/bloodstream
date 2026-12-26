@@ -1,9 +1,9 @@
 {
   "schemaVersion": "bdle-version-targets/v1",
-  "sourceFile": "VERSIEBEHEER.md",
+  "sourceFile": "BDLE_VC.md",
   "excludedFiles": [
     "package.lock",
-    "VERSIEBEHEER.md",
+    "BDLE_VC.md",
     "scripts/version-targets.json",
     "scripts/sync-version.mjs"
   ],

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /* Single-source version synchronizer & auditor for Bloodstream Download Engine (bdle).
- * Canonical version lives in VERSIEBEHEER.md inside <!-- @bdle:current-version -->...<!-- /@bdle:current-version -->.
+ * Canonical version lives in BDLE_VC.md inside <!-- @bdle:current-version -->...<!-- /@bdle:current-version -->.
  * Registered targets live in scripts/version-targets.json.
  *
  * Usage:
  *   node scripts/sync-version.mjs                 # sync all registered targets + derived generators
  *   node scripts/sync-version.mjs --check         # verify parity (exit 0 = clean, 1 = drift)
- *   node scripts/sync-version.mjs --bump patch    # bump patch|minor|major in VERSIEBEHEER.md + sync
- *   node scripts/sync-version.mjs --set X.Y.Z     # set explicit semver in VERSIEBEHEER.md + sync
+ *   node scripts/sync-version.mjs --bump patch    # bump patch|minor|major in BDLE_VC.md + sync
+ *   node scripts/sync-version.mjs --set X.Y.Z     # set explicit semver in BDLE_VC.md + sync
  *   node scripts/sync-version.mjs --audit         # scan git-tracked files for unregistered version strings
  */
 import { execFileSync } from "node:child_process";
@@ -45,7 +45,7 @@ function readCurrentVersion(sourcePath) {
 function bumpSemver(version, kind) {
   const parts = version.split(".").map((n) => Number.parseInt(n, 10));
   if (parts.length !== 3 || parts.some(Number.isNaN)) {
-    fail(`Invalid semver in VERSIEBEHEER.md: ${version}`);
+    fail(`Invalid semver in BDLE_VC.md: ${version}`);
   }
   let [maj, min, pat] = parts;
   if (kind === "major") {
@@ -66,7 +66,7 @@ function bumpSemver(version, kind) {
 function updateSourceFile(sourcePath, nextVersion) {
   const { raw, version } = readCurrentVersion(sourcePath);
   if (version === nextVersion) {
-    console.log(`VERSIEBEHEER.md already at ${nextVersion}`);
+    console.log(`BDLE_VC.md already at ${nextVersion}`);
     return;
   }
   let updated = raw.replace(CURRENT_MARKER_RE, `$1${nextVersion}$3`);
@@ -88,7 +88,7 @@ function updateSourceFile(sourcePath, nextVersion) {
     }
   }
   fs.writeFileSync(sourcePath, updated, "utf8");
-  console.log(`Updated VERSIEBEHEER.md: ${version} -> ${nextVersion}`);
+  console.log(`Updated BDLE_VC.md: ${version} -> ${nextVersion}`);
 }
 
 function applyJsonKey(raw, keyPath, targetVersion, fileLabel, checkOnly) {

@@ -39,7 +39,7 @@ blood check && blood lint && blood test && blood build bloodstream.main -o ./blo
 Additional checks:
 - Local launchers: `./run.sh [args...]` (Linux/WSL) and `start.bat [args...]` (Windows via WSL).
 - Benchmarks: `python3 bench/run.py` (reproduces Linux x86-64 loopback timings).
-- Version sync & parity check (single source of truth: `VERSIEBEHEER.md`, registry: `scripts/version-targets.json`):
+- Version sync & parity check (single source of truth: `BDLE_VC.md`, registry: `scripts/version-targets.json`):
   ```sh
   node scripts/sync-version.mjs --check
   ```

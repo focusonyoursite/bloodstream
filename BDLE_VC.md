@@ -1,4 +1,4 @@
-# VERSIEBEHEER — Bloodstream Download Engine (`bdle`)
+# BDLE_VC — Bloodstream Download Engine (`bdle`)
 
 Actuele versie: <!-- @bdle:current-version -->0.1.5<!-- /@bdle:current-version -->
 
@@ -9,7 +9,7 @@ Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer va
 ## Commando's
 
 ```sh
-node scripts/sync-version.mjs                 # Synchroniseer alle targets + site GEO-bestanden vanuit VERSIEBEHEER.md
+node scripts/sync-version.mjs                 # Synchroniseer alle targets + site GEO-bestanden vanuit BDLE_VC.md
 node scripts/sync-version.mjs --check         # Controleer op drift (exit 0 = schoon)
 node scripts/sync-version.mjs --bump patch    # Verhoog patch-versie (of minor/major) + maak logkop + sync
 node scripts/sync-version.mjs --set X.Y.Z     # Zet expliciete versie + sync
@@ -39,7 +39,7 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 - **Hoe:** `ServerConfig.auto_port` + `bind_listener_with_fallback` in `pkg/server/lib.blood`; zero-dependency `ext/native-host/bdle_host.py` + `ext/install-native-host.sh`/`.bat` (Windows 11/WSL2 HKCU, Linux, macOS); parallelle `/api/health`-scan en auto-start/retry in `ext/background.js`; `--popup-scale` + `rem`-layout, onderhoek-sleepgrepen, sneltoetsen (`Ctrl/Cmd` + `+`/`-`/`0`) en een schaal-slider in *Settings*.
 
 ### v0.1.1 (2026-12-26)
-- **Wat:** Centrale versiesynchronisatie (`VERSIEBEHEER.md`, `scripts/version-targets.json`, `scripts/sync-version.mjs`) ingericht en alle applicatie-instanties verhoogd van `0.1.0` naar `0.1.1`.
+- **Wat:** Centrale versiesynchronisatie (`BDLE_VC.md`, voorheen `VERSIEBEHEER.md`, `scripts/version-targets.json`, `scripts/sync-version.mjs`) ingericht en alle applicatie-instanties verhoogd van `0.1.0` naar `0.1.1`.
 - **Waarom:** Voorkomen dat versienummers bij releases of pushes handmatig over de hele repo gezocht moeten worden of verspreid raken (code, extensie-manifests, website, docs, JSON-LD, README's en service worker cache).
 - **Hoe:** Alle hardcoded `0.1.0`-voorkomens omgezet naar `model.VERSION` (Blood), `BDLE_VERSION` / `window.BDLE_VERSION` / `data-bdle-version` (site JS/HTML), `<!-- @bdle:version -->` markers (Markdown), en geankerde JSON-sleutels/patronen in `scripts/version-targets.json`. `sync-version.mjs` draait automatisch `site/scripts/sync-geo.mjs` mee om `llms.txt`, `llms-full.txt`, `ai-context.md`, `ai-faq.json` en `site/AGENTS.md` gelijk te houden.
 
