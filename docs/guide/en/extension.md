@@ -33,9 +33,10 @@ No remote scripts, no inline scripts, and no analytics.
 
 ### Firefox
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...**.
-3. Select `ext/manifest.json` (`browser_specific_settings.gecko` is included).
+1. Run `./ext/build-firefox.sh`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on...**.
+4. Select `ext/dist-firefox/manifest.json` (uses `manifest.firefox.json` with `background.scripts` and `browser_specific_settings.gecko`).
 
 ## Configuration
 

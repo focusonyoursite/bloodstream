@@ -22,9 +22,10 @@ bloodstream serve --port 7474
 
 ### Firefox (MV3)
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...**.
-3. Select `ext/manifest.json`.
+1. Run `./ext/build-firefox.sh` to assemble the Firefox MV3 package.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on...**.
+4. Select `ext/dist-firefox/manifest.json`.
 
 Note: Temporary add-ons in Firefox remain loaded until the browser restarts.
 
@@ -41,7 +42,9 @@ Note: Temporary add-ons in Firefox remain loaded until the browser restarts.
 
 | File | Purpose |
 |---|---|
-| `manifest.json` | MV3 manifest (Chrome/Edge/Brave + Firefox `gecko` settings) |
+| `manifest.json` | Chrome / Edge / Brave MV3 manifest (`background.service_worker`) |
+| `manifest.firefox.json` | Firefox MV3 manifest (`background.scripts` + `gecko` settings) |
+| `build-firefox.sh` | Copies extension files + `manifest.firefox.json` into `ext/dist-firefox/` |
 | `background.js` | Context menus, daemon health/download API bridge, tab badge count |
 | `content.js` | Lightweight DOM and inline manifest detector (`GET_MEDIA`) |
 | `popup.html` / `popup.css` / `popup.js` | `360px` Bloodstream popup UI |

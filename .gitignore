@@ -29,6 +29,9 @@ __pycache__/
 # Vercel CLI
 .vercel/
 
+# Extension build output
+/ext/dist-firefox/
+
 # Local workspace notes & tooling
 /_local/
 TASK.md

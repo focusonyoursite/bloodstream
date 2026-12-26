@@ -677,7 +677,7 @@ curl -X POST http://127.0.0.1:7474/api/download \
         <h3 data-i18n="ext_h">Loading the unpacked MV3 extension</h3>
         <ol class="docs-steps">
           <li data-i18n="ext_s1">Chrome, Edge, or Brave: open chrome://extensions (or edge://extensions), enable Developer mode, click Load unpacked, and select the ext/ directory.</li>
-          <li data-i18n="ext_s2">Firefox: open about:debugging#/runtime/this-firefox, click Load Temporary Add-on, and select ext/manifest.json.</li>
+          <li data-i18n="ext_s2">Firefox: run ./ext/build-firefox.sh, open about:debugging#/runtime/this-firefox, click Load Temporary Add-on, and select ext/dist-firefox/manifest.json.</li>
           <li data-i18n="ext_s3">Right-click any page, link, video, or audio element and pick Send to Bloodstream, or click the toolbar icon to choose a preset and detected stream.</li>
         </ol>
 

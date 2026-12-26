@@ -33,9 +33,10 @@
 
 ### Firefox
 
-1. 打开 `about:debugging#/runtime/this-firefox`。
-2. 点击 **Load Temporary Add-on...**（临时载入附加组件）。
-3. 选择 `ext/manifest.json`（已内置 `browser_specific_settings.gecko`）。
+1. 运行 `./ext/build-firefox.sh`。
+2. 打开 `about:debugging#/runtime/this-firefox`。
+3. 点击 **Load Temporary Add-on...**（临时载入附加组件）。
+4. 选择 `ext/dist-firefox/manifest.json`（使用包含 `background.scripts` 与 `browser_specific_settings.gecko` 的 `manifest.firefox.json`）。
 
 ## 配置选项
 

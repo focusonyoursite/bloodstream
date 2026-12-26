@@ -34,10 +34,7 @@
     "http://localhost/*"
   ],
   "background": {
-    "service_worker": "background.js",
-    "scripts": [
-      "background.js"
-    ]
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -58,11 +55,5 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'self';"
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "bdle@bdle.stream",
-      "strict_min_version": "109.0"
-    }
   }
 }
