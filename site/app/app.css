@@ -1001,8 +1001,8 @@ html[data-theme="light"] .daemon-popover {
   .bs-brand {
     gap: 6px;
   }
-  .bs-brand span.bs-brand-text {
-    font-size: 0.98rem;
+  .bs-brand-lockup {
+    height: 18px;
   }
   .bs-segmented.lang-toggle button {
     padding: 3px 5px;

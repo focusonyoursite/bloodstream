@@ -42,15 +42,14 @@
 
 .bs-hero-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-size: clamp(3.4rem, 11vw, 8.2rem);
-  line-height: 0.92;
-  letter-spacing: -0.025em;
-  text-transform: uppercase;
-  color: var(--fg);
-  filter: url(#bs-ink);
-  text-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  line-height: 0;
+}
+
+.bs-hero-lockup {
+  width: min(620px, 88vw);
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .bs-hero-rule {
@@ -70,7 +69,6 @@
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
 }
 
-html[data-theme="light"] .bs-hero-title,
 html[data-theme="light"] .bs-hero-lead {
   text-shadow: none;
 }
@@ -694,7 +692,7 @@ html[data-theme="light"] .bs-hero-lead {
 }
 
 .bs-footer-logo {
-  height: 22px;
+  height: 28px;
   width: auto;
 }
 

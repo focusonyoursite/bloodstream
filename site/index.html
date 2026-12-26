@@ -13,6 +13,13 @@
     content="Open-protocol parallel media engine showcasing the Blood programming language.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="./assets/icons/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Bloodstream">
+  <meta name="twitter:description" content="Open-protocol parallel media engine showcasing the Blood programming language.">
+  <meta name="twitter:image" content="./assets/icons/og-card.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png">
   <script src="./assets/theme-lang.js"></script>
@@ -27,8 +34,9 @@
   <header class="bs-header">
     <div class="bs-header-inner">
       <a class="bs-brand" href="#top" data-i18n-aria="brand.homeAria" aria-label="Bloodstream home">
-        <img src="./assets/brand/mark.svg" alt="" width="22" height="22">
-        <span class="bs-brand-text">BLOODSTREAM</span>
+        <span class="bs-sr-only">BLOODSTREAM</span>
+        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-dark.svg" alt="" data-theme-only="dark" width="105" height="26">
+        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-light.svg" alt="" data-theme-only="light" width="105" height="26">
       </a>
 
       <nav class="bs-nav" data-i18n-aria="nav.aria" aria-label="Primary navigation">
@@ -70,7 +78,11 @@
       <div class="bs-hero-vignette" aria-hidden="true"></div>
 
       <div class="bs-hero-center">
-        <h1 class="bs-hero-title">BLOODSTREAM</h1>
+        <h1 class="bs-hero-title">
+          <span class="bs-sr-only">BLOODSTREAM</span>
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-dark.svg" alt="" data-theme-only="dark" width="592" height="146">
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-light.svg" alt="" data-theme-only="light" width="592" height="146">
+        </h1>
         <hr class="bs-hero-rule" aria-hidden="true">
         <p class="bs-hero-lead" data-i18n="hero.lead">Open-protocol parallel media engine showcasing the Blood programming language.</p>
 
@@ -131,7 +143,7 @@
             <div class="bs-lab-mode">
               <label class="bs-toggle-row" id="lab-daemon-wrap">
                 <input type="checkbox" id="lab-live-toggle" disabled>
-                <span id="lab-daemon-status">Browser model (start local bloodstream serve for live loopback run)</span>
+                <span id="lab-daemon-status">Browser model (no local network access until you enable it on loopback)</span>
               </label>
               <div id="lab-analysis" class="bs-lab-analysis" hidden></div>
             </div>
@@ -394,8 +406,8 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
   <footer class="bs-footer">
     <div class="bs-footer-inner">
       <div class="bs-footer-brand">
-        <img class="bs-footer-logo" src="./assets/brand/bloodstream-dark.svg" alt="Bloodstream" data-theme-only="dark" width="168" height="24">
-        <img class="bs-footer-logo" src="./assets/brand/bloodstream-light.svg" alt="Bloodstream" data-theme-only="light" width="168" height="24">
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-dark.svg" alt="Bloodstream" data-theme-only="dark" width="114" height="28">
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-light.svg" alt="Bloodstream" data-theme-only="light" width="114" height="28">
         <span class="bs-footer-meta" data-i18n="footer.built">Compiled in Blood v0.0.22</span>
       </div>
 

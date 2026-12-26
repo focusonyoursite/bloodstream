@@ -1619,6 +1619,11 @@
       });
   }
 
+  function isLoopbackPage() {
+    var host = (window.location.hostname || "").toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  }
+
   function getDaemonCandidates() {
     var candidates = [];
     if (state.daemonOverride) {
@@ -1675,6 +1680,16 @@
       els.daemonMsg.className = "daemon-popover-msg is-ok";
       return;
     }
+    if (state.daemon.reason === "public_host") {
+      els.daemonMsg.textContent = t("daemonPublicHostNote");
+      els.daemonMsg.className = "daemon-popover-msg";
+      return;
+    }
+    if (state.daemon.reason === "idle") {
+      els.daemonMsg.textContent = t("daemonIdleNote");
+      els.daemonMsg.className = "daemon-popover-msg";
+      return;
+    }
     if (state.daemon.reason === "test_failed") {
       els.daemonMsg.textContent = t("daemonTestFailed", { url: state.daemon.lastUrl || DEFAULT_DAEMON_URL });
       els.daemonMsg.className = "daemon-popover-msg is-warn";
@@ -1704,6 +1719,11 @@
     if (!state.popover.open) {
       els.daemonUrlInput.value = displayUrl;
     }
+
+    var isPublicHost = state.daemon.reason === "public_host" || !isLoopbackPage();
+    els.daemonUrlInput.disabled = isPublicHost;
+    els.daemonSaveBtn.disabled = isPublicHost;
+    els.daemonResetBtn.disabled = isPublicHost;
 
     renderDaemonPopoverMessage();
     renderDownloadControls();
@@ -1814,6 +1834,17 @@
   }
 
   function detectDaemon(options) {
+    if (!isLoopbackPage()) {
+      teardownDaemonActivity(state.daemon);
+      state.daemon = {
+        status: "demo",
+        lastUrl: DEFAULT_DAEMON_URL,
+        reason: "public_host"
+      };
+      renderDaemonUI();
+      renderQueue();
+      return Promise.resolve(false);
+    }
     var fromUserTest = Boolean(options && options.fromUserTest);
     var candidates = getDaemonCandidates();
     var primaryUrl = candidates[0] || DEFAULT_DAEMON_URL;
@@ -2230,6 +2261,7 @@
     });
 
     els.daemonSaveBtn.addEventListener("click", function () {
+      if (!isLoopbackPage()) return;
       var rawVal = state.popover.open ? state.popover.draftUrl : els.daemonUrlInput.value;
       var normalized = safeHttpUrl(rawVal);
       if (!normalized) {
@@ -2251,6 +2283,7 @@
     });
 
     els.daemonResetBtn.addEventListener("click", function () {
+      if (!isLoopbackPage()) return;
       state.daemonOverride = "";
       writeStorage(STORAGE_DAEMON_KEY, "");
       var nextCandidates = getDaemonCandidates();
@@ -2261,7 +2294,7 @@
         state.popover.validationKey = null;
         els.daemonUrlInput.value = autoUrl;
       }
-      detectDaemon({ fromUserTest: false });
+      detectDaemon({ fromUserTest: true });
     });
 
     els.urlInput.addEventListener("input", function () {
@@ -2523,29 +2556,29 @@
     };
     applyPreset("auto");
 
-    // Keep DaemonConnection in "checking" before boot probe settles so .is-checking stays visibly active.
+    // Never probe localhost automatically on load; stay in Demo Mode until user initiates connection on loopback.
     var bootCandidates = getDaemonCandidates();
-    state.daemon = {
-      status: "checking",
-      targetUrl: bootCandidates[0] || DEFAULT_DAEMON_URL,
-      probeSeq: 0,
-      abort: null
-    };
+    state.daemon = isLoopbackPage()
+      ? {
+          status: "demo",
+          lastUrl: bootCandidates[0] || DEFAULT_DAEMON_URL,
+          reason: "idle"
+        }
+      : {
+          status: "demo",
+          lastUrl: DEFAULT_DAEMON_URL,
+          reason: "public_host"
+        };
 
     applyTranslations();
     bindEvents();
     registerServiceWorker();
 
-    var bootInspectSeq = inspectSeqCounter;
-    detectDaemon({ fromUserTest: false }).then(function (connected) {
-      if (hasValidPrefill) {
-        if (state.url.trim() === initialUrl && inspectSeqCounter === bootInspectSeq) {
-          inspectUrl(initialUrl);
-        }
-      } else if (!connected && !state.notice && inspectSeqCounter === bootInspectSeq) {
-        setNotice("noticeDemoInspect", null, "warn");
-      }
-    });
+    if (hasValidPrefill) {
+      inspectUrl(initialUrl);
+    } else if (!state.notice) {
+      setNotice("noticeDemoInspect", null, "warn");
+    }
   }
 
   if (document.readyState === "loading") {

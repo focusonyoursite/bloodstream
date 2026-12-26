@@ -34,4 +34,4 @@ Vector assets under [assets/](assets/) ship in paired dark and light themes for 
 - `assets/hero-stream-dark.svg` / `assets/hero-stream-light.svg`: animated parallel stream explainer
 - `assets/bench-compare-dark.svg` / `assets/bench-compare-light.svg`: animated benchmark bars
 - `assets/architecture-dark.svg` / `assets/architecture-light.svg`: animated architecture flow
-- `assets/mark.svg` / `assets/favicon.svg` / `assets/og-card.png`: emblem, favicon, and social card
+- `assets/mark.svg` / `assets/mark-light.svg` / `assets/mark-mono.svg` / `assets/favicon.svg` / `assets/og-card.png`: standalone emblems, favicon, and social card

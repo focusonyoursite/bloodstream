@@ -4,7 +4,7 @@ Visual identity, typography, motion, themes, localization, asset paths, and loca
 
 ## 1. Visual Direction
 
-Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember accent, analog SVG displacement stamps, condensed display wordmark, monospace technical body, and wide asymmetric 2-column bands. Direct, concise copy with zero decorative clutter. Independent visual identity (not affiliated with Anomaly / `blood-lang.org`).
+Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember accent, pure single-line geometric `B -> S -> B-start` emblem (`polish-tangent`), vector Geometric Sans `500` `BLOODSTREAM` lockup, monospace technical body, and wide asymmetric 2-column bands. Direct, concise copy with zero decorative clutter. Independent visual identity (not affiliated with Anomaly / `blood-lang.org`, zero organic motifs, zero gradients/glow/3D/filters on brand marks).
 
 ## 2. Color Tokens
 
@@ -52,7 +52,8 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 
 ## 3. Typography (2-Font System + CJK Fallback)
 
-- `--font-display`: `'Anton', Impact, 'Arial Narrow Bold', sans-serif` (brand wordmark, hero `<h1>`, major display numerals; tight tracking `-0.02em`, line-height `0.94`, uppercase).
+- **Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with a pure 12-path custom Geometric Sans `500` `BLOODSTREAM` wordmark (`0.16em` tracking, zero `<text>` elements, zero `Anton` on brand wordmarks, tight lockup `viewBox="80 232 1184 292"`).
+- `--font-display`: `'Anton', Impact, 'Arial Narrow Bold', sans-serif` (retained only for non-brand display headings and benchmark numerals; tight tracking `-0.02em`, line-height `0.94`, uppercase).
 - `--font-mono`: `'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace` (UI, prose, code, tables; `font-variant-numeric: tabular-nums`).
 - **3-size body scale** below hero:
   - `--text-h2`: `clamp(1.35rem, 2.2vw, 1.75rem)`
@@ -95,15 +96,19 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/theme-lang.js` | Shared (frozen) | Zero-flash theme & EN/NL/ZH state manager |
 | `site/assets/fonts/*.woff2` | Static assets | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
 | `site/webgl-scenes.js` | Homepage WebGL2 | GLSL 300 es hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
-| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Ink-bleed crimson/white wordmark (dark bg) |
-| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Ink-bleed crimson/ink wordmark (light bg) |
-| `site/assets/brand/mark.svg` | `brand-assets` | Standalone Bloodstream drop+stream emblem |
-| `site/assets/icons/favicon.svg` | `brand-assets` | Vector favicon |
+| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Tight-cropped flat vector lockup (`#F04862` mark + `#F3F5F8` Geometric Sans `500` `BLOODSTREAM`, dark bg) |
+| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Tight-cropped flat vector lockup (`#C41834` mark + `#0C0E14` Geometric Sans `500` `BLOODSTREAM`, light bg) |
+| `site/assets/brand/mark.svg` | `brand-assets` | Standalone single-line `B -> S -> B-start` emblem (`#F04862`, `viewBox="18 18 92 92"`) |
+| `site/assets/brand/mark-light.svg` | `brand-assets` | Standalone emblem (`#C41834`, light bg) |
+| `site/assets/brand/mark-mono.svg` | `brand-assets` | Standalone monochrome emblem (`currentColor`) |
+| `site/favicon.ico` | `brand-assets` | Multi-size favicon (`16x16`, `32x32`, `48x48`) |
+| `site/assets/icons/favicon.svg` | `brand-assets` | Vector squircle favicon (`#07080B` + `#F04862`) |
 | `site/assets/icons/icon-{16,32,48,128,180,192,512}.png` | `brand-assets` | Rasterized app/PWA/extension icon set |
-| `site/assets/icons/icon-maskable-512.png` | `brand-assets` | Maskable PWA icon |
-| `site/assets/icons/og-card.png` | `brand-assets` | Social card (`1200x630`) |
-| `docs/assets/{bloodstream,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light animated SVG explainers |
-| `docs/assets/{mark,favicon}.svg`, `docs/assets/og-card.png` | `brand-assets` | Repo visual copies |
+| `site/assets/icons/icon-maskable-512.png` | `brand-assets` | Maskable PWA icon (`RGB`, inside `80%` safe zone) |
+| `site/assets/icons/og-card.png` | `brand-assets` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
+| `ext/icons/bloodstream-{dark,light}.svg` | `brand-assets` | Extension popup/options vector lockup mirrors |
+| `docs/assets/{bloodstream,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light SVG lockups and animated explainers |
+| `docs/assets/{mark,mark-light,mark-mono,favicon}.svg`, `docs/assets/og-card.png` | `brand-assets` | Repo visual copies |
 
 ## 8. Local Server API Contract (`bloodstream serve`)
 

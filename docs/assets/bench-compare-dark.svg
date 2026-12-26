@@ -41,7 +41,7 @@
 
   <!-- Header -->
   <line x1="24" y1="54" x2="936" y2="54" stroke="#222630" stroke-width="1"/>
-  <rect x="40" y="33" width="6" height="10" fill="#e12642"/>
+  <rect x="40" y="33" width="6" height="10" fill="#f04862"/>
   <text x="54" y="42" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.06em" fill="#f3f5f8">MEASURED BENCHMARKS</text>
   <text x="920" y="42" text-anchor="end" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="10.5" fill="#9ea5b3">Native binary <tspan fill="#e5c687" font-weight="700">9.6 MiB</tspan>  |  Blood codebase <tspan fill="#e5c687" font-weight="700">20,248 LOC</tspan></text>
 
@@ -54,7 +54,7 @@
           <!-- bloodstream bar -->
           <text x="346" y="88" text-anchor="end" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.6" font-weight="700" fill="#f3f5f8">bloodstream</text>
           <rect x="358" y="75" width="314" height="18" rx="2" fill="#1b1a18"/>
-          <rect class="bar b0t" x="358" y="75" width="5.0" height="18" rx="2" fill="#e12642"/>
+          <rect class="bar b0t" x="358" y="75" width="5.0" height="18" rx="2" fill="#f04862"/>
           <text x="686" y="88" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.8" font-weight="700" fill="#f3f5f8">1.5 ms</text>
 
           <!-- baseline bar -->
@@ -65,7 +65,7 @@
 
           <!-- Speedup ink stamp -->
           <g class="stamp st0" transform="translate(836, 72)">
-            <rect x="0" y="0" width="82" height="39" rx="2" fill="#e12642" filter="url(#bc-stamp-dark)"/>
+            <rect x="0" y="0" width="82" height="39" rx="2" fill="#f04862" filter="url(#bc-stamp-dark)"/>
             <text x="41" y="29" text-anchor="middle" font-family="'Anton', Impact, 'Bahnschrift', 'Ubuntu Sans Condensed', sans-serif" font-size="26" letter-spacing="0.02em" fill="#07080b">144x</text>
           </g>
           <text x="877" y="124" text-anchor="middle" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="8.8" fill="#6f7685">faster</text>
@@ -79,7 +79,7 @@
           <!-- bloodstream bar -->
           <text x="346" y="174" text-anchor="end" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.6" font-weight="700" fill="#f3f5f8">bloodstream</text>
           <rect x="358" y="161" width="314" height="18" rx="2" fill="#1b1a18"/>
-          <rect class="bar b1t" x="358" y="161" width="314.0" height="18" rx="2" fill="#e12642"/>
+          <rect class="bar b1t" x="358" y="161" width="314.0" height="18" rx="2" fill="#f04862"/>
           <text x="686" y="174" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.8" font-weight="700" fill="#f3f5f8">497.4 MiB/s <tspan fill="#6f7685" font-size="9">(101 ms)</tspan></text>
 
           <!-- baseline bar -->
@@ -90,7 +90,7 @@
 
           <!-- Speedup ink stamp -->
           <g class="stamp st1" transform="translate(836, 158)">
-            <rect x="0" y="0" width="82" height="39" rx="2" fill="#e12642" filter="url(#bc-stamp-dark)"/>
+            <rect x="0" y="0" width="82" height="39" rx="2" fill="#f04862" filter="url(#bc-stamp-dark)"/>
             <text x="41" y="29" text-anchor="middle" font-family="'Anton', Impact, 'Bahnschrift', 'Ubuntu Sans Condensed', sans-serif" font-size="26" letter-spacing="0.02em" fill="#07080b">9.8x</text>
           </g>
           <text x="877" y="210" text-anchor="middle" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="8.8" fill="#6f7685">throughput</text>
@@ -104,7 +104,7 @@
           <!-- bloodstream bar -->
           <text x="346" y="260" text-anchor="end" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.6" font-weight="700" fill="#f3f5f8">bloodstream</text>
           <rect x="358" y="247" width="314" height="18" rx="2" fill="#1b1a18"/>
-          <rect class="bar b2t" x="358" y="247" width="314.0" height="18" rx="2" fill="#e12642"/>
+          <rect class="bar b2t" x="358" y="247" width="314.0" height="18" rx="2" fill="#f04862"/>
           <text x="686" y="260" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.8" font-weight="700" fill="#f3f5f8">70.2 MiB/s <tspan fill="#6f7685" font-size="9">(228 ms)</tspan></text>
 
           <!-- baseline bar -->
@@ -115,7 +115,7 @@
 
           <!-- Speedup ink stamp -->
           <g class="stamp st2" transform="translate(836, 244)">
-            <rect x="0" y="0" width="82" height="39" rx="2" fill="#e12642" filter="url(#bc-stamp-dark)"/>
+            <rect x="0" y="0" width="82" height="39" rx="2" fill="#f04862" filter="url(#bc-stamp-dark)"/>
             <text x="41" y="29" text-anchor="middle" font-family="'Anton', Impact, 'Bahnschrift', 'Ubuntu Sans Condensed', sans-serif" font-size="26" letter-spacing="0.02em" fill="#07080b">5.9x</text>
           </g>
           <text x="877" y="296" text-anchor="middle" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="8.8" fill="#6f7685">throughput</text>
@@ -124,7 +124,7 @@
 
   <!-- Footer legend -->
   <line x1="24" y1="318" x2="936" y2="318" stroke="#222630" stroke-width="1"/>
-  <rect x="40" y="329" width="10" height="8" rx="1" fill="#e12642"/>
+  <rect x="40" y="329" width="10" height="8" rx="1" fill="#f04862"/>
   <text x="56" y="336.5" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.5" fill="#9ea5b3">bloodstream</text>
   <rect x="148" y="329" width="10" height="8" rx="1" fill="#4a453e"/>
   <text x="164" y="336.5" font-family="'IBM Plex Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, monospace" font-size="9.5" fill="#9ea5b3">Baseline (neutral reference)</text>

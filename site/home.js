@@ -10,6 +10,15 @@
   var dict = window.BLOODSTREAM_HOME_I18N || { en: {} };
   var LOCAL_DAEMON = "http://127.0.0.1:7474";
 
+  function isLoopbackPage() {
+    var h = (window.location.hostname || "").toLowerCase();
+    return h === "127.0.0.1" || h === "localhost" || h === "[::1]";
+  }
+
+  var ACTIVE_DAEMON = (isLoopbackPage() && window.location.port === "7474")
+    ? window.location.origin
+    : LOCAL_DAEMON;
+
   var COPY_FAILED_LABELS = {
     en: "Failed",
     nl: "Mislukt",
@@ -279,7 +288,7 @@
     var labState = {
       lanes: Math.max(2, Math.min(16, Number(lanesInput && lanesInput.value) || 8)),
       dragDepth: 0,
-      daemon: { kind: "Offline" },
+      daemon: isLoopbackPage() ? { kind: "Idle" } : { kind: "PublicHost" },
       workload: { kind: "Preset", presetId: "range50" },
       race: { kind: "Idle" },
       analysis: { kind: "None" }
@@ -347,12 +356,29 @@
 
       // 5. Daemon toggle & status
       if (liveToggle && daemonStatus) {
-        if (labState.daemon.kind === "Online") {
+        if (labState.daemon.kind === "PublicHost") {
+          liveToggle.hidden = true;
+          liveToggle.disabled = true;
+          liveToggle.checked = false;
+          daemonStatus.textContent = t("lab.daemon.public");
+        } else if (labState.daemon.kind === "Idle") {
+          liveToggle.hidden = false;
+          liveToggle.disabled = false;
+          liveToggle.checked = false;
+          daemonStatus.textContent = t("lab.daemon.idle");
+        } else if (labState.daemon.kind === "Probing") {
+          liveToggle.hidden = false;
+          liveToggle.disabled = true;
+          liveToggle.checked = true;
+          daemonStatus.textContent = t("lab.daemon.probing");
+        } else if (labState.daemon.kind === "Online") {
+          liveToggle.hidden = false;
           liveToggle.disabled = false;
           liveToggle.checked = Boolean(labState.daemon.liveEnabled);
           daemonStatus.textContent = t("lab.daemon.online");
         } else {
-          liveToggle.disabled = true;
+          liveToggle.hidden = false;
+          liveToggle.disabled = false;
           liveToggle.checked = false;
           daemonStatus.textContent = t("lab.daemon.offline");
         }
@@ -385,8 +411,9 @@
       }
     }
 
-    function probeLocalDaemon() {
-      // Strictly probes 127.0.0.1:7474 only - never probes any public website origin.
+    function probeLocalDaemon(enableOnSuccess) {
+      // Strictly user-initiated on loopback only - never probes from public hosts.
+      if (!isLoopbackPage()) return;
       cancelDaemonProbe();
       var reqId = ++probeSeq;
       var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -394,12 +421,12 @@
       labState.daemon = { kind: "Probing", reqId: reqId, abort: ctrl, timerId: timerId };
       render();
 
-      fetch(LOCAL_DAEMON + "/api/health", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+      fetch(ACTIVE_DAEMON + "/api/health", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (data) {
           if (labState.daemon.kind !== "Probing" || labState.daemon.reqId !== reqId) return;
           if (data && data.status === "ok" && data.engine === "blood") {
-            labState.daemon = { kind: "Online", liveEnabled: false };
+            labState.daemon = { kind: "Online", liveEnabled: Boolean(enableOnSuccess) };
           } else {
             labState.daemon = { kind: "Offline" };
           }
@@ -650,7 +677,7 @@
 
         var reqMiB = Math.max(1, Math.min(16, Math.round(browserCfg.sizeMiB)));
         var reqLanes = labState.lanes;
-        fetch(LOCAL_DAEMON + "/api/benchmark", {
+        fetch(ACTIVE_DAEMON + "/api/benchmark", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ size_mib: reqMiB, connections: reqLanes, mode: "range" }),
@@ -752,9 +779,17 @@
 
     if (liveToggle) {
       liveToggle.addEventListener("change", function () {
-        if (labState.daemon.kind !== "Online") return;
-        labState.daemon = { kind: "Online", liveEnabled: Boolean(liveToggle.checked) };
-        render();
+        if (!isLoopbackPage()) return;
+        if (labState.daemon.kind === "Online") {
+          labState.daemon = { kind: "Online", liveEnabled: Boolean(liveToggle.checked) };
+          render();
+        } else if (liveToggle.checked) {
+          probeLocalDaemon(true);
+        } else {
+          cancelDaemonProbe();
+          labState.daemon = { kind: "Idle" };
+          render();
+        }
       });
     }
 
@@ -802,7 +837,6 @@
 
     syncSceneLabels();
     render();
-    probeLocalDaemon();
     startRace(buildBrowserRaceConfig());
 
     return {
@@ -898,8 +932,8 @@
   var SURFACES = {
     cli: { path: "bloodstream", copy: "bloodstream -N 8 https://stream.example.org/hls/master.m3u8", href: "./docs/", label: "surf.cli.open" },
     gui: { path: "site/app/index.html", copy: "bloodstream serve --host 127.0.0.1 --port 7474", href: "./app/", label: "surf.gui.open" },
-    ext: { path: "ext/manifest.json", copy: "bloodstream serve --port 7474", href: "./docs/#extension", label: "surf.ext.open" },
-    api: { path: "http://127.0.0.1:7474/api/*", copy: "curl -s http://127.0.0.1:7474/api/health", href: "./docs/#api", label: "surf.api.open" }
+    ext: { path: "ext/manifest.json", copy: "bloodstream serve --port 7474", href: "./docs/#clients", label: "surf.ext.open" },
+    api: { path: "http://127.0.0.1:7474/api/*", copy: "curl -s http://127.0.0.1:7474/api/health", href: "./docs/#server-api", label: "surf.api.open" }
   };
 
   function initSurfaces() {

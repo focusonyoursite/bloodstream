@@ -8,6 +8,7 @@
   <meta name="description" content="Bloodstream web workbench and installable PWA for format inspection, 8-lane downloads, and CLI command generation.">
   <title>Bloodstream Workbench</title>
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="../assets/icons/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="../assets/icons/icon-180.png">
   <link rel="stylesheet" href="../assets/tokens.css">
@@ -21,8 +22,9 @@
   <header class="bs-header">
     <div class="bs-header-inner">
       <a class="bs-brand" href="../">
-        <img src="../assets/brand/mark.svg" alt="" width="22" height="22">
-        <span class="bs-brand-text" data-i18n="brandName">BLOODSTREAM</span>
+        <span class="bs-sr-only" data-i18n="brandName">BLOODSTREAM</span>
+        <img class="bs-brand-lockup" src="../assets/brand/bloodstream-dark.svg" alt="" data-theme-only="dark" width="105" height="26">
+        <img class="bs-brand-lockup" src="../assets/brand/bloodstream-light.svg" alt="" data-theme-only="light" width="105" height="26">
       </a>
 
       <nav class="bs-nav" aria-label="Primary">
@@ -42,8 +44,8 @@
             data-i18n-title="daemonBtnTitle"
             title="Configure daemon URL"
           >
-            <span class="daemon-dot is-checking" id="daemon-dot" aria-hidden="true"></span>
-            <span class="daemon-label" id="daemon-label">Checking</span>
+            <span class="daemon-dot is-demo" id="daemon-dot" aria-hidden="true"></span>
+            <span class="daemon-label" id="daemon-label">Demo Mode</span>
             <svg class="daemon-gear" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"></path>

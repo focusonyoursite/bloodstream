@@ -1634,8 +1634,13 @@
   var daemonStatusText = document.getElementById("daemon-status-text");
   var daemonJson = document.getElementById("daemon-json");
 
+  function isLoopbackPage() {
+    var host = (window.location.hostname || "").toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  }
+
   var daemonReqSeq = 0;
-  var daemonCheckState = { kind: "Idle" };
+  var daemonCheckState = isLoopbackPage() ? { kind: "Idle" } : { kind: "PublicHost" };
 
   function cancelPendingDaemonCheck() {
     if (daemonCheckState.kind === "Loading") {
@@ -1648,7 +1653,16 @@
   function renderDaemonCheck() {
     if (!daemonStatus || !daemonStatusText || !daemonJson) return;
     var st = daemonCheckState;
-    if (st.kind === "Idle") {
+    var isPublic = st.kind === "PublicHost";
+    if (daemonPing) daemonPing.disabled = isPublic;
+    if (daemonUrl) daemonUrl.disabled = isPublic;
+    if (isPublic) {
+      daemonStatus.setAttribute("data-state", "idle");
+      daemonStatus.setAttribute("data-check-kind", "public-host");
+      daemonStatusText.textContent = t("api_public_host");
+      daemonJson.hidden = true;
+      daemonJson.textContent = "";
+    } else if (st.kind === "Idle") {
       daemonStatus.setAttribute("data-state", "idle");
       daemonStatus.setAttribute("data-check-kind", "idle");
       daemonStatusText.textContent = t("api_idle");
@@ -1696,6 +1710,7 @@
   }
 
   function pingDaemon() {
+    if (!isLoopbackPage()) return;
     if (!daemonUrl || !daemonStatus || !daemonStatusText || !daemonJson) return;
     cancelPendingDaemonCheck();
 
