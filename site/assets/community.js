@@ -217,7 +217,7 @@
       }
     } catch (_) {}
 
-    fetch("/api/stars", { cache: "default" })
+    fetch("/api/stars/", { cache: "default" })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data || !data.ok) return;

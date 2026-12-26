@@ -4,7 +4,7 @@ Visual identity, typography, motion, themes, localization, asset paths, and loca
 
 ## 1. Visual Direction
 
-Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember accent, pure single-line geometric `B -> S -> B-start` emblem (`polish-tangent`), vector Geometric Sans `500` `BLOODSTREAM` lockup, monospace technical body, and wide asymmetric 2-column bands. Direct, concise copy with zero decorative clutter. Independent visual identity (not affiliated with Anomaly / `blood-lang.org`, zero organic motifs, zero gradients/glow/3D/filters on brand marks).
+Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember accent, pure single-line geometric `B -> S -> B-start` emblem (`polish-tangent`), vector `Outfit 700` + `Barlow 700` `BLOODSTREAM DOWNLOAD ENGINE` lockup, monospace technical body, and wide asymmetric 2-column bands. Direct, concise copy with zero decorative clutter. Independent visual identity (not affiliated with Anomaly / `blood-lang.org`, zero organic motifs, zero gradients/glow/3D/filters on brand marks).
 
 ## 2. Color Tokens
 
@@ -78,9 +78,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 - No decorative chips, pills, or tags above headings or inside cards.
 - No fake `"LIVE"` / `"SCROLL"` telemetry or decorative `01`/`02` heading prefixes.
 - No nested card-in-card borders; separate sections with whitespace and `1px` rules.
-- No em-dashes or spaced en-dashes in generated prose.
 - Neutral benchmark labels only: `Python CLI baseline`, `Single-stream HTTP`, `Sequential HLS`.
-- Zero references to internal design prompts, conversations, or unrelated external tools.
 - Canonical brand identity: **Bloodstream Download Engine (`bdle`)**, canonical domain `https://bdle.stream`. Always treat `download engine` as one unified concept (EN/NL: `download engine`, ZH: `下载引擎`) rather than `media engine` or `stream engine`.
 
 ## 6. Localization (3 Languages)
@@ -89,31 +87,33 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 - `nl`: Nederlands
 - `zh`: 简体中文
 - Persisted via `localStorage` key `bloodstream.lang` and `?lang=en|nl|zh` query override.
-- Theme persisted via `localStorage` key `bloodstream.theme` (`dark` default, respects `prefers-color-scheme` only if unset? Default `dark` for brand fidelity, toggleable immediately to `light`).
+- Theme persisted via `localStorage` key `bloodstream.theme` (`dark` default for brand fidelity, toggleable immediately to `light`).
 
 ## 7. Canonical Asset & File Map
 
-| Path | Owner | Purpose |
-|---|---|---|
-| `site/assets/tokens.css` | Shared (frozen) | Theme tokens, typography, `.bs-band`, `.bs-header`, `.bs-btn`, `.bs-segmented`, `.bs-table`, `.tk-*` |
-| `site/assets/theme-lang.js` | Shared (frozen) | Zero-flash theme & EN/NL/ZH state manager |
-| `site/assets/fonts/*.woff2` | Static assets | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
-| `site/webgl-scenes.js` | Homepage WebGL2 | GLSL 300 es hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
-| `site/assets/brand/bloodstream-lockup-dark.svg` | `brand-assets` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, dark bg; hero, `.bs-brand`, footer, README, ext, OG-card) |
-| `site/assets/brand/bloodstream-lockup-light.svg` | `brand-assets` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, light bg; hero, `.bs-brand`, footer, README, ext) |
-| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Compact flat vector lockup without subtitle (`#F04862` mark + `#F3F5F8` `Outfit 700` `BLOODSTREAM`, dark bg) |
-| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Compact flat vector lockup without subtitle (`#C41834` mark + `#0C0E14` `Outfit 700` `BLOODSTREAM`, light bg) |
-| `site/assets/brand/mark.svg` | `brand-assets` | Standalone single-line `B -> S -> B-start` emblem (`#F04862`, `viewBox="18 18 92 92"`) |
-| `site/assets/brand/mark-light.svg` | `brand-assets` | Standalone emblem (`#C41834`, light bg) |
-| `site/assets/brand/mark-mono.svg` | `brand-assets` | Standalone monochrome emblem (`currentColor`) |
-| `site/favicon.ico` | `brand-assets` | Multi-size favicon (`16x16`, `32x32`, `48x48`) |
-| `site/assets/icons/favicon.svg` | `brand-assets` | Vector squircle favicon (`#07080B` + `#F04862`) |
-| `site/assets/icons/icon-{16,32,48,128,180,192,512}.png` | `brand-assets` | Rasterized app/PWA/extension icon set |
-| `site/assets/icons/icon-maskable-512.png` | `brand-assets` | Maskable PWA icon (`RGB`, inside `80%` safe zone) |
-| `site/assets/icons/og-card.png` | `brand-assets` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
-| `ext/icons/bloodstream-{dark,light}.svg` | `brand-assets` | Extension popup/options vector lockup mirrors |
-| `docs/assets/{bloodstream,bloodstream-lockup,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light SVG lockups and animated explainers |
-| `docs/assets/{mark,mark-light,mark-mono,favicon}.svg`, `docs/assets/og-card.png` | `brand-assets` | Repo visual copies |
+| Path | Purpose |
+|---|---|
+| `site/assets/tokens.css` | Theme tokens, typography, `.bs-band`, `.bs-header`, `.bs-btn`, `.bs-segmented`, `.bs-table`, `.tk-*` |
+| `site/assets/theme-lang.js` | Zero-flash theme & EN/NL/ZH state manager |
+| `site/assets/community.js` | Cached GitHub Stars, Like/Pulse, Share popover, Overdrive easter egg, and client-side Proof Card PNG |
+| `site/assets/fonts/*.woff2` | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
+| `site/webgl-scenes.js` | Homepage WebGL2 hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
+| `site/assets/brand/bloodstream-lockup-dark.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, dark bg; hero, `.bs-brand`, footer, README, ext, OG-card) |
+| `site/assets/brand/bloodstream-lockup-light.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, light bg; hero, `.bs-brand`, footer, README, ext) |
+| `site/assets/brand/bloodstream-dark.svg` | Compact flat vector lockup without subtitle (`#F04862` mark + `#F3F5F8` `Outfit 700` `BLOODSTREAM`, dark bg) |
+| `site/assets/brand/bloodstream-light.svg` | Compact flat vector lockup without subtitle (`#C41834` mark + `#0C0E14` `Outfit 700` `BLOODSTREAM`, light bg) |
+| `site/assets/brand/mark.svg` | Standalone single-line `B -> S -> B-start` emblem (`#F04862`, `viewBox="18 18 92 92"`) |
+| `site/assets/brand/mark-light.svg` | Standalone emblem (`#C41834`, light bg) |
+| `site/assets/brand/mark-mono.svg` | Standalone monochrome emblem (`currentColor`) |
+| `site/assets/brand/ai-hoort-erbij.svg` | Maker copyright logo (`AI Hoort Erbij`, referenced via `<img>` to isolate its scoped `:root` variables) |
+| `site/favicon.ico` | Multi-size favicon (`16x16`, `32x32`, `48x48`) |
+| `site/assets/icons/favicon.svg` | Vector squircle favicon (`#07080B` + `#F04862`) |
+| `site/assets/icons/icon-{16,32,48,128,180,192,512}.png` | Rasterized app/PWA/extension icon set |
+| `site/assets/icons/icon-maskable-512.png` | Maskable PWA icon (`RGB`, inside `80%` safe zone) |
+| `site/assets/icons/og-card.png` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
+| `ext/icons/bloodstream-{dark,light}.svg` | Extension popup/options vector lockup mirrors |
+| `docs/assets/{bloodstream,bloodstream-lockup,hero-stream,bench-compare,architecture}-{dark,light}.svg` | GitHub `<picture>` dark/light SVG lockups and animated explainers |
+| `docs/assets/{mark,mark-light,mark-mono,favicon,ai-hoort-erbij}.svg`, `docs/assets/og-card.png` | Repo visual copies |
 
 ## 8. Local Server API Contract (`bloodstream serve`)
 
