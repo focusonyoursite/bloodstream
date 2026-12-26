@@ -4,7 +4,7 @@ Instructions for coding agents working in `focusonyoursite/bloodstream`.
 
 ## Project Identity
 
-- **Name:** Bloodstream Download Engine (`bdle`), version `0.1.0`
+- **Name:** Bloodstream Download Engine (`bdle`), version <!-- @bdle:version -->`0.1.1`<!-- /@bdle:version -->
 - **Canonical Site:** `https://bdle.stream` (static showcase deployed from `site/`)
 - **Toolchain:** Blood `v0.0.22` (early pre-alpha), Clang `21.1.8` (`16+` supported), `lld`
 - **Scale:** `20,248` Blood LOC across `53` `.blood` files, compiling to a `9.6 MiB` native binary (`137/137` tests passing)
@@ -39,6 +39,10 @@ blood check && blood lint && blood test && blood build bloodstream.main -o ./blo
 Additional checks:
 - Local launchers: `./run.sh [args...]` (Linux/WSL) and `start.bat [args...]` (Windows via WSL).
 - Benchmarks: `python3 bench/run.py` (reproduces Linux x86-64 loopback timings).
+- Version sync & parity check (single source of truth: `VERSIEBEHEER.md`, registry: `scripts/version-targets.json`):
+  ```sh
+  node scripts/sync-version.mjs --check
+  ```
 - GEO / AI-context freshness (required after editing `site/data/content-blocks.json`):
   ```sh
   node site/scripts/sync-geo.mjs --check

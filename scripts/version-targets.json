@@ -1,0 +1,203 @@
+{
+  "schemaVersion": "bdle-version-targets/v1",
+  "sourceFile": "VERSIEBEHEER.md",
+  "excludedFiles": [
+    "package.lock",
+    "VERSIEBEHEER.md",
+    "scripts/version-targets.json",
+    "scripts/sync-version.mjs"
+  ],
+  "derivedGenerators": [
+    {
+      "script": "site/scripts/sync-geo.mjs",
+      "outputs": [
+        "site/llms.txt",
+        "site/llms-full.txt",
+        "site/ai-context.md",
+        "site/ai-faq.json",
+        "site/AGENTS.md"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "file": "pkg/model/types.blood",
+      "type": "line-tag",
+      "description": "Blood native VERSION constant (used by CLI, API health, and server_tests.blood)",
+      "pattern": "(pub const VERSION: str = \")(\\d+\\.\\d+\\.\\d+)(\" \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "ext/manifest.json",
+      "type": "json-key",
+      "description": "Chromium MV3 extension manifest version",
+      "path": ["version"],
+      "expectedMatches": 1
+    },
+    {
+      "file": "ext/manifest.firefox.json",
+      "type": "json-key",
+      "description": "Firefox MV3 extension manifest version",
+      "path": ["version"],
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/data/content-blocks.json",
+      "type": "json-key",
+      "description": "GEO single source of truth meta.version",
+      "path": ["meta", "version"],
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/data/content-blocks.json",
+      "type": "anchored-regex",
+      "description": "GEO hero-01 agent summary line",
+      "pattern": "(\"agent\": \"bdle v)(\\d+\\.\\d+\\.\\d+)()",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/data/content-blocks.json",
+      "type": "anchored-regex",
+      "description": "GEO /api/health example JSON response string",
+      "pattern": "(\\\\\"version\\\\\":\\\\\")(\\d+\\.\\d+\\.\\d+)(\\\\\")",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/assets/community.js",
+      "type": "line-tag",
+      "description": "Shared runtime BDLE_VERSION constant (DOM hydrator, window.blood, console banner)",
+      "pattern": "(var BDLE_VERSION = \")(\\d+\\.\\d+\\.\\d+)(\"; \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/app/app.js",
+      "type": "line-tag",
+      "description": "Web App fallback version when daemon offline/omits version",
+      "pattern": "(window\\.BDLE_VERSION \\|\\| \")(\\d+\\.\\d+\\.\\d+)(\", \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/app/i18n-app.js",
+      "type": "line-tag",
+      "description": "Web App i18n BDLE_VERSION constant (EN/NL/ZH footerNote)",
+      "pattern": "(const BDLE_VERSION = \")(\\d+\\.\\d+\\.\\d+)(\"; \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/app/sw.js",
+      "type": "line-tag",
+      "description": "PWA service worker cache version (auto-busts cache on bump)",
+      "pattern": "(const CACHE_NAME = CACHE_PREFIX \\+ \"v)(\\d+\\.\\d+\\.\\d+)(\"; \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/docs/i18n-docs.js",
+      "type": "line-tag",
+      "description": "Docs i18n BDLE_VERSION constant (EN/NL/ZH CLI flag table)",
+      "pattern": "(var BDLE_VERSION = \")(\\d+\\.\\d+\\.\\d+)(\"; \\/\\/ @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/index.html",
+      "type": "anchored-regex",
+      "description": "JSON-LD SoftwareApplication.softwareVersion",
+      "pattern": "(\"softwareVersion\": \")(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/index.html",
+      "type": "anchored-regex",
+      "description": "JSON-LD Dataset description binary version",
+      "pattern": "(Clang 21\\.1\\.8 binary \\()(\\d+\\.\\d+\\.\\d+)(\\))",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/index.html",
+      "type": "html-attr",
+      "description": "Homepage /api/health code snippet dynamic DOM version tag",
+      "expectedMatches": 1
+    },
+    {
+      "file": "site/docs/index.html",
+      "type": "html-attr",
+      "description": "Docs sidebar meta, /api/health response, and footer dynamic DOM version tags",
+      "expectedMatches": 3
+    },
+    {
+      "file": "site/app/index.html",
+      "type": "html-attr",
+      "description": "Web App footer dynamic DOM version tag",
+      "expectedMatches": 1
+    },
+    {
+      "file": "README.md",
+      "type": "marker",
+      "description": "GitHub homepage (EN) version badge link bar",
+      "expectedMatches": 1
+    },
+    {
+      "file": "README.nl.md",
+      "type": "marker",
+      "description": "GitHub homepage (NL) version badge link bar",
+      "expectedMatches": 1
+    },
+    {
+      "file": "README.zh.md",
+      "type": "marker",
+      "description": "GitHub homepage (ZH) version badge link bar",
+      "expectedMatches": 1
+    },
+    {
+      "file": "AGENTS.md",
+      "type": "marker",
+      "description": "Root coding-agent instructions identity version",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/en/cli.md",
+      "type": "marker",
+      "description": "CLI guide (EN) --version description",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/nl/cli.md",
+      "type": "marker",
+      "description": "CLI guide (NL) --version description",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/zh/cli.md",
+      "type": "marker",
+      "description": "CLI guide (ZH) --version description",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/design-spec.md",
+      "type": "anchored-regex",
+      "description": "Design spec /api/health response example",
+      "pattern": "(\"version\":\")(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/en/server-api.md",
+      "type": "anchored-regex",
+      "description": "Server API guide (EN) /api/health response example",
+      "pattern": "(\"version\":\")(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/nl/server-api.md",
+      "type": "anchored-regex",
+      "description": "Server API guide (NL) /api/health response example",
+      "pattern": "(\"version\":\")(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 1
+    },
+    {
+      "file": "docs/guide/zh/server-api.md",
+      "type": "anchored-regex",
+      "description": "Server API guide (ZH) /api/health response example",
+      "pattern": "(\"version\":\")(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 1
+    }
+  ]
+}

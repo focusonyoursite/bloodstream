@@ -5,6 +5,8 @@
 (function () {
   "use strict";
 
+  var BDLE_VERSION = "0.1.1"; // @bdle:version
+  window.BDLE_VERSION = BDLE_VERSION;
   var REPO_URL = "https://github.com/focusonyoursite/bloodstream";
   var CANONICAL_HOME = "https://bdle.stream/";
   var STARS_CACHE_KEY = "bloodstream.stars.v1";
@@ -522,9 +524,18 @@
     } catch (_) {}
   }
 
+  function syncVersionElements() {
+    var nodes = document.querySelectorAll("[data-bdle-version]");
+    for (var i = 0; i < nodes.length; i += 1) {
+      var prefix = nodes[i].getAttribute("data-bdle-version-prefix");
+      nodes[i].textContent = prefix ? prefix + BDLE_VERSION : BDLE_VERSION;
+    }
+  }
+
   function initDevConsole() {
+    syncVersionElements();
     window.blood = {
-      version: "0.1.0",
+      version: BDLE_VERSION,
       site: "https://bdle.stream",
       repo: REPO_URL,
       overdrive: function () {
@@ -535,7 +546,7 @@
 
     try {
       console.log(
-        "%c bdle %c Bloodstream Download Engine v0.1.0 (Blood v0.0.22)",
+        "%c bdle %c Bloodstream Download Engine v" + BDLE_VERSION + " (Blood v0.0.22)",
         "background:#F04862;color:#07080B;font-weight:700;padding:2px 6px;border-radius:3px;",
         "color:#F3F5F8;font-weight:600;"
       );

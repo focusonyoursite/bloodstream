@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <!-- @bdle:version -->`v0.1.1`<!-- /@bdle:version --> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/docs/">Interactieve docs</a> ·
   <a href="https://bdle.stream/app/">Web App</a> ·

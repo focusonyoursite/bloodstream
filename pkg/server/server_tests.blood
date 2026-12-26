@@ -86,7 +86,7 @@ test "is_allowed_cors_origin and validate_output_template enforce security bound
 }
 
 test "JSON request and response structs roundtrip cleanly" {
-    let health = HealthResponse { status: "ok", version: "0.1.0", engine: "blood", port: 7474 }
+    let health = HealthResponse { status: "ok", version: model.VERSION, engine: "blood", port: 7474 }
     let h_json = std.json.encode(health)
     let h_dec = std.json.decode<HealthResponse>(h_json)?
     assert h_dec == health

@@ -1,5 +1,6 @@
 /* Multilingual documentation dictionary: English (default), Nederlands, 简体中文. */
 (function () {
+  var BDLE_VERSION = "0.1.1"; // @bdle:version
   var UI = {
     en: {
       skip_to_content: "Skip to content",
@@ -522,7 +523,7 @@
     { flag: "--web-dir DIR", cat: "server", en: "Static web app directory (default: site).", nl: "Statische web app-map (standaard: site).", zh: "静态 Web 应用目录 (默认 site)。" },
     { flag: "--out-dir DIR", cat: "server", en: "Default output directory for daemon downloads (default: .).", nl: "Standaard uitvoermap voor daemon-downloads (standaard: .).", zh: "守护进程下载默认输出目录 (默认 .)。" },
 
-    { flag: "-h, --help / --version", cat: "general", en: "Show help message or print version (0.1.0) and exit.", nl: "Toon hulptekst of print versie (0.1.0) en sluit af.", zh: "显示帮助信息或打印版本 (0.1.0) 后退出。" },
+    { flag: "-h, --help / --version", cat: "general", en: "Show help message or print version (" + BDLE_VERSION + ") and exit.", nl: "Toon hulptekst of print versie (" + BDLE_VERSION + ") en sluit af.", zh: "显示帮助信息或打印版本 (" + BDLE_VERSION + ") 后退出。" },
     { flag: "-q, --quiet / -v, --verbose", cat: "general", en: "Suppress informational logs or enable verbose diagnostics.", nl: "Onderdruk normale meldingen of schakel uitgebreide logging in.", zh: "静默模式或输出详细调试日志。" },
     { flag: "--no-progress / --no-color", cat: "general", en: "Disable ANSI progress bar or colored terminal output.", nl: "Schakel ANSI-voortgangsbalk of terminalkleuren uit.", zh: "禁用 ANSI 进度条或彩色输出。" },
     { flag: "-s, --simulate / --skip-download", cat: "general", en: "Run extraction/selection without writing media files.", nl: "Voer extractie/selectie uit zonder mediabestanden te schrijven.", zh: "仅执行解析与选择，不写入媒体文件。" },
