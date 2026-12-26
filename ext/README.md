@@ -10,16 +10,16 @@ The extension automatically scans ports `7474`–`7489` in parallel when the rem
 
 To let the extension silently auto-start `bloodstream serve` via MV3 `nativeMessaging` (`com.bdle.stream.host`), register the zero-dependency Python 3 host once:
 
-- **Windows 11 + WSL2** (from Windows Terminal / PowerShell): `ext\install-native-host.bat <chrome-extension-id>`
-- **Linux / macOS / inside WSL2**: `./ext/install-native-host.sh <chrome-extension-id>` (or `--firefox-only` for Firefox)
-- **Uninstall**: `./ext/install-native-host.sh --uninstall`
+- **WSL2 / Linux / macOS (from repo root):** `./ext/install-native-host.sh <chrome-extension-id>` (or `--firefox-only` for Firefox). On WSL2, this automatically registers Chrome, Edge, Brave, and Firefox in Windows `HKCU` and `%LOCALAPPDATA%\Bloodstream`.
+- **Windows PowerShell (from repo root):** `.\ext\install-native-host.bat <chrome-extension-id>`
+- **Uninstall:** `./ext/install-native-host.sh --uninstall`
 
 The popup and **Options** page include a one-click **Copy auto-start setup** button pre-filled with your extension ID whenever the bridge is not yet registered.
 
 ## Start the Local Daemon Manually
 
 ```sh
-bloodstream serve --port 7474
+./bloodstream serve --port 7474
 ```
 
 ## Install Unpacked

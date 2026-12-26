@@ -33,14 +33,14 @@
       autoStartedOk: "Daemon started on port {port}",
       setupAutoStartHint: "Enable 1-click auto-start:",
       copySetupBtn: "Copy auto-start setup",
-      setupCmdCopied: "Setup command copied — paste in terminal once.",
+      setupCmdCopied: "Copied — run once in WSL2/Linux terminal from the bloodstream folder.",
       autoStartLabel: "Auto-start daemon",
       autoStartHint: "Automatically discover a free port (7474–7489) and start bloodstream serve via Native Messaging.",
       autoStartOn: "Enabled",
       autoStartOff: "Disabled",
       nativeHostLabel: "Auto-start bridge",
       nativeHostActive: "Installed (v{version})",
-      nativeHostMissing: "Not registered yet — run the 1-time setup command below.",
+      nativeHostMissing: "Not registered yet — run this command once from the bloodstream folder in WSL2/Linux/macOS.",
       extIdLabel: "Extension ID",
       statusOnline: "Daemon online",
       statusOffline: "Daemon offline",
@@ -126,14 +126,14 @@
       autoStartedOk: "Daemon gestart op poort {port}",
       setupAutoStartHint: "Activeer 1-klik auto-start:",
       copySetupBtn: "Kopieer auto-start setup",
-      setupCmdCopied: "Setup-commando gekopieerd — plak eenmalig in terminal.",
+      setupCmdCopied: "Gekopieerd — plak eenmalig in WSL2/Linux-terminal vanuit de bloodstream-map.",
       autoStartLabel: "Daemon automatisch starten",
       autoStartHint: "Zoekt automatisch een vrije poort (7474–7489) en start bloodstream serve via Native Messaging.",
       autoStartOn: "Aan",
       autoStartOff: "Uit",
       nativeHostLabel: "Auto-start koppeling",
       nativeHostActive: "Geïnstalleerd (v{version})",
-      nativeHostMissing: "Nog niet geregistreerd — draai onderstaand commando eenmalig.",
+      nativeHostMissing: "Nog niet geregistreerd — draai dit commando eenmalig vanuit de bloodstream-map in WSL2/Linux/macOS.",
       extIdLabel: "Extensie-ID",
       statusOnline: "Daemon online",
       statusOffline: "Daemon offline",
@@ -219,14 +219,14 @@
       autoStartedOk: "守护进程已在端口 {port} 启动",
       setupAutoStartHint: "启用一键自动启动：",
       copySetupBtn: "复制自动启动安装命令",
-      setupCmdCopied: "安装命令已复制，在终端运行一次即可。",
+      setupCmdCopied: "已复制 — 请在 bloodstream 根目录的 WSL2/Linux 终端中运行一次。",
       autoStartLabel: "自动启动守护进程",
       autoStartHint: "自动探测空闲端口 (7474–7489) 并通过 Native Messaging 启动 bloodstream serve。",
       autoStartOn: "开启",
       autoStartOff: "关闭",
       nativeHostLabel: "自动启动桥接",
       nativeHostActive: "已安装 (v{version})",
-      nativeHostMissing: "尚未注册，请运行一次下方安装命令。",
+      nativeHostMissing: "尚未注册 — 请在 bloodstream 根目录的 WSL2/Linux/macOS 终端中运行一次下方命令。",
       extIdLabel: "扩展 ID",
       statusOnline: "守护进程在线",
       statusOffline: "守护进程离线",
@@ -411,7 +411,7 @@
   }
 
   function buildCliCommand(url, opts) {
-    var parts = ["bloodstream"];
+    var parts = ["./bloodstream"];
     var preset = presetToPayload(opts.preset);
     if (preset.extract_audio) {
       parts.push("-x", "--audio-format", preset.audio_format);
@@ -434,12 +434,8 @@
 
   function buildNativeSetupCommand(extensionId) {
     var id = typeof extensionId === "string" ? extensionId.trim() : "";
-    var isWin = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
     var isFirefox = id.indexOf("@") !== -1;
     var arg = isFirefox ? "--firefox-only" : (id || "<extension-id>");
-    if (isWin) {
-      return "ext\\install-native-host.bat " + arg;
-    }
     return "./ext/install-native-host.sh " + arg;
   }
 

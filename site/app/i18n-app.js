@@ -1,5 +1,5 @@
 /* Localization dictionary for Bloodstream GUI & PWA (en, nl, zh). */
-const BDLE_VERSION = "0.1.3"; // @bdle:version
+const BDLE_VERSION = "0.1.4"; // @bdle:version
 window.BLOODSTREAM_APP_I18N = {
   en: {
     pageTitle: "Bloodstream Download Engine (bdle) Workbench",
@@ -97,6 +97,7 @@ window.BLOODSTREAM_APP_I18N = {
     downloadQueued: "Queued job {id} on daemon.",
     downloadDemoStarted: "Started 8-lane Demo Mode transfer.",
     downloadFailed: "Download failed: {error}",
+    viewInQueueBtn: "Queue ↓",
 
     cliTitle: "CLI COMMAND",
     copyBtn: "Copy",
@@ -218,6 +219,7 @@ window.BLOODSTREAM_APP_I18N = {
     downloadQueued: "Taak {id} toegevoegd op daemon.",
     downloadDemoStarted: "8-baans demotransfer gestart.",
     downloadFailed: "Download mislukt: {error}",
+    viewInQueueBtn: "Wachtrij ↓",
 
     cliTitle: "CLI-COMMANDO",
     copyBtn: "Kopieer",
@@ -339,6 +341,7 @@ window.BLOODSTREAM_APP_I18N = {
     downloadQueued: "已在守护进程创建任务 {id}。",
     downloadDemoStarted: "已启动 8 通道演示传输。",
     downloadFailed: "下载失败: {error}",
+    viewInQueueBtn: "查看队列 ↓",
 
     cliTitle: "CLI 命令",
     copyBtn: "复制",

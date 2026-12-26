@@ -1,6 +1,6 @@
 # VERSIEBEHEER — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.3<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.4<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.4 (2026-12-26)
+- **Wat:** Zwevende live 8-baans voortgangsdock (`#live-transfer-card`) in de Web App (`/app/`) en directe WSL2/repo-root commando's (`./ext/install-native-host.sh`, `./bloodstream`) in extensie, Web App en `ext/README.md`.
+- **Waarom:** Na het klikken op *Start demodownload* of *Download* viel de live voortgang onder de fold (`#queue-list`). Daarnaast faalde `ext\install-native-host.bat` in zowel WSL2-bash (`\`-escaping) als Windows PowerShell (mist `.\` en repo-root) en gaf losse `bloodstream` `command not found` vanuit de repomap.
+- **Hoe:** `#live-transfer-card` als `position: fixed`-dock met live 8-baans bars, snelheid/percentage, sluitknop en `Wachtrij ↓`-sprongknop (incl. rij-highlight) toegevoegd aan `site/app/` (zonder layout-shift of overlap op desktop en mobiel); `buildNativeSetupCommand` in `ext/i18n.js` altijd naar `./ext/install-native-host.sh <id>` laten wijzen (werkt ook vanuit WSL2 naar Windows `HKCU`) met bijgewerkte EN/NL/ZH-instructies; `buildCliCommand` (`ext/i18n.js`), `buildCliParts` (`site/app/app.js`), daemon-popover (`site/app/index.html`) en `ext/README.md` aangepast naar `./bloodstream`; PWA-cache in `site/app/sw.js` verhoogd naar `v0.1.4`.
 
 ### v0.1.3 (2026-12-26)
 - **Wat:** Togglebare, ultra-lichte pagina-bloedindicatie (`bleedCue`, standaard aan) op maximaal 3 zichtbare gedetecteerde media-elementen in het actieve tabblad.

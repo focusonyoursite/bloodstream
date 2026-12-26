@@ -431,7 +431,8 @@
 
     // Banner state: null | { key, vars, tone }
     notice: null,
-    feedback: null
+    feedback: null,
+    liveJobId: null
   };
 
   if (initialLocalLoad.changed) {
@@ -483,10 +484,18 @@
     els.optThumbnail = document.getElementById("opt-thumbnail");
     els.downloadBtn = document.getElementById("download-btn");
     els.downloadFeedback = document.getElementById("download-feedback");
+    els.liveCard = document.getElementById("live-transfer-card");
+    els.liveTitle = document.getElementById("live-transfer-title");
+    els.liveStatus = document.getElementById("live-transfer-status");
+    els.liveCloseBtn = document.getElementById("live-transfer-close");
+    els.liveLanes = document.getElementById("live-transfer-lanes");
+    els.liveMeta = document.getElementById("live-transfer-meta");
+    els.jumpQueueBtn = document.getElementById("jump-queue-btn");
 
     els.cliOutput = document.getElementById("cli-output");
     els.copyCliBtn = document.getElementById("copy-cli-btn");
 
+    els.queueSection = document.getElementById("queue-section");
     els.pollNote = document.getElementById("poll-note");
     els.clearHistoryBtn = document.getElementById("clear-history-btn");
     els.queueList = document.getElementById("queue-list");
@@ -699,7 +708,7 @@
     var targetUrl = String(urlOverride != null ? urlOverride : state.url).trim();
     var sel = getSelectionDescriptor(targetUrl);
     var displayUrl = targetUrl || "<url>";
-    var parts = [{ kind: "bin", text: "bloodstream" }];
+    var parts = [{ kind: "bin", text: "./bloodstream" }];
 
     if (sel.extractAudio) {
       parts.push({ kind: "flag", text: "-x" });
@@ -1324,8 +1333,94 @@
     return job.status;
   }
 
+  function renderLiveTransferCard(items) {
+    if (!els.liveCard) return;
+    var targetId = state.liveJobId;
+    if (!targetId) {
+      els.liveCard.hidden = true;
+      return;
+    }
+
+    var job = null;
+    if (targetId === "__latest_daemon__") {
+      for (var d = 0; d < items.length; d++) {
+        if (items[d].source === "daemon") {
+          job = items[d];
+          state.liveJobId = job.id;
+          break;
+        }
+      }
+      if (!job) {
+        if (state.daemon.status !== "connected") state.liveJobId = null;
+        els.liveCard.hidden = true;
+        return;
+      }
+    } else {
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].id === targetId) {
+          job = items[i];
+          break;
+        }
+      }
+      if (!job) {
+        state.liveJobId = null;
+        els.liveCard.hidden = true;
+        return;
+      }
+    }
+
+    var visualStatus = jobVisualStatus(job);
+    var isDeleting = job.source === "daemon" && job.status === "deleting";
+    var isRunning = visualStatus === "running" && !isDeleting;
+    var isIndeterminate = isRunning && job.source === "daemon";
+
+    els.liveCard.hidden = false;
+    els.liveCard.className = "wb-live-card is-" + visualStatus + (isIndeterminate ? " is-indeterminate" : "");
+    els.liveTitle.textContent = job.title;
+    els.liveTitle.title = job.title;
+    els.liveStatus.className = "wb-job-status is-" + visualStatus;
+    els.liveStatus.textContent = visualStatus === "running"
+      ? t("statusRunning")
+      : (visualStatus === "done" ? t("statusDone") : t("statusFailed"));
+
+    els.liveLanes.setAttribute("aria-label", t("lanesLabel"));
+    if (els.liveLanes.children.length !== LANE_COUNT) {
+      els.liveLanes.textContent = "";
+      for (var c = 0; c < LANE_COUNT; c++) {
+        var laneNode = document.createElement("div");
+        laneNode.className = "wb-lane";
+        var fillNode = document.createElement("div");
+        fillNode.className = "wb-lane-fill";
+        laneNode.appendChild(fillNode);
+        els.liveLanes.appendChild(laneNode);
+      }
+    }
+
+    var laneValues = job.lanes || [0, 0, 0, 0, 0, 0, 0, 0];
+    var sumPct = 0;
+    for (var l = 0; l < LANE_COUNT; l++) {
+      var pct = visualStatus === "done" ? 100 : (isIndeterminate ? 48 : Math.min(100, Math.max(0, laneValues[l] || 0)));
+      sumPct += pct;
+      var fillEl = els.liveLanes.children[l].firstChild;
+      if (isIndeterminate || visualStatus === "done") {
+        fillEl.style.width = "";
+      } else {
+        fillEl.style.width = pct.toFixed(1) + "%";
+      }
+    }
+
+    if (isIndeterminate) {
+      var elapsedSec = job.started_at > 0 ? Math.max(0, Math.round((Date.now() - job.started_at) / 1000)) : 0;
+      els.liveMeta.textContent = t("lanesLabel") + " · " + elapsedSec + "s";
+    } else {
+      var avgPct = Math.round(sumPct / LANE_COUNT);
+      els.liveMeta.textContent = t("lanesLabel") + " · " + avgPct + "%" + (job.speedLabel ? (" · " + job.speedLabel) : "");
+    }
+  }
+
   function renderQueue() {
     var items = buildQueueItems();
+    renderLiveTransferCard(items);
     els.queueList.textContent = "";
 
     if (items.length === 0) {
@@ -1674,7 +1769,7 @@
     }
     if (state.daemon.status === "connected") {
       els.daemonMsg.textContent = t("daemonConnectedNote", {
-        version: (state.daemon.info && state.daemon.info.version) || window.BDLE_VERSION || "0.1.3", // @bdle:version
+        version: (state.daemon.info && state.daemon.info.version) || window.BDLE_VERSION || "0.1.4", // @bdle:version
         engine: (state.daemon.info && state.daemon.info.engine) || "blood"
       });
       els.daemonMsg.className = "daemon-popover-msg is-ok";
@@ -2047,6 +2142,7 @@
       clearCopyFeedbackKey("job:" + evicted.id);
     }
     saveLocalHistory();
+    state.liveJobId = job.id;
     renderQueue();
     setFeedback("downloadDemoStarted", null, "ok");
 
@@ -2147,6 +2243,7 @@
         if (state.downloadSubmit.status !== "submitting" || state.downloadSubmit.seq !== submitSeq) return;
         state.downloadSubmit = { status: "idle" };
         renderDownloadControls();
+        state.liveJobId = (data && data.job_id) ? String(data.job_id) : "__latest_daemon__";
         setFeedback("downloadQueued", { id: data.job_id || "ok" }, "ok");
         pollDaemonJobs(true);
       })
@@ -2399,6 +2496,28 @@
     });
 
     els.downloadBtn.addEventListener("click", startDownload);
+
+    if (els.liveCloseBtn) {
+      els.liveCloseBtn.addEventListener("click", function () {
+        state.liveJobId = null;
+        if (els.liveCard) els.liveCard.hidden = true;
+      });
+    }
+
+    if (els.jumpQueueBtn) {
+      els.jumpQueueBtn.addEventListener("click", function () {
+        if (!els.queueSection) return;
+        var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        els.queueSection.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+        var firstJob = els.queueList ? els.queueList.querySelector(".wb-job") : null;
+        if (firstJob) {
+          firstJob.classList.add("is-highlighted");
+          window.setTimeout(function () {
+            firstJob.classList.remove("is-highlighted");
+          }, 1200);
+        }
+      });
+    }
 
     els.copyCliBtn.addEventListener("click", function () {
       var cmd = buildCliString(buildCliParts());
