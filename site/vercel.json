@@ -5,6 +5,25 @@
     { "source": "/home", "destination": "/", "permanent": true },
     { "source": "/home/", "destination": "/", "permanent": true }
   ],
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "accept", "value": "(.*)text/markdown(.*)" }],
+      "destination": "/api/agent?format=markdown&route=home"
+    },
+    {
+      "source": "/docs/",
+      "has": [{ "type": "header", "key": "accept", "value": "(.*)text/markdown(.*)" }],
+      "destination": "/api/agent?format=markdown&route=docs"
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "accept", "value": "(.*)application/json(.*)" }],
+      "destination": "/api/agent?format=json&route=home"
+    },
+    { "source": "/for-agents", "destination": "/api/agent" },
+    { "source": "/for-agents/", "destination": "/api/agent" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -15,6 +34,20 @@
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests" }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        { "key": "Vary", "value": "Accept" },
+        { "key": "Link", "value": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\"" }
+      ]
+    },
+    {
+      "source": "/docs/",
+      "headers": [
+        { "key": "Vary", "value": "Accept" },
+        { "key": "Link", "value": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\"" }
       ]
     },
     {
@@ -71,6 +104,51 @@
       "headers": [
         { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
         { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/ai-context.md",
+      "headers": [
+        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/AGENTS.md",
+      "headers": [
+        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/ai-faq.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/for-agents",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Vary", "value": "Accept, User-Agent" }
+      ]
+    },
+    {
+      "source": "/for-agents/",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Vary", "value": "Accept, User-Agent" }
+      ]
+    },
+    {
+      "source": "/api/agent",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Vary", "value": "Accept, User-Agent" }
       ]
     },
     {

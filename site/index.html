@@ -14,6 +14,10 @@
   <link rel="alternate" hreflang="nl" href="https://bdle.stream/?lang=nl">
   <link rel="alternate" hreflang="zh-Hans" href="https://bdle.stream/?lang=zh">
   <link rel="alternate" hreflang="x-default" href="https://bdle.stream/">
+  <link rel="alternate" type="text/plain" title="LLM summary (llms.txt)" href="https://bdle.stream/llms.txt">
+  <link rel="alternate" type="text/markdown" title="AI context (ai-context.md)" href="https://bdle.stream/ai-context.md">
+  <link rel="alternate" type="text/markdown" title="Agent instructions (AGENTS.md)" href="https://bdle.stream/AGENTS.md">
+  <link rel="alternate" type="application/json" title="Structured FAQ (ai-faq.json)" href="https://bdle.stream/ai-faq.json">
   <link rel="author" href="./humans.txt">
   <meta name="description"
     content="Bloodstream Download Engine (bdle): open-protocol parallel download engine showcasing the Blood programming language. Client-side splitscreen lab, zero server uploads, zero external CDNs.">
@@ -142,6 +146,62 @@
               "@type": "Answer",
               "text": "Compile with blood build bloodstream.main -o ./bloodstream, run ./bloodstream serve --host 127.0.0.1 --port 7474, and open http://127.0.0.1:7474/app/ or load ext/ as an unpacked Manifest V3 browser extension. CORS is restricted strictly to loopback and browser extension origins."
             }
+          }
+        ]
+      },
+      {
+        "@type": "Dataset",
+        "@id": "https://bdle.stream/#benchmarks",
+        "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.0) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "url": "https://bdle.stream/#bench",
+        "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
+        "isAccessibleForFree": true,
+        "license": "https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE",
+        "creator": { "@id": "https://bdle.stream/#organization" },
+        "measurementTechnique": "Median of 10 local loopback runs on Linux x86-64 (WSL2), Blood v0.0.22, Clang 21.1.8, Python 3.14.4; reproducible via python3 bench/run.py",
+        "variableMeasured": [
+          {
+            "@type": "PropertyValue",
+            "name": "CLI cold startup (--version, median of 10)",
+            "value": 1.5,
+            "unitText": "ms",
+            "description": "vs 216.0 ms Python CLI baseline (144x faster)"
+          },
+          {
+            "@type": "PropertyValue",
+            "name": "CLI cold startup (--help, median of 10)",
+            "value": 1.5,
+            "unitText": "ms",
+            "description": "vs 216.7 ms Python CLI baseline (144x faster)"
+          },
+          {
+            "@type": "PropertyValue",
+            "name": "50 MiB local HTTP Range download (8 connections)",
+            "value": 497.4,
+            "unitText": "MiB/s",
+            "description": "101 ms elapsed vs 989 ms (50.6 MiB/s) single-stream HTTP (9.8x faster)"
+          },
+          {
+            "@type": "PropertyValue",
+            "name": "32-segment HLS, 16 MiB (-N 8)",
+            "value": 70.2,
+            "unitText": "MiB/s",
+            "description": "228 ms elapsed vs 1334 ms (12.0 MiB/s) sequential HLS (5.9x faster)"
+          },
+          {
+            "@type": "PropertyValue",
+            "name": "Native binary size",
+            "value": 9.6,
+            "unitText": "MiB",
+            "description": "Single native executable compiled with Blood v0.0.22 and Clang 21.1.8"
+          },
+          {
+            "@type": "PropertyValue",
+            "name": "Codebase size",
+            "value": 20248,
+            "unitText": "Blood LOC",
+            "description": "53 .blood files, 137/137 tests passing"
           }
         ]
       }
@@ -402,6 +462,52 @@
             </div>
           </div>
 
+          <div class="bs-bench-table-wrap">
+            <table class="bs-bench-table">
+              <caption data-i18n="bench.table.caption">Verified Linux x86-64 (WSL2) loopback measurements (median of 10 runs, Blood v0.0.22 + Clang 21.1.8)</caption>
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="bench.table.col.metric">Metric</th>
+                  <th scope="col" class="is-num"><code>bloodstream</code></th>
+                  <th scope="col" class="is-num" data-i18n="bench.table.col.baseline">Baseline</th>
+                  <th scope="col" class="is-num" data-i18n="bench.table.col.speedup">Speedup</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row" data-i18n="bench.table.row.version">--version cold startup (median of 10)</th>
+                  <td class="is-num is-fast">1.5 ms</td>
+                  <td class="is-num" data-i18n="bench.table.row.version.base">Python CLI baseline: 216.0 ms</td>
+                  <td class="is-num is-speedup">144x</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="bench.table.row.range">50 MiB local Range (8 conn)</th>
+                  <td class="is-num is-fast">101 ms (497.4 MiB/s)</td>
+                  <td class="is-num" data-i18n="bench.table.row.range.base">Single-stream HTTP: 989 ms (50.6 MiB/s)</td>
+                  <td class="is-num is-speedup">9.8x</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="bench.table.row.hls">32-segment HLS, 16 MiB (-N 8)</th>
+                  <td class="is-num is-fast">228 ms (70.2 MiB/s)</td>
+                  <td class="is-num" data-i18n="bench.table.row.hls.base">Sequential HLS: 1334 ms (12.0 MiB/s)</td>
+                  <td class="is-num is-speedup">5.9x</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="bench.table.row.binary">Native binary size</th>
+                  <td class="is-num is-fast">9.6 MiB</td>
+                  <td class="is-num" data-i18n="bench.table.row.binary.base">Single executable</td>
+                  <td class="is-num">-</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="bench.table.row.codebase">Codebase</th>
+                  <td class="is-num is-fast" data-i18n="bench.table.row.codebase.val">20,248 Blood LOC (53 files)</td>
+                  <td class="is-num" data-i18n="bench.table.row.codebase.base">Pure Blood (137/137 tests)</td>
+                  <td class="is-num">-</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
           <div class="bs-estimator">
             <div class="bs-est-head">
               <h3 class="bs-est-title" data-i18n="est.title">Transfer estimator</h3>
@@ -591,6 +697,8 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
         <a href="./docs/" data-i18n="footer.docs">Docs</a>
         <a href="./app/" data-i18n="footer.app">Web App</a>
         <a href="./llms.txt">llms.txt</a>
+        <a href="./ai-context.md">ai-context.md</a>
+        <a href="./AGENTS.md">AGENTS.md</a>
         <a href="https://github.com/focusonyoursite/bloodstream" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
         <a href="https://blood-lang.org/" target="_blank" rel="noopener noreferrer" data-i18n="footer.blood">blood-lang.org</a>

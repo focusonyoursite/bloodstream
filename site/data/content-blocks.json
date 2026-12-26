@@ -1,0 +1,469 @@
+{
+  "schemaVersion": "bdle-geo/v1",
+  "meta": {
+    "name": "Bloodstream Download Engine",
+    "shortName": "bdle",
+    "binary": "bloodstream",
+    "binaryPath": "./bloodstream",
+    "version": "0.1.0",
+    "language": "Blood",
+    "bloodVersion": "v0.0.22",
+    "clangVersion": "21.1.8",
+    "pythonVersion": "3.14.4",
+    "canonicalUrl": "https://bdle.stream/",
+    "repoUrl": "https://github.com/focusonyoursite/bloodstream",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE",
+    "securityUrl": "https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md",
+    "noticeUrl": "https://github.com/focusonyoursite/bloodstream/blob/master/NOTICE",
+    "author": "AI Hoort Erbij",
+    "copyright": "© 2026 AI Hoort Erbij",
+    "tagline": "Open-protocol parallel download engine showcasing the Blood programming language (v0.0.22).",
+    "summary": "Bloodstream Download Engine (bdle) is an MIT-licensed, open-protocol parallel download engine compiled in Blood (v0.0.22) to a 9.6 MiB native binary with 1.5 ms cold startup. It implements HTTP Byte-Range, HLS M3U8 (FIPS-197 AES-128-CBC), DASH MPD (pkg/xml), HTML5/OpenGraph/JSON-LD discovery, and an optional local --plugin PATH hook with strict DRM refusal.",
+    "independenceNotice": "Bloodstream Download Engine (bdle) is an independent, open-source engineering showcase and benchmark for the Blood programming language (v0.0.22). It is not affiliated with or endorsed by Anomaly or blood-lang.org.",
+    "tlsNotice": "Blood v0.0.22 is early pre-alpha and its built-in TLS 1.3 and crypto stack is unaudited. In --http-backend auto mode, TLS 1.2 hosts, proxies, or challenged responses fall back to /usr/bin/curl automatically (or explicitly via --http-backend curl).",
+    "environment": "Linux x86-64 (WSL2), Blood v0.0.22, Clang 21.1.8, Python 3.14.4 (median of 10 local loopback runs via bench/run.py)",
+    "codebase": {
+      "bloodLoc": 20248,
+      "bloodFiles": 53,
+      "binarySizeMiB": 9.6,
+      "testsPassing": 137,
+      "testsTotal": 137
+    },
+    "links": {
+      "home": "https://bdle.stream/",
+      "lab": "https://bdle.stream/#lab",
+      "bench": "https://bdle.stream/#bench",
+      "docs": "https://bdle.stream/docs/",
+      "app": "https://bdle.stream/app/",
+      "repo": "https://github.com/focusonyoursite/bloodstream",
+      "llms": "https://bdle.stream/llms.txt",
+      "llmsFull": "https://bdle.stream/llms-full.txt",
+      "aiContext": "https://bdle.stream/ai-context.md",
+      "aiFaq": "https://bdle.stream/ai-faq.json",
+      "agents": "https://bdle.stream/AGENTS.md",
+      "forAgents": "https://bdle.stream/for-agents/",
+      "security": "https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md",
+      "notice": "https://github.com/focusonyoursite/bloodstream/blob/master/NOTICE",
+      "license": "https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE",
+      "benchmarksGuide": "https://github.com/focusonyoursite/bloodstream/blob/master/docs/guide/en/benchmarks.md",
+      "extensionGuide": "https://github.com/focusonyoursite/bloodstream/blob/master/docs/guide/en/extension.md"
+    }
+  },
+  "benchmarks": [
+    {
+      "id": "startup-version",
+      "metric": "`--version` cold startup (median of 10)",
+      "label": "--version cold startup (median of 10)",
+      "bloodstream": "1.5 ms",
+      "baseline": "Python CLI baseline: 216.0 ms",
+      "speedup": "144x",
+      "value": 1.5,
+      "unit": "ms",
+      "baselineName": "Python CLI baseline",
+      "baselineValue": 216.0,
+      "speedupNum": 144,
+      "better": "lower"
+    },
+    {
+      "id": "startup-help",
+      "metric": "`--help` cold startup (median of 10)",
+      "label": "--help cold startup (median of 10)",
+      "bloodstream": "1.5 ms",
+      "baseline": "Python CLI baseline: 216.7 ms",
+      "speedup": "144x",
+      "value": 1.5,
+      "unit": "ms",
+      "baselineName": "Python CLI baseline",
+      "baselineValue": 216.7,
+      "speedupNum": 144,
+      "better": "lower"
+    },
+    {
+      "id": "range-50mib",
+      "metric": "50 MiB local Range download (8 conn)",
+      "label": "50 MiB local Range download (8 conn)",
+      "bloodstream": "101 ms (497.4 MiB/s)",
+      "baseline": "Single-stream HTTP: 989 ms (50.6 MiB/s)",
+      "speedup": "9.8x",
+      "value": 497.4,
+      "unit": "MiB/s",
+      "elapsedMs": 101,
+      "baselineName": "Single-stream HTTP",
+      "baselineValue": 50.6,
+      "baselineElapsedMs": 989,
+      "speedupNum": 9.8,
+      "better": "higher"
+    },
+    {
+      "id": "hls-32seg",
+      "metric": "32-segment HLS, 16 MiB (`-N 8`)",
+      "label": "32-segment HLS, 16 MiB (-N 8)",
+      "bloodstream": "228 ms (70.2 MiB/s)",
+      "baseline": "Sequential HLS: 1334 ms (12.0 MiB/s)",
+      "speedup": "5.9x",
+      "value": 70.2,
+      "unit": "MiB/s",
+      "elapsedMs": 228,
+      "baselineName": "Sequential HLS",
+      "baselineValue": 12.0,
+      "baselineElapsedMs": 1334,
+      "speedupNum": 5.9,
+      "better": "higher"
+    },
+    {
+      "id": "binary-size",
+      "metric": "Native binary size",
+      "label": "Native binary size",
+      "bloodstream": "9.6 MiB",
+      "baseline": "Single executable",
+      "speedup": "-",
+      "value": 9.6,
+      "unit": "MiB",
+      "baselineName": "Single executable",
+      "baselineValue": null,
+      "speedupNum": null,
+      "better": "info"
+    },
+    {
+      "id": "codebase",
+      "metric": "Codebase",
+      "label": "Codebase",
+      "bloodstream": "20,248 Blood LOC (53 files)",
+      "baseline": "Pure Blood workspace (137/137 tests passing)",
+      "speedup": "-",
+      "value": 20248,
+      "unit": "LOC",
+      "files": 53,
+      "testsPassing": 137,
+      "testsTotal": 137,
+      "baselineName": "Pure Blood workspace",
+      "baselineValue": null,
+      "speedupNum": null,
+      "better": "info"
+    }
+  ],
+  "blocks": {
+    "hero-01": {
+      "id": "hero-01",
+      "title": "Hero & Positioning",
+      "variants": {
+        "default": "Bloodstream Download Engine (bdle) is an MIT-licensed, open-protocol parallel download engine compiled in Blood (v0.0.22) with 1.5 ms cold startup, 497.4 MiB/s 8-connection Range downloads, and strict DRM refusal.",
+        "millennial": "Skip heavy interpreter boot times: bdle compiles 20,248 lines of pure Blood v0.0.22 into one 9.6 MiB binary that starts in 1.5 ms and downloads open HTTP, HLS, and DASH streams in parallel.",
+        "genZ": "9.6 MiB native binary, 1.5 ms cold start, 9.8x faster Range downloads. Open protocols only (HTTP Range, HLS AES-128, DASH, HTML5) and zero DRM bypass.",
+        "genX": "A single 9.6 MiB native executable built in Blood v0.0.22 for open web media standards: parallel Byte-Range, HLS M3U8, DASH MPD, curl fallback for TLS 1.2, and predictable local daemon defaults.",
+        "boomer": "Bloodstream Download Engine is free, open-source software that downloads standard web video and audio streams faster by fetching several parts at once. The website itself never uploads or stores your files.",
+        "agent": "bdle v0.1.0 | Blood v0.0.22 + Clang 21.1.8 | 20,248 LOC (53 .blood files) | 9.6 MiB binary | 137/137 tests | Open protocols only | Strict DRM refusal | MIT (AI Hoort Erbij) | Independent of Anomaly and blood-lang.org."
+      }
+    },
+    "lab-01": {
+      "id": "lab-01",
+      "title": "Splitscreen Media Lab",
+      "variants": {
+        "default": "The WebGL2 Splitscreen Lab at https://bdle.stream/#lab races single-stream baselines against parallel Bloodstream lanes and inspects dropped local files via the browser File API and WebCrypto SHA-256 with zero uploads.",
+        "millennial": "Drop a local .mp4, .webm, .m3u8, or .mpd into the Splitscreen Lab to inspect its type and SHA-256 hash right in the browser, or toggle live loopback benchmarking against your own 127.0.0.1:7474 daemon.",
+        "genZ": "Drag a file into https://bdle.stream/#lab — File API + WebCrypto SHA-256 stays 100% on-device. Want real native numbers? Toggle POST 127.0.0.1:7474/api/benchmark locally.",
+        "genX": "Self-hosted GLSL 300 es canvas with zero external CDNs. Local files never leave the browser; live transfer verification only runs when you explicitly connect to http://127.0.0.1:7474.",
+        "boomer": "You can test any video or playlist file from your own computer in the Splitscreen Lab. Nothing is sent over the internet — every check happens privately inside your web browser.",
+        "agent": "Surface: https://bdle.stream/#lab | Rendering: self-hosted WebGL2 GLSL 300 es | File inspection: File API + WebCrypto SHA-256 (client-side only, zero uploads) | Optional live benchmark: POST http://127.0.0.1:7474/api/benchmark (loopback only)."
+      }
+    },
+    "bench-01": {
+      "id": "bench-01",
+      "title": "Measured Benchmarks",
+      "variants": {
+        "default": "On Linux x86-64 (WSL2) loopback benchmarks (median of 10 runs), bloodstream hits 1.5 ms cold startup (144x), 497.4 MiB/s on 50 MiB 8-connection Range (9.8x), and 70.2 MiB/s on 32-segment HLS -N 8 (5.9x).",
+        "millennial": "Real loopback numbers reproducible via python3 bench/run.py: 1.5 ms vs 216.0 ms startup (144x), 101 ms vs 989 ms for 50 MiB Range (9.8x), and 228 ms vs 1334 ms for 32-seg HLS (5.9x).",
+        "genZ": "Bench receipts (median of 10, WSL2 loopback): --version 1.5 ms (144x), --help 1.5 ms (144x), 50 MiB Range 497.4 MiB/s (9.8x), 32-seg HLS 70.2 MiB/s (5.9x). Re-run with bench/run.py.",
+        "genX": "Measured with Blood v0.0.22, Clang 21.1.8, and Python 3.14.4 on Linux x86-64 (WSL2) against neutral baselines (Python CLI, single-stream HTTP, sequential HLS). Localhost excludes WAN latency.",
+        "boomer": "In repeatable tests on a local computer, Bloodstream starts 144 times faster than a standard Python tool, downloads large files nearly 10 times faster using 8 parallel connections, and fetches segmented streams nearly 6 times faster.",
+        "agent": "WSL2 Linux x86-64 | Blood v0.0.22 | Clang 21.1.8 | Python 3.14.4 | median of 10 | --version: 1.5 ms vs 216.0 ms (144x) | --help: 1.5 ms vs 216.7 ms (144x) | 50 MiB Range 8-conn: 101 ms (497.4 MiB/s) vs 989 ms (50.6 MiB/s) (9.8x) | 32-seg HLS 16 MiB -N 8: 228 ms (70.2 MiB/s) vs 1334 ms (12.0 MiB/s) (5.9x)."
+      }
+    },
+    "protocols-01": {
+      "id": "protocols-01",
+      "title": "Open Protocols & Local Plugin Hook",
+      "variants": {
+        "default": "Bloodstream supports HTTP Byte-Range with resume, HLS M3U8 with built-in FIPS-197 AES-128-CBC decryption, DASH MPD via pkg/xml, HTML5/OpenGraph/JSON-LD discovery, and an optional local executable --plugin PATH hook.",
+        "millennial": "No bundled site scrapers or remote plugin loaders. Use native HTTP Range, HLS AES-128, DASH MPD, or generic HTML5 discovery — or point --plugin PATH at your own local binary emitting JSON on stdout.",
+        "genZ": "Pure open web standards: Byte-Range, HLS AES-128-CBC, DASH MPD, HTML5/OG/JSON-LD. Need custom metadata? Pass a local --plugin binary (remote URLs and is_drm get rejected).",
+        "genX": "Modular protocol router in pkg/extract_core with zero built-in third-party platform extractors. Optional --plugin PATH executes a local binary directly, rejects :// URLs, and honors strict DRM refusal.",
+        "boomer": "Bloodstream only works with open, standard internet video formats and never tries to break copy protection (DRM). Advanced users can optionally connect a small helper program stored on their own computer.",
+        "agent": "Protocols: HTTP Byte-Range (resume), HLS M3U8 (FIPS-197 AES-128-CBC), DASH MPD (pkg/xml), HTML5/OpenGraph/JSON-LD. Hook: --plugin PATH (local executable, JSON stdout, rejects :// URLs and DRM). DRM: any is_drm format refused even by exact format ID."
+      }
+    },
+    "surfaces-01": {
+      "id": "surfaces-01",
+      "title": "Every Surface",
+      "variants": {
+        "default": "Run one native binary as a CLI or hardened 127.0.0.1:7474 daemon, explore the static interactive docs and offline-capable Web App / PWA on https://bdle.stream, or load ext/ as an unpacked MV3 browser extension.",
+        "millennial": "One build powers the CLI, local REST API, installable PWA (Demo Mode online, live daemon on loopback), and Manifest V3 extension that detects HTML5, HLS, and DASH streams on the active tab.",
+        "genZ": "4 ways to run bdle: ./bloodstream CLI, local HTTP daemon (127.0.0.1:7474), static PWA at bdle.stream/app/, and MV3 extension in ext/.",
+        "genX": "Static site on https://bdle.stream stays completely server-download-free. Run bloodstream serve locally when you want the REST API, PWA job queue, or browser extension handoff.",
+        "boomer": "You can use Bloodstream from the command line, a local control panel in your browser, or a browser extension. The public website works as a safe demo without downloading anything to your computer.",
+        "agent": "Surfaces: (1) CLI ./bloodstream; (2) daemon bloodstream serve --host 127.0.0.1 --port 7474; (3) PWA https://bdle.stream/app/ (offline Demo Mode on public hosts, loopback API locally); (4) MV3 ext/ (Chrome/Edge/Brave/Firefox, host perms 127.0.0.1 and localhost only); (5) Docs https://bdle.stream/docs/."
+      }
+    },
+    "security-01": {
+      "id": "security-01",
+      "title": "Security & Legal Posture",
+      "variants": {
+        "default": "bloodstream serve binds to 127.0.0.1, restricts CORS to loopback and browser extensions (403 origin_forbidden), confines output_template to flat filenames (400 invalid_template), blocks private/loopback target IPs by default (400 private_host_blocked), and strictly refuses DRM.",
+        "millennial": "Built defensively from day one: strict DRM refusal even by exact ID, loopback-only CORS, flat output filenames, default SSRF guard (opt-in --allow-private-ips), path traversal checks, and zero CDNs on bdle.stream.",
+        "genZ": "Locked-down defaults: 127.0.0.1 bind, loopback/extension CORS only, SSRF blocked unless --allow-private-ips, flat output names, strict is_drm reject, and auto curl fallback for TLS 1.2.",
+        "genX": "Note that Blood v0.0.22 built-in pkg/tls is unaudited pre-alpha TLS 1.3 only. Keep --http-backend auto (or curl) for TLS 1.2 hosts, proxies, or strict certificate checks. Static site serves zero external CDNs.",
+        "boomer": "Bloodstream only connects to your own computer by default, blocks unsafe web addresses, refuses protected (DRM) files, and keeps all fonts and scripts inside the site with no outside tracking servers.",
+        "agent": "Invariants: bind 127.0.0.1:7474 | CORS: loopback + chrome-extension:// + moz-extension:// (else 403 origin_forbidden) | output_template: flat filename only (else 400 invalid_template) | SSRF: block private/loopback target IPs unless --allow-private-ips (400 private_host_blocked) | DRM: always refuse is_drm | TLS: Blood v0.0.22 pkg/tls is unaudited TLS-1.3-only; auto fallback to /usr/bin/curl | Static site: zero downloads/uploads/CDNs."
+      }
+    }
+  },
+  "faqs": [
+    {
+      "id": "what-is-bdle",
+      "q": "What is Bloodstream Download Engine (bdle)?",
+      "a": "Bloodstream Download Engine (bdle) is an independent, MIT-licensed open-protocol parallel download engine compiled in the Blood programming language (v0.0.22). Built by AI Hoort Erbij, it showcases native Blood compilation, compile-time ownership safety, and structured concurrency across CLI, local daemon, Web App/PWA, and MV3 extension surfaces. It is not affiliated with or endorsed by Anomaly or blood-lang.org."
+    },
+    {
+      "id": "benchmarks",
+      "q": "How fast is Bloodstream compared to neutral baselines?",
+      "a": "Measured locally on Linux x86-64 (WSL2) with Blood v0.0.22, Clang 21.1.8, and Python 3.14.4 (median of 10 loopback runs via bench/run.py), bloodstream reaches 1.5 ms --version startup vs 216.0 ms Python CLI baseline (144x), 1.5 ms --help startup vs 216.7 ms (144x), 101 ms (497.4 MiB/s) on 50 MiB 8-connection HTTP Range vs 989 ms (50.6 MiB/s) single-stream HTTP (9.8x), and 228 ms (70.2 MiB/s) on 32-segment 16 MiB HLS (-N 8) vs 1334 ms (12.0 MiB/s) sequential HLS (5.9x)."
+    },
+    {
+      "id": "size-and-tests",
+      "q": "How large is the binary and codebase?",
+      "a": "The pure Blood workspace contains 20,248 Blood LOC across 53 .blood files in 8 workspace members, compiling to a single 9.6 MiB native binary with 137/137 tests passing."
+    },
+    {
+      "id": "supported-protocols",
+      "q": "Which media protocols does Bloodstream support?",
+      "a": "Bloodstream implements open web protocols only: direct HTTP Byte-Range with resume, HLS M3U8 with self-contained FIPS-197 AES-128-CBC decryption, DASH MPD parsed via native pkg/xml, and generic HTML5/OpenGraph/JSON-LD media discovery, plus optional ffmpeg/ffprobe muxing and audio extraction."
+    },
+    {
+      "id": "drm-and-platforms",
+      "q": "How does Bloodstream handle DRM and third-party platforms?",
+      "a": "Bloodstream includes no third-party platform extractors and enforces strict DRM refusal: any format marked is_drm is rejected even when targeted by exact format ID. Users running the CLI locally are responsible for respecting copyright law and applicable terms of service."
+    },
+    {
+      "id": "website-privacy",
+      "q": "Does https://bdle.stream upload files or download media on a server?",
+      "a": "No. https://bdle.stream is a static showcase with zero server-side media downloads, zero uploads, and zero external CDNs (all fonts and scripts are self-hosted). Files dropped into the Splitscreen Lab are inspected purely inside your browser via the File API and WebCrypto SHA-256."
+    },
+    {
+      "id": "local-plugin",
+      "q": "How does the --plugin PATH hook work?",
+      "a": "Passing --plugin ./my-local-plugin executes a user-supplied local binary that emits JSON metadata on stdout. Remote plugin URLs containing :// are rejected, and any returned format marked is_drm is refused."
+    },
+    {
+      "id": "tls-prealpha",
+      "q": "What should I know about Blood v0.0.22 TLS support?",
+      "a": "Blood v0.0.22 is early pre-alpha and its built-in pkg/tls stack is unaudited and TLS-1.3-only. In default --http-backend auto mode, Bloodstream falls back to /usr/bin/curl for TLS 1.2 hosts, proxies, browser impersonation, or challenged responses; pass --http-backend curl to force curl explicitly."
+    },
+    {
+      "id": "build-and-run",
+      "q": "How do I build and run Bloodstream locally?",
+      "a": "With Blood v0.0.22 (~/.blood/bin/blood), Clang 16+, and lld installed, run: blood check && blood lint && blood test && blood build bloodstream.main -o ./bloodstream. Use ./run.sh [args...] on Linux/WSL, start.bat [args...] on Windows, or ./bloodstream serve --host 127.0.0.1 --port 7474 --web-dir site --out-dir ./downloads for the local daemon."
+    },
+    {
+      "id": "server-security",
+      "q": "How is the local HTTP server (http://127.0.0.1:7474) secured?",
+      "a": "bloodstream serve binds to 127.0.0.1 by default, restricts CORS to loopback (127.0.0.1, localhost) and browser extensions (chrome-extension://, moz-extension://) returning 403 origin_forbidden otherwise, confines output_template to flat filenames (400 invalid_template), blocks private/loopback target IPs unless --allow-private-ips is set (400 private_host_blocked), and rejects static path traversal."
+    }
+  ],
+  "cliCommands": {
+    "build": [
+      "export PATH=\"$HOME/.blood/bin:$PATH\"",
+      "blood check",
+      "blood lint",
+      "blood test",
+      "blood build bloodstream.main -o ./bloodstream"
+    ],
+    "launchers": [
+      "./run.sh [args...]   # Linux/WSL",
+      "start.bat [args...]  # Windows via WSL"
+    ],
+    "configPaths": [
+      "$XDG_CONFIG_HOME/bloodstream/config",
+      "~/.config/bloodstream/config"
+    ],
+    "examples": [
+      "./bloodstream --version",
+      "./bloodstream -F \"https://stream.example.org/hls/master.m3u8\"",
+      "./bloodstream -j \"https://media.example.org/watch.html\"",
+      "./bloodstream -f \"bv*[height<=1080][ext=mp4]+ba/b\" --merge-output-format mp4 \"<url>\"",
+      "./bloodstream --connections 8 -N 8 -o \"%(title)s [%(id)s].%(ext)s\" \"<url>\"",
+      "./bloodstream -j --plugin ./my-local-plugin \"https://media.example.org/item\"",
+      "./bloodstream -x --audio-format mp3 --embed-metadata --embed-chapters \"<url>\"",
+      "./bloodstream --http-backend curl --proxy http://127.0.0.1:8080 \"<url>\"",
+      "./bloodstream --allow-private-ips \"http://127.0.0.1:8000/sample.mp4\"",
+      "./bloodstream serve --host 127.0.0.1 --port 7474 --web-dir site --out-dir ./downloads"
+    ]
+  },
+  "dslSummary": {
+    "formatSelector": [
+      "Fallback alternatives: / (e.g. bv*[height<=1080][ext=mp4]+ba/b)",
+      "2-stream merges: + (muxed via ffmpeg)",
+      "Keywords: b, w, bv, bv*, ba, ba*, wv, wv*, wa, wa*, or exact format IDs (e.g. 137+140)",
+      "Bracket filters: =, !=, <, <=, >, >=, *=, ^=, $=, optional ?",
+      "Sorting keys (-S): e.g. res,fps,+size"
+    ],
+    "outputTemplates": [
+      "Tokens: %(field)s, fallback defaults %(field|default)s, integer zero-padding %(playlist_index)02d",
+      "Common fields: title, uploader, id, ext, upload_date, duration, duration_string, playlist_index, resolution",
+      "Each expanded value is sanitized independently for Linux and Windows (< 32, / \\ : * ? \" < > | replaced with _).",
+      "On the HTTP server API, output_template is strictly confined to flat filenames (rejects .., /, \\, absolute paths, drive letters, and leading . or : with 400 invalid_template)."
+    ]
+  },
+  "packages": [
+    {
+      "path": "pkg/model",
+      "purpose": "Shared types, AppError, HttpTransport and ProgressSink services, URL/header helpers."
+    },
+    {
+      "path": "pkg/net",
+      "purpose": "BloodLayer (pkg/http), CurlLayer, HybridLayer, decompression, Netscape and bsqlite cookies, SSRF guard."
+    },
+    {
+      "path": "pkg/download",
+      "purpose": "Parallel byte-range HTTP, HLS (M3U8 + FIPS-197 AES-128-CBC), DASH (MPD via pkg/xml), ANSI progress."
+    },
+    {
+      "path": "pkg/extract_core",
+      "purpose": "Open-protocol router (Direct HTTP, HLS, DASH), Generic HTML5/OpenGraph/JSON-LD extractor, local --plugin PATH hook."
+    },
+    {
+      "path": "pkg/postproc",
+      "purpose": "ffmpeg/ffprobe merge, audio extraction, remux/recode, subtitles (WebVTT to SRT), metadata, chapters, thumbnails."
+    },
+    {
+      "path": "pkg/cli",
+      "purpose": "CLI parser, config loader, format selector DSL (-f, -S, strict DRM refusal), output template engine (-o), -F/-j/--print."
+    },
+    {
+      "path": "pkg/server",
+      "purpose": "Hardened bloodstream serve HTTP API, loopback-only CORS, flat output_template, SSRF guard, /api/benchmark, static host."
+    },
+    {
+      "path": "apps/bloodstream",
+      "purpose": "Native CLI and server entrypoint (bloodstream.main)."
+    }
+  ],
+  "otherDirectories": [
+    { "path": "site/", "purpose": "Static WebGL2 homepage & Splitscreen Lab, interactive docs, GUI/PWA, self-hosted .woff2 fonts." },
+    { "path": "ext/", "purpose": "Manifest V3 browser extension (Chrome, Edge, Brave, Firefox)." },
+    { "path": "bench/", "purpose": "Reproducible benchmark runner (python3 bench/run.py)." },
+    { "path": "examples/", "purpose": "Sample config, URLs, and API client script." },
+    { "path": "docs/", "purpose": "Localized guides, design-spec.md, and decisions.md." }
+  ],
+  "apiEndpoints": [
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "requestBody": null,
+      "response": "{\"status\":\"ok\",\"version\":\"0.1.0\",\"engine\":\"blood\",\"port\":7474}",
+      "notes": "Loopback health probe."
+    },
+    {
+      "method": "POST",
+      "path": "/api/inspect",
+      "requestBody": "{\"url\":\"https://...\"}",
+      "response": "model.MediaInfo JSON",
+      "notes": "SSRF guard applies unless --allow-private-ips is set."
+    },
+    {
+      "method": "POST",
+      "path": "/api/download",
+      "requestBody": "{\"url\":\"...\",\"format\":\"\",\"extract_audio\":false,\"audio_format\":\"mp3\",\"connections\":8,\"concurrent_fragments\":8,\"http_backend\":\"auto\",\"output_template\":\"\"}",
+      "response": "202 {\"job_id\":\"job-1\",\"status\":\"running\"}",
+      "notes": "Flat output_template enforced (400 invalid_template)."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs",
+      "requestBody": null,
+      "response": "{\"jobs\":[...]}",
+      "notes": "Lists active and completed jobs."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{id}",
+      "requestBody": null,
+      "response": "Single job JSON or 404",
+      "notes": "Reads status for one job ID."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/jobs/{id}",
+      "requestBody": null,
+      "response": "{\"deleted\":true} or 404",
+      "notes": "Removes a job record."
+    },
+    {
+      "method": "POST",
+      "path": "/api/benchmark",
+      "requestBody": "{\"size_mib\":16,\"connections\":8,\"mode\":\"range\"}",
+      "response": "{\"parallel_mib_s\":...,\"baseline_mib_s\":...,\"speedup\":...,\"verified_bytes\":...}",
+      "notes": "Runs real loopback parallel vs single-stream measurement."
+    }
+  ],
+  "clients": [
+    {
+      "name": "Web App / PWA",
+      "url": "https://bdle.stream/app/",
+      "description": "Runs in offline Demo Mode + CLI export on public hosts; connects on demand to http://127.0.0.1:7474 on loopback."
+    },
+    {
+      "name": "Browser Extension (MV3)",
+      "url": "https://github.com/focusonyoursite/bloodstream/blob/master/ext/README.md",
+      "description": "Supports Chrome, Edge, Brave, and Firefox. Detects <video>, <audio>, <source>, OpenGraph tags, and inline .m3u8/.mpd manifests; host access restricted strictly to http://127.0.0.1/* and http://localhost/*."
+    }
+  ],
+  "securityInvariants": [
+    "Open web protocols only: HTTP Byte-Range, HLS M3U8 (FIPS-197 AES-128-CBC), DASH MPD (pkg/xml), and HTML5/OpenGraph/JSON-LD discovery.",
+    "Strict DRM refusal: any format marked is_drm is refused even when targeted by exact format ID.",
+    "Neutral local plugin hook (--plugin PATH): executes a user-supplied local binary returning JSON on stdout; rejects remote URLs (://) and DRM formats.",
+    "bloodstream serve binds to 127.0.0.1 by default and restricts CORS to loopback (127.0.0.1, localhost) and browser extensions (chrome-extension://, moz-extension://), returning 403 origin_forbidden otherwise.",
+    "output_template on the HTTP API is confined to flat filenames (400 invalid_template).",
+    "SSRF guard blocks private/loopback target IPs by default (400 private_host_blocked) unless --allow-private-ips is set.",
+    "Static routes reject path traversal.",
+    "Static website (https://bdle.stream) performs zero server-side downloads, zero uploads, and zero external CDNs; Splitscreen Lab uses local File API + WebCrypto SHA-256.",
+    "Blood v0.0.22 pre-alpha TLS notice: built-in pkg/tls is unaudited and TLS-1.3-only; --http-backend auto falls back to /usr/bin/curl for TLS 1.2 hosts, proxies, or challenged responses."
+  ],
+  "richSnippets": {
+    "directAnswer": "Bloodstream Download Engine (bdle) is an MIT-licensed, open-protocol parallel download engine compiled in Blood (v0.0.22) to a 9.6 MiB native binary with 1.5 ms cold startup (144x faster than Python CLI baseline). It achieves 497.4 MiB/s on 8-connection HTTP Range (9.8x) and 70.2 MiB/s on 32-segment HLS AES-128 (5.9x), enforces strict DRM refusal, and runs locally or via the zero-upload Splitscreen Lab at https://bdle.stream/#lab.",
+    "benchmarkTableMarkdown": "| Metric | `bloodstream` | Baseline | Speedup |\n|---|---:|---:|---:|\n| `--version` cold startup (median of 10) | **1.5 ms** | Python CLI baseline: 216.0 ms | **144x** |\n| `--help` cold startup (median of 10) | **1.5 ms** | Python CLI baseline: 216.7 ms | **144x** |\n| 50 MiB local Range download (8 conn) | **101 ms (497.4 MiB/s)** | Single-stream HTTP: 989 ms (50.6 MiB/s) | **9.8x** |\n| 32-segment HLS, 16 MiB (`-N 8`) | **228 ms (70.2 MiB/s)** | Sequential HLS: 1334 ms (12.0 MiB/s) | **5.9x** |\n| Native binary size | **9.6 MiB** | Single executable | - |\n| Codebase | **20,248 Blood LOC (53 files)** | Pure Blood workspace (137/137 tests passing) | - |",
+    "cliQuickstart": "./bloodstream --version\n./bloodstream --connections 8 -N 8 -f \"bv*[height<=1080][ext=mp4]+ba/b\" \"https://stream.example.org/hls/master.m3u8\"\n./bloodstream serve --host 127.0.0.1 --port 7474 --web-dir site --out-dir ./downloads",
+    "localApiSnippet": "curl -sS http://127.0.0.1:7474/api/health\ncurl -sS -X POST http://127.0.0.1:7474/api/benchmark -H 'Content-Type: application/json' -d '{\"size_mib\":16,\"connections\":8,\"mode\":\"range\"}'",
+    "deepLinks": [
+      {
+        "label": "Launch Browser Splitscreen Lab",
+        "url": "https://bdle.stream/#lab",
+        "markdown": "[Launch Browser Splitscreen Lab](https://bdle.stream/#lab)"
+      },
+      {
+        "label": "Interactive Docs",
+        "url": "https://bdle.stream/docs/",
+        "markdown": "[Interactive Docs](https://bdle.stream/docs/)"
+      },
+      {
+        "label": "Web App / PWA",
+        "url": "https://bdle.stream/app/",
+        "markdown": "[Web App / PWA](https://bdle.stream/app/)"
+      },
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/focusonyoursite/bloodstream",
+        "markdown": "[GitHub Repo](https://github.com/focusonyoursite/bloodstream)"
+      },
+      {
+        "label": "Measured Benchmarks",
+        "url": "https://bdle.stream/#bench",
+        "markdown": "[Measured Benchmarks](https://bdle.stream/#bench)"
+      },
+      {
+        "label": "Security Policy",
+        "url": "https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md",
+        "markdown": "[Security Policy](https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md)"
+      }
+    ]
+  }
+}

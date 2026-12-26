@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "bdle-geo/v1",
+  "canonicalUrl": "https://bdle.stream/",
+  "repoUrl": "https://github.com/focusonyoursite/bloodstream",
+  "name": "Bloodstream Download Engine (bdle)",
+  "version": "0.1.0",
+  "license": "MIT",
+  "copyright": "© 2026 AI Hoort Erbij",
+  "environment": "Linux x86-64 (WSL2), Blood v0.0.22, Clang 21.1.8, Python 3.14.4 (median of 10 local loopback runs via bench/run.py)",
+  "faqs": [
+    {
+      "id": "what-is-bdle",
+      "question": "What is Bloodstream Download Engine (bdle)?",
+      "answer": "Bloodstream Download Engine (bdle) is an independent, MIT-licensed open-protocol parallel download engine compiled in the Blood programming language (v0.0.22). Built by AI Hoort Erbij, it showcases native Blood compilation, compile-time ownership safety, and structured concurrency across CLI, local daemon, Web App/PWA, and MV3 extension surfaces. It is not affiliated with or endorsed by Anomaly or blood-lang.org."
+    },
+    {
+      "id": "benchmarks",
+      "question": "How fast is Bloodstream compared to neutral baselines?",
+      "answer": "Measured locally on Linux x86-64 (WSL2) with Blood v0.0.22, Clang 21.1.8, and Python 3.14.4 (median of 10 loopback runs via bench/run.py), bloodstream reaches 1.5 ms --version startup vs 216.0 ms Python CLI baseline (144x), 1.5 ms --help startup vs 216.7 ms (144x), 101 ms (497.4 MiB/s) on 50 MiB 8-connection HTTP Range vs 989 ms (50.6 MiB/s) single-stream HTTP (9.8x), and 228 ms (70.2 MiB/s) on 32-segment 16 MiB HLS (-N 8) vs 1334 ms (12.0 MiB/s) sequential HLS (5.9x)."
+    },
+    {
+      "id": "size-and-tests",
+      "question": "How large is the binary and codebase?",
+      "answer": "The pure Blood workspace contains 20,248 Blood LOC across 53 .blood files in 8 workspace members, compiling to a single 9.6 MiB native binary with 137/137 tests passing."
+    },
+    {
+      "id": "supported-protocols",
+      "question": "Which media protocols does Bloodstream support?",
+      "answer": "Bloodstream implements open web protocols only: direct HTTP Byte-Range with resume, HLS M3U8 with self-contained FIPS-197 AES-128-CBC decryption, DASH MPD parsed via native pkg/xml, and generic HTML5/OpenGraph/JSON-LD media discovery, plus optional ffmpeg/ffprobe muxing and audio extraction."
+    },
+    {
+      "id": "drm-and-platforms",
+      "question": "How does Bloodstream handle DRM and third-party platforms?",
+      "answer": "Bloodstream includes no third-party platform extractors and enforces strict DRM refusal: any format marked is_drm is rejected even when targeted by exact format ID. Users running the CLI locally are responsible for respecting copyright law and applicable terms of service."
+    },
+    {
+      "id": "website-privacy",
+      "question": "Does https://bdle.stream upload files or download media on a server?",
+      "answer": "No. https://bdle.stream is a static showcase with zero server-side media downloads, zero uploads, and zero external CDNs (all fonts and scripts are self-hosted). Files dropped into the Splitscreen Lab are inspected purely inside your browser via the File API and WebCrypto SHA-256."
+    },
+    {
+      "id": "local-plugin",
+      "question": "How does the --plugin PATH hook work?",
+      "answer": "Passing --plugin ./my-local-plugin executes a user-supplied local binary that emits JSON metadata on stdout. Remote plugin URLs containing :// are rejected, and any returned format marked is_drm is refused."
+    },
+    {
+      "id": "tls-prealpha",
+      "question": "What should I know about Blood v0.0.22 TLS support?",
+      "answer": "Blood v0.0.22 is early pre-alpha and its built-in pkg/tls stack is unaudited and TLS-1.3-only. In default --http-backend auto mode, Bloodstream falls back to /usr/bin/curl for TLS 1.2 hosts, proxies, browser impersonation, or challenged responses; pass --http-backend curl to force curl explicitly."
+    },
+    {
+      "id": "build-and-run",
+      "question": "How do I build and run Bloodstream locally?",
+      "answer": "With Blood v0.0.22 (~/.blood/bin/blood), Clang 16+, and lld installed, run: blood check && blood lint && blood test && blood build bloodstream.main -o ./bloodstream. Use ./run.sh [args...] on Linux/WSL, start.bat [args...] on Windows, or ./bloodstream serve --host 127.0.0.1 --port 7474 --web-dir site --out-dir ./downloads for the local daemon."
+    },
+    {
+      "id": "server-security",
+      "question": "How is the local HTTP server (http://127.0.0.1:7474) secured?",
+      "answer": "bloodstream serve binds to 127.0.0.1 by default, restricts CORS to loopback (127.0.0.1, localhost) and browser extensions (chrome-extension://, moz-extension://) returning 403 origin_forbidden otherwise, confines output_template to flat filenames (400 invalid_template), blocks private/loopback target IPs unless --allow-private-ips is set (400 private_host_blocked), and rejects static path traversal."
+    }
+  ]
+}

@@ -1,30 +1,98 @@
 # LLM & AI crawler index: https://bdle.stream/llms.txt
 User-agent: *
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: OAI-SearchBot
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: ChatGPT-User
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
+Disallow: /api/
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: Claude-SearchBot
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: PerplexityBot
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: Google-Extended
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 User-agent: Applebot
 Allow: /
+Allow: /api/agent
+Allow: /for-agents/
+Allow: /ai-context.md
+Allow: /ai-faq.json
+Allow: /AGENTS.md
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/stars
 Disallow: /api/
 
 Sitemap: https://bdle.stream/sitemap.xml
