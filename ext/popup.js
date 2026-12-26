@@ -301,7 +301,26 @@
     el.className = "bs-status-line" + (kind ? " is-" + kind : "");
   }
 
+  function getRuntimeId() {
+    try {
+      var runtimeApi = getApi();
+      return runtimeApi && runtimeApi.runtime && runtimeApi.runtime.id
+        ? String(runtimeApi.runtime.id)
+        : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function renderAutoStartBox() {
+    var box = qs("autostart-box");
+    if (!box) return;
+    var show = daemonHealthState.status === "offline" && Boolean(daemonHealthState.nativeHostMissing);
+    box.hidden = !show;
+  }
+
   function render() {
+    BS.applyPopupScale(cfg.popupScale);
     BS.applyTranslations(cfg.lang);
     BS.applyTheme(cfg.theme, cfg.lang);
     updateSegmented("data-lang-btn", cfg.lang);
@@ -312,6 +331,7 @@
     renderSendButton();
     renderCopyButton();
     renderStatusLine();
+    renderAutoStartBox();
   }
 
   function clearCopyFeedback() {
@@ -477,17 +497,26 @@
 
   function checkDaemonHealth() {
     var seq = ++healthSeqCounter;
-    daemonHealthState = { status: "checking", reqSeq: seq };
+    daemonHealthState = { status: "checking", reqSeq: seq, nativeHostMissing: false };
     render();
-    BS.sendRuntimeMessage({ type: "CHECK_HEALTH", daemonUrl: cfg.daemonUrl }).then(function (res) {
+    BS.sendRuntimeMessage({ type: "CHECK_HEALTH", daemonUrl: cfg.daemonUrl, allowAutoStart: true }).then(function (res) {
       if (daemonHealthState.status !== "checking" || daemonHealthState.reqSeq !== seq) {
         return;
       }
       if (res && res.ok) {
-        daemonHealthState = { status: "online" };
+        if (res.daemonUrl) {
+          cfg.daemonUrl = res.daemonUrl;
+        }
+        daemonHealthState = { status: "online", nativeHostMissing: false };
+        if (res.autoStarted && sendState.status === "idle") {
+          var activePort = res.data && res.data.port ? String(res.data.port) : "";
+          copyStatus = { kind: "ok", text: BS.t(cfg.lang, "autoStartedOk", { port: activePort }) };
+          statusSource = "copy";
+        }
       } else {
         daemonHealthState = {
           status: "offline",
+          nativeHostMissing: Boolean(res && res.nativeHostMissing),
           error: res && res.error ? String(res.error) : ""
         };
       }
@@ -543,7 +572,10 @@
     }).then(function (res) {
       if (res && res.ok) {
         healthSeqCounter += 1;
-        daemonHealthState = { status: "online" };
+        if (res.daemonUrl) {
+          cfg.daemonUrl = res.daemonUrl;
+        }
+        daemonHealthState = { status: "online", nativeHostMissing: false };
         var jobId = res.data && res.data.job_id ? String(res.data.job_id) : "";
         sendState = { status: "ok", jobId: jobId };
         statusSource = "send";
@@ -556,6 +588,7 @@
         healthSeqCounter += 1;
         daemonHealthState = {
           status: "offline",
+          nativeHostMissing: Boolean(res.nativeHostMissing),
           error: res.error ? String(res.error) : ""
         };
         sendState = { status: "error", key: "sendErrorOffline", vars: null };
@@ -639,6 +672,19 @@
         copyStatus = { kind: "error", key: "copyError" };
         statusSource = "copy";
       }
+      render();
+    });
+  }
+
+  function onCopySetupClick() {
+    var setupCmd = BS.buildNativeSetupCommand(getRuntimeId());
+    copyText(setupCmd).then(function () {
+      copyStatus = { kind: "ok", text: BS.t(cfg.lang, "setupCmdCopied") };
+      statusSource = "copy";
+      render();
+    }).catch(function () {
+      copyStatus = { kind: "error", key: "copyError" };
+      statusSource = "copy";
       render();
     });
   }
@@ -764,9 +810,105 @@
 
     var webBtn = qs("open-web-btn");
     if (webBtn) webBtn.addEventListener("click", onOpenWebClick);
+
+    var setupBtn = qs("copy-setup-btn");
+    if (setupBtn) setupBtn.addEventListener("click", onCopySetupClick);
+  }
+
+  function setPopupScale(nextScale, persist) {
+    cfg.popupScale = BS.applyPopupScale(nextScale);
+    if (persist) {
+      BS.saveConfig({ popupScale: cfg.popupScale });
+    }
+  }
+
+  function bindResizeHandles() {
+    var handles = document.querySelectorAll("[data-resize-corner]");
+    for (var i = 0; i < handles.length; i++) {
+      (function (handle) {
+        var dragging = false;
+        var startScreenX = 0;
+        var startScreenY = 0;
+        var startScale = 1;
+        var corner = handle.getAttribute("data-resize-corner") || "br";
+
+        handle.addEventListener("pointerdown", function (ev) {
+          if (ev.button !== 0 && ev.pointerType === "mouse") return;
+          ev.preventDefault();
+          dragging = true;
+          startScreenX = ev.screenX;
+          startScreenY = ev.screenY;
+          startScale = cfg.popupScale || 1;
+          try { handle.setPointerCapture(ev.pointerId); } catch (_) {}
+        });
+
+        handle.addEventListener("pointermove", function (ev) {
+          if (!dragging) return;
+          var dx = corner === "bl" ? (startScreenX - ev.screenX) : (ev.screenX - startScreenX);
+          var dy = ev.screenY - startScreenY;
+          var delta = Math.abs(dx) >= Math.abs(dy) ? (dx / 360) : (dy / 420);
+          setPopupScale(startScale + delta, false);
+        });
+
+        function finishDrag(ev) {
+          if (!dragging) return;
+          dragging = false;
+          try { handle.releasePointerCapture(ev.pointerId); } catch (_) {}
+          BS.saveConfig({ popupScale: cfg.popupScale });
+        }
+
+        handle.addEventListener("pointerup", finishDrag);
+        handle.addEventListener("pointercancel", finishDrag);
+
+        handle.addEventListener("dblclick", function (ev) {
+          ev.preventDefault();
+          setPopupScale(1, true);
+        });
+
+        handle.addEventListener("keydown", function (ev) {
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown" || ev.key === "+") {
+            ev.preventDefault();
+            setPopupScale((cfg.popupScale || 1) + 0.05, true);
+          } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp" || ev.key === "-") {
+            ev.preventDefault();
+            setPopupScale((cfg.popupScale || 1) - 0.05, true);
+          } else if (ev.key === "Home" || ev.key === "0") {
+            ev.preventDefault();
+            setPopupScale(1, true);
+          }
+        });
+      })(handles[i]);
+    }
+
+    document.addEventListener("keydown", function (ev) {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      var target = ev.target;
+      if (target) {
+        var tag = (target.tagName || "").toUpperCase();
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) {
+          return;
+        }
+      }
+      if (ev.key === "+" || ev.key === "=") {
+        ev.preventDefault();
+        setPopupScale((cfg.popupScale || 1) + 0.05, true);
+      } else if (ev.key === "-") {
+        ev.preventDefault();
+        setPopupScale((cfg.popupScale || 1) - 0.05, true);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        setPopupScale(1, true);
+      }
+    });
   }
 
   function init() {
+    try {
+      var cachedScale = window.localStorage.getItem("bs.popupScale");
+      if (cachedScale) {
+        cfg.popupScale = BS.applyPopupScale(cachedScale);
+      }
+    } catch (_) {}
     render();
     BS.loadConfig().then(function (loaded) {
       cfg = loaded;
@@ -774,6 +916,7 @@
       if (connInput) connInput.value = String(cfg.connections);
       render();
       bindEvents();
+      bindResizeHandles();
       checkDaemonHealth();
       scanActiveTab();
     });

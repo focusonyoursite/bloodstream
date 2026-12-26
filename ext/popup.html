@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" class="bs-popup-html">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -100,9 +100,15 @@
         <button id="open-web-btn" class="bs-btn bs-btn-secondary" type="button" data-i18n="openWebBtn">Open Web App</button>
       </div>
       <p id="status-line" class="bs-status-line" role="status" aria-live="polite"></p>
+      <div id="autostart-box" class="bs-autostart-box" hidden>
+        <span class="bs-autostart-hint" data-i18n="setupAutoStartHint">Enable 1-click auto-start:</span>
+        <button id="copy-setup-btn" class="bs-btn bs-btn-secondary bs-btn-compact" type="button" data-i18n="copySetupBtn">Copy auto-start setup</button>
+      </div>
     </section>
   </main>
 
+  <div id="resize-bl" class="bs-resize-grip bs-resize-bl" role="separator" tabindex="0" data-resize-corner="bl" data-i18n-title="resizeHandleTitle" data-i18n-aria="resizeHandleTitle" title="Drag to resize · Double-click to reset" aria-label="Drag to resize · Double-click to reset"></div>
+  <div id="resize-br" class="bs-resize-grip bs-resize-br" role="separator" tabindex="0" data-resize-corner="br" data-i18n-title="resizeHandleTitle" data-i18n-aria="resizeHandleTitle" title="Drag to resize · Double-click to reset" aria-label="Drag to resize · Double-click to reset"></div>
   <script src="i18n.js"></script>
   <script src="popup.js"></script>
 </body>

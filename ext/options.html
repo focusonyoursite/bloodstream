@@ -56,6 +56,33 @@
 
         <div class="bs-opt-row">
           <div class="bs-opt-key">
+            <label data-i18n="autoStartLabel">Auto-start daemon</label>
+            <p class="bs-opt-hint" data-i18n="autoStartHint">Automatically discover a free port (7474–7489) and start bloodstream serve via Native Messaging.</p>
+          </div>
+          <div>
+            <div class="bs-seg bs-seg-block bs-seg-2" role="group" data-i18n-aria="autoStartLabel" aria-label="Auto-start daemon">
+              <button type="button" data-autostart-btn="on" aria-pressed="true" data-i18n="autoStartOn">Enabled</button>
+              <button type="button" data-autostart-btn="off" aria-pressed="false" data-i18n="autoStartOff">Disabled</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label data-i18n="nativeHostLabel">Auto-start bridge</label>
+            <p class="bs-opt-hint"><span data-i18n="extIdLabel">Extension ID</span>: <code id="opt-ext-id">-</code></p>
+          </div>
+          <div>
+            <p id="native-host-status" class="bs-status-line" role="status" aria-live="polite"></p>
+            <div class="bs-setup-cmd-wrap">
+              <input id="opt-setup-cmd" class="bs-input bs-setup-cmd" type="text" readonly value="">
+              <button id="opt-copy-setup-btn" class="bs-btn bs-btn-secondary" type="button" data-i18n="copySetupBtn">Copy auto-start setup</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
             <label data-i18n="defaultPresetLabel">Default preset</label>
           </div>
           <div>
@@ -133,6 +160,19 @@
             <div class="bs-seg bs-seg-block bs-seg-2" role="group" data-i18n-aria="themeLabel" aria-label="Theme">
               <button type="button" data-opt-theme="dark" aria-pressed="true" data-i18n="themeDark">Dark</button>
               <button type="button" data-opt-theme="light" aria-pressed="false" data-i18n="themeLight">Light</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bs-opt-row">
+          <div class="bs-opt-key">
+            <label for="opt-popup-scale" data-i18n="popupScaleLabel">Popup scale</label>
+            <p class="bs-opt-hint" data-i18n="popupScaleHint">Scale popup width and content proportionally (85%–145%). You can also drag the bottom corners.</p>
+          </div>
+          <div>
+            <div class="bs-scale-slider-wrap">
+              <input id="opt-popup-scale" type="range" min="85" max="145" step="5" value="100">
+              <span id="opt-popup-scale-val" class="bs-scale-val">100%</span>
             </div>
           </div>
         </div>

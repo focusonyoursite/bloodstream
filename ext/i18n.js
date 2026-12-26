@@ -2,8 +2,14 @@
 (function () {
   "use strict";
 
+  var MIN_POPUP_SCALE = 0.85;
+  var MAX_POPUP_SCALE = 1.45;
+  var SCALE_CACHE_KEY = "bs.popupScale";
+
   var DEFAULT_CONFIG = {
     daemonUrl: "http://127.0.0.1:7474",
+    autoStart: true,
+    popupScale: 1,
     preset: "best",
     connections: 8,
     fragments: 8,
@@ -22,6 +28,19 @@
     en: {
       brandName: "BLOODSTREAM",
       statusChecking: "Checking daemon",
+      statusStarting: "Starting local daemon...",
+      autoStartedOk: "Daemon started on port {port}",
+      setupAutoStartHint: "Enable 1-click auto-start:",
+      copySetupBtn: "Copy auto-start setup",
+      setupCmdCopied: "Setup command copied — paste in terminal once.",
+      autoStartLabel: "Auto-start daemon",
+      autoStartHint: "Automatically discover a free port (7474–7489) and start bloodstream serve via Native Messaging.",
+      autoStartOn: "Enabled",
+      autoStartOff: "Disabled",
+      nativeHostLabel: "Auto-start bridge",
+      nativeHostActive: "Installed (v{version})",
+      nativeHostMissing: "Not registered yet — run the 1-time setup command below.",
+      extIdLabel: "Extension ID",
       statusOnline: "Daemon online",
       statusOffline: "Daemon offline",
       settingsTitle: "Settings",
@@ -83,6 +102,9 @@
       themeLabel: "Theme",
       themeDark: "Dark",
       themeLight: "Light",
+      popupScaleLabel: "Popup scale",
+      popupScaleHint: "Scale popup width and content proportionally (85%–145%). You can also drag the bottom corners.",
+      resizeHandleTitle: "Drag to resize · Double-click to reset",
       saveBtn: "Save settings",
       savingBtn: "Saving...",
       resetBtn: "Reset defaults",
@@ -94,6 +116,19 @@
     nl: {
       brandName: "BLOODSTREAM",
       statusChecking: "Daemon controleren",
+      statusStarting: "Lokale daemon starten...",
+      autoStartedOk: "Daemon gestart op poort {port}",
+      setupAutoStartHint: "Activeer 1-klik auto-start:",
+      copySetupBtn: "Kopieer auto-start setup",
+      setupCmdCopied: "Setup-commando gekopieerd — plak eenmalig in terminal.",
+      autoStartLabel: "Daemon automatisch starten",
+      autoStartHint: "Zoekt automatisch een vrije poort (7474–7489) en start bloodstream serve via Native Messaging.",
+      autoStartOn: "Aan",
+      autoStartOff: "Uit",
+      nativeHostLabel: "Auto-start koppeling",
+      nativeHostActive: "Geïnstalleerd (v{version})",
+      nativeHostMissing: "Nog niet geregistreerd — draai onderstaand commando eenmalig.",
+      extIdLabel: "Extensie-ID",
       statusOnline: "Daemon online",
       statusOffline: "Daemon offline",
       settingsTitle: "Instellingen",
@@ -155,6 +190,9 @@
       themeLabel: "Thema",
       themeDark: "Donker",
       themeLight: "Licht",
+      popupScaleLabel: "Popup-schaal",
+      popupScaleHint: "Schaal popupbreedte en inhoud proportioneel (85%–145%). Je kunt ook aan de onderhoeken slepen.",
+      resizeHandleTitle: "Sleep om te schalen · Dubbelklik voor 100%",
       saveBtn: "Opslaan",
       savingBtn: "Opslaan...",
       resetBtn: "Standaardwaarden",
@@ -166,6 +204,19 @@
     zh: {
       brandName: "BLOODSTREAM",
       statusChecking: "正在检测守护进程",
+      statusStarting: "正在启动本地守护进程...",
+      autoStartedOk: "守护进程已在端口 {port} 启动",
+      setupAutoStartHint: "启用一键自动启动：",
+      copySetupBtn: "复制自动启动安装命令",
+      setupCmdCopied: "安装命令已复制，在终端运行一次即可。",
+      autoStartLabel: "自动启动守护进程",
+      autoStartHint: "自动探测空闲端口 (7474–7489) 并通过 Native Messaging 启动 bloodstream serve。",
+      autoStartOn: "开启",
+      autoStartOff: "关闭",
+      nativeHostLabel: "自动启动桥接",
+      nativeHostActive: "已安装 (v{version})",
+      nativeHostMissing: "尚未注册，请运行一次下方安装命令。",
+      extIdLabel: "扩展 ID",
       statusOnline: "守护进程在线",
       statusOffline: "守护进程离线",
       settingsTitle: "设置",
@@ -227,6 +278,9 @@
       themeLabel: "主题",
       themeDark: "深色",
       themeLight: "浅色",
+      popupScaleLabel: "弹窗缩放",
+      popupScaleHint: "按比例缩放弹窗宽度与内容（85%–145%），也可拖动底部边角调整。",
+      resizeHandleTitle: "拖动缩放 · 双击重置 100%",
       saveBtn: "保存设置",
       savingBtn: "保存中...",
       resetBtn: "恢复默认",
@@ -270,10 +324,29 @@
     }
   }
 
+  function clampScale(val) {
+    var n = parseFloat(val);
+    if (!isFinite(n)) return 1;
+    if (n < MIN_POPUP_SCALE) n = MIN_POPUP_SCALE;
+    if (n > MAX_POPUP_SCALE) n = MAX_POPUP_SCALE;
+    return Math.round(n * 100) / 100;
+  }
+
+  function applyPopupScale(scale) {
+    var s = clampScale(scale);
+    document.documentElement.style.setProperty("--popup-scale", String(s));
+    try {
+      window.localStorage.setItem(SCALE_CACHE_KEY, String(s));
+    } catch (_) {}
+    return s;
+  }
+
   function normalizeConfig(raw) {
     var cfg = Object.assign({}, DEFAULT_CONFIG, raw || {});
     var cleanUrl = normalizeDaemonUrl(cfg.daemonUrl);
     cfg.daemonUrl = cleanUrl || DEFAULT_CONFIG.daemonUrl;
+    cfg.autoStart = typeof cfg.autoStart === "boolean" ? cfg.autoStart : DEFAULT_CONFIG.autoStart;
+    cfg.popupScale = clampScale(cfg.popupScale);
     if (VALID_PRESETS.indexOf(cfg.preset) === -1) cfg.preset = DEFAULT_CONFIG.preset;
     if (VALID_BACKENDS.indexOf(cfg.httpBackend) === -1) cfg.httpBackend = DEFAULT_CONFIG.httpBackend;
     if (VALID_LANGS.indexOf(cfg.lang) === -1) cfg.lang = DEFAULT_CONFIG.lang;
@@ -340,6 +413,17 @@
     }
     parts.push(shellQuote(url));
     return parts.join(" ");
+  }
+
+  function buildNativeSetupCommand(extensionId) {
+    var id = typeof extensionId === "string" ? extensionId.trim() : "";
+    var isWin = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent || "");
+    var isFirefox = id.indexOf("@") !== -1;
+    var arg = isFirefox ? "--firefox-only" : (id || "<extension-id>");
+    if (isWin) {
+      return "ext\\install-native-host.bat " + arg;
+    }
+    return "./ext/install-native-host.sh " + arg;
   }
 
   function translate(lang, key, vars) {
@@ -498,11 +582,14 @@
     applyTranslations: applyTranslations,
     applyTheme: applyTheme,
     clampInt: clampInt,
+    clampScale: clampScale,
+    applyPopupScale: applyPopupScale,
     normalizeDaemonUrl: normalizeDaemonUrl,
     isHttpUrl: isHttpUrl,
     normalizeConfig: normalizeConfig,
     presetToPayload: presetToPayload,
     buildCliCommand: buildCliCommand,
+    buildNativeSetupCommand: buildNativeSetupCommand,
     loadConfig: loadConfig,
     saveConfig: saveConfig,
     sendRuntimeMessage: sendRuntimeMessage

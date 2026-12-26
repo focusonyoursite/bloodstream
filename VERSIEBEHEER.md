@@ -1,6 +1,6 @@
 # VERSIEBEHEER — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.1<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.2<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.2 (2026-12-26)
+- **Wat:** Automatische vrije-poort-fallback (`7474`–`7489`) in de Blood-daemon, MV3 `nativeMessaging` auto-start bridge met parallelle poort-discovery in de extensie, en proportioneel schaalbare extensie-popup (`85%`–`145%`).
+- **Waarom:** Voorkomen dat gebruikers `bloodstream serve` handmatig moeten starten of vastlopen op een bezette poort, en de popup op zowel compacte schermen als hoge-DPI monitors leesbaar en in verhouding houden.
+- **Hoe:** `ServerConfig.auto_port` + `bind_listener_with_fallback` in `pkg/server/lib.blood`; zero-dependency `ext/native-host/bdle_host.py` + `ext/install-native-host.sh`/`.bat` (Windows 11/WSL2 HKCU, Linux, macOS); parallelle `/api/health`-scan en auto-start/retry in `ext/background.js`; `--popup-scale` + `rem`-layout, onderhoek-sleepgrepen, sneltoetsen (`Ctrl/Cmd` + `+`/`-`/`0`) en een schaal-slider in *Settings*.
 
 ### v0.1.1 (2026-12-26)
 - **Wat:** Centrale versiesynchronisatie (`VERSIEBEHEER.md`, `scripts/version-targets.json`, `scripts/sync-version.mjs`) ingericht en alle applicatie-instanties verhoogd van `0.1.0` naar `0.1.1`.

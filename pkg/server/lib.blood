@@ -3,6 +3,44 @@ namespace server
 /// Package identifier for `pkg/server`.
 pub fn package_name() -> str { "server" }
 
+/// Maximum number of consecutive ports tried when `ServerConfig.auto_port` is enabled.
+pub const PORT_FALLBACK_SPAN: u16 = 16
+
+/// Bind a TCP listener on `bind_addr:preferred_port`, automatically advancing through
+/// up to `PORT_FALLBACK_SPAN` consecutive ports when `allow_fallback` is true.
+pub fn bind_listener_with_fallback(
+    bind_addr: u32,
+    display_host: str,
+    preferred_port: u16,
+    allow_fallback: bool,
+) -> (std.os.Fd, u16)
+    needs { std.sys.Net }
+    fails { model.AppError } {
+    let max_offset: u16 = if allow_fallback { PORT_FALLBACK_SPAN } else { 1u16 }
+    let last_err = ""
+    for offset in 0u16..max_offset {
+        if preferred_port > 65535u16 - offset {
+            break
+        }
+        let candidate = preferred_port + offset
+        match try http.listen_on(bind_addr, candidate) {
+            .Ok(fd) => return (move fd, candidate)
+            .Err(e) => {
+                last_err = e.kind.message()
+            }
+        }
+    }
+    if allow_fallback {
+        let max_candidate = if preferred_port <= 65535u16 - (PORT_FALLBACK_SPAN - 1u16) {
+            preferred_port + (PORT_FALLBACK_SPAN - 1u16)
+        } else {
+            65535u16
+        }
+        fail model.io_err("cannot bind ${display_host}:${preferred_port}-${max_candidate}: $last_err")
+    }
+    fail model.io_err("cannot bind ${display_host}:${preferred_port}: $last_err")
+}
+
 /// Parse an IPv4 bind address (`127.0.0.1`, `localhost`, `0.0.0.0`, or dotted-quad `a.b.c.d`)
 /// into host-byte-order `u32` matching `http.listen_on`.
 pub fn parse_bind_ipv4(host: str) -> u32 fails { model.AppError } {
@@ -86,10 +124,18 @@ pub fn serve(config: ServerConfig)
     let display_host = if config.host.trim().is_empty() { "0.0.0.0" } else { config.host.trim() }
     let self_exe = (try std.sys.Process.self_path()).ok() ?? ""
     let env_map = std.sys.Env.snapshot()
-    let listener = http.listen_on(bind_addr, config.port) catch {
-        e => fail model.io_err("cannot bind ${display_host}:${config.port}: ${e.kind.message()}")
-    }
+    let (listener, bound_port) = bind_listener_with_fallback(bind_addr, display_host, config.port, config.auto_port)?
     defer { std.sys.Net.close(move listener) ?? () }
+
+    let bound_cfg = ServerConfig {
+        host: config.host.clone(),
+        port: bound_port,
+        auto_port: config.auto_port,
+        web_dir: config.web_dir.clone(),
+        out_dir: config.out_dir.clone(),
+        net_cfg: config.net_cfg.clone(),
+        max_concurrent_jobs: config.max_concurrent_jobs,
+    }
 
     let shared_reg = new_job_registry()
     defer std.sync.Shared.release_mutex(move shared_reg)
@@ -97,9 +143,12 @@ pub fn serve(config: ServerConfig)
     let cancel_src = std.tasks.CancelSource.new()
     defer cancel_src.close()
     let cancel_tok = cancel_src.token()
-    let max_jobs = config.max_concurrent_jobs
+    let max_jobs = bound_cfg.max_concurrent_jobs
 
-    std.sys.Stdio.eprintln("bloodstream server listening on http://${display_host}:${config.port}")
+    if bound_port != config.port {
+        std.sys.Stdio.eprintln("bloodstream server: port ${config.port} busy, bound to http://${display_host}:${bound_port}")
+    }
+    std.sys.Stdio.eprintln("bloodstream server listening on http://${display_host}:${bound_port}")
 
     let serve_err: Option<model.AppError> = provide { std.sys.Signals.Live } {
         let signals = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term]) catch {
@@ -111,7 +160,7 @@ pub fn serve(config: ServerConfig)
             let worker = fork {
                 run_job_worker_shared(move shared_reg.share(), self_exe, max_jobs, cancel_tok)
             }
-            let err = serve_http_loop(listener, signals, config, env_map, shared_reg)
+            let err = serve_http_loop(listener, signals, bound_cfg, env_map, shared_reg)
             cancel_src.cancel()
             std.tasks.Task.join_ok(move worker)
             err

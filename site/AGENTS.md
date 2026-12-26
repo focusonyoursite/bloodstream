@@ -4,7 +4,7 @@ Generated deterministically from `site/data/content-blocks.json` via `node site/
 
 ## Verified Facts
 
-- Project: **Bloodstream Download Engine (bdle)** v`0.1.1` — © 2026 AI Hoort Erbij, MIT License
+- Project: **Bloodstream Download Engine (bdle)** v`0.1.2` — © 2026 AI Hoort Erbij, MIT License
 - Toolchain: Blood `v0.0.22`, Clang `21.1.8` (20,248 Blood LOC, 53 `.blood` files, 9.6 MiB native binary, 137/137 tests passing)
 - Independence: Bloodstream Download Engine (bdle) is an independent, open-source engineering showcase and benchmark for the Blood programming language (v0.0.22). It is not affiliated with or endorsed by Anomaly or blood-lang.org.
 - Static privacy: Zero server-side downloads, zero uploads, zero external CDNs. Splitscreen Lab analyzes local files via File API + WebCrypto SHA-256.

@@ -3,6 +3,7 @@
 
 var DEFAULT_SETTINGS = {
   daemonUrl: "http://127.0.0.1:7474",
+  autoStart: true,
   preset: "best",
   connections: 8,
   fragments: 8,
@@ -11,6 +12,11 @@ var DEFAULT_SETTINGS = {
   lang: "en",
   theme: "dark"
 };
+
+var NATIVE_HOST_NAME = "com.bdle.stream.host";
+var PORT_SCAN_START = 7474;
+var PORT_SCAN_END = 7489;
+var ensureDaemonPromise = null;
 
 var BADGE_ACCENT = "#f04862";
 var BADGE_OK = "#6cc08b";
@@ -77,6 +83,7 @@ function readSettings() {
     function finalize(res) {
       var cfg = Object.assign({}, DEFAULT_SETTINGS, res || {});
       cfg.daemonUrl = normalizeDaemonUrl(cfg.daemonUrl);
+      cfg.autoStart = typeof cfg.autoStart === "boolean" ? cfg.autoStart : DEFAULT_SETTINGS.autoStart;
       cfg.connections = clampInt(cfg.connections, 1, 16, DEFAULT_SETTINGS.connections);
       cfg.fragments = clampInt(cfg.fragments, 1, 16, DEFAULT_SETTINGS.fragments);
       resolve(cfg);
@@ -136,20 +143,258 @@ function fetchWithTimeout(url, options, timeoutMs) {
   });
 }
 
-async function checkHealth(overrideUrl) {
-  var cfg = await readSettings();
-  var daemonUrl = overrideUrl ? normalizeDaemonUrl(overrideUrl) : cfg.daemonUrl;
+function isLoopbackUrl(raw) {
+  if (typeof raw !== "string") return false;
+  try {
+    var parsed = new URL(raw.trim());
+    var host = (parsed.hostname || "").toLowerCase();
+    return host === "127.0.0.1" || host === "localhost";
+  } catch (_) {
+    return false;
+  }
+}
+
+function extractPort(raw, fallback) {
+  try {
+    var parsed = new URL(raw.trim());
+    if (parsed.port) {
+      var n = parseInt(parsed.port, 10);
+      if (n >= 1024 && n <= 65535) return n;
+    }
+    return parsed.protocol === "https:" ? 443 : 80;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function saveDaemonUrl(nextUrl) {
+  var clean = normalizeDaemonUrl(nextUrl);
+  return new Promise(function (resolve) {
+    try {
+      if (hasBrowserPromiseApi() && browser.storage && browser.storage.local) {
+        browser.storage.local.set({ daemonUrl: clean }).then(function () {
+          resolve(clean);
+        }, function () {
+          resolve(clean);
+        });
+        return;
+      }
+      chrome.storage.local.set({ daemonUrl: clean }, function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+        resolve(clean);
+      });
+    } catch (_) {
+      resolve(clean);
+    }
+  });
+}
+
+async function probeHealthUrl(daemonUrl, timeoutMs) {
   try {
     var resp = await fetchWithTimeout(
       daemonUrl + "/api/health",
       { method: "GET", cache: "no-store" },
-      2500
+      timeoutMs
     );
     if (!resp.ok) {
       return { ok: false, status: resp.status, error: "HTTP " + resp.status, daemonUrl: daemonUrl };
     }
     var data = await resp.json();
+    if (!data || data.status !== "ok" || data.engine !== "blood") {
+      return { ok: false, error: "Unexpected service on " + daemonUrl, daemonUrl: daemonUrl };
+    }
     return { ok: true, data: data, daemonUrl: daemonUrl };
+  } catch (err) {
+    var msg = err && err.name === "AbortError" ? "Timeout" : String(err && err.message ? err.message : err);
+    return { ok: false, offline: true, error: msg, daemonUrl: daemonUrl };
+  }
+}
+
+async function discoverRunningDaemon(preferredUrl) {
+  var primary = await probeHealthUrl(preferredUrl, 600);
+  if (primary.ok) {
+    return primary;
+  }
+  if (!isLoopbackUrl(preferredUrl)) {
+    return primary;
+  }
+  var candidates = [];
+  for (var p = PORT_SCAN_START; p <= PORT_SCAN_END; p += 1) {
+    var candidateUrl = "http://127.0.0.1:" + p;
+    if (candidateUrl !== preferredUrl) {
+      candidates.push(candidateUrl);
+    }
+  }
+  var results = await Promise.all(
+    candidates.map(function (url) {
+      return probeHealthUrl(url, 450);
+    })
+  );
+  for (var i = 0; i < results.length; i += 1) {
+    if (results[i] && results[i].ok) {
+      return results[i];
+    }
+  }
+  return primary;
+}
+
+function isMissingHostError(msg) {
+  var lower = String(msg || "").toLowerCase();
+  return (
+    lower.indexOf("native messaging host not found") !== -1 ||
+    lower.indexOf("no such native application") !== -1 ||
+    lower.indexOf("host is forbidden") !== -1 ||
+    lower.indexOf("access to the specified native messaging host") !== -1
+  );
+}
+
+function sendNativeHostMessage(message) {
+  return new Promise(function (resolve) {
+    var runtimeApi = getApi();
+    if (!runtimeApi || !runtimeApi.runtime || typeof runtimeApi.runtime.sendNativeMessage !== "function") {
+      resolve({ ok: false, nativeHostMissing: true, error: "nativeMessaging API unavailable" });
+      return;
+    }
+    try {
+      if (hasBrowserPromiseApi()) {
+        runtimeApi.runtime.sendNativeMessage(NATIVE_HOST_NAME, message).then(
+          function (res) {
+            resolve(res || { ok: false, error: "Empty native host response" });
+          },
+          function (err) {
+            var errMsg = String(err && err.message ? err.message : err);
+            resolve({
+              ok: false,
+              nativeHostMissing: isMissingHostError(errMsg),
+              error: errMsg
+            });
+          }
+        );
+        return;
+      }
+      chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, message, function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          var errMsg = String(chrome.runtime.lastError.message || "Native host error");
+          resolve({
+            ok: false,
+            nativeHostMissing: isMissingHostError(errMsg),
+            error: errMsg
+          });
+          return;
+        }
+        resolve(res || { ok: false, error: "Empty native host response" });
+      });
+    } catch (err) {
+      var excMsg = String(err && err.message ? err.message : err);
+      resolve({
+        ok: false,
+        nativeHostMissing: isMissingHostError(excMsg),
+        error: excMsg
+      });
+    }
+  });
+}
+
+async function ensureDaemonInternal(overrideUrl, opts) {
+  var cfg = await readSettings();
+  var targetUrl = overrideUrl ? normalizeDaemonUrl(overrideUrl) : cfg.daemonUrl;
+  var allowAutoStart = !(opts && opts.allowAutoStart === false);
+
+  var found = await discoverRunningDaemon(targetUrl);
+  if (found.ok) {
+    var portChanged = found.daemonUrl !== cfg.daemonUrl;
+    if (portChanged && !overrideUrl) {
+      await saveDaemonUrl(found.daemonUrl);
+    } else if (found.daemonUrl !== targetUrl && isLoopbackUrl(targetUrl)) {
+      await saveDaemonUrl(found.daemonUrl);
+    }
+    return {
+      ok: true,
+      data: found.data,
+      daemonUrl: found.daemonUrl,
+      portChanged: portChanged,
+      autoStarted: false
+    };
+  }
+
+  if (allowAutoStart && cfg.autoStart && isLoopbackUrl(targetUrl)) {
+    var preferredPort = extractPort(targetUrl, PORT_SCAN_START);
+    var hostRes = await sendNativeHostMessage({
+      action: "ensure_daemon",
+      preferred_port: preferredPort
+    });
+    if (hostRes && hostRes.ok && hostRes.url) {
+      var activeUrl = normalizeDaemonUrl(hostRes.url);
+      await saveDaemonUrl(activeUrl);
+      return {
+        ok: true,
+        data: {
+          status: "ok",
+          version: hostRes.version ? String(hostRes.version) : "",
+          engine: hostRes.engine ? String(hostRes.engine) : "blood",
+          port: hostRes.port
+        },
+        daemonUrl: activeUrl,
+        portChanged: activeUrl !== targetUrl,
+        autoStarted: Boolean(hostRes.started)
+      };
+    }
+    return {
+      ok: false,
+      offline: true,
+      nativeHostMissing: Boolean(hostRes && hostRes.nativeHostMissing),
+      hostCode: hostRes && hostRes.code ? String(hostRes.code) : "",
+      error: (hostRes && hostRes.error) ? String(hostRes.error) : (found.error || "Daemon unreachable"),
+      daemonUrl: targetUrl
+    };
+  }
+
+  return {
+    ok: false,
+    offline: true,
+    nativeHostMissing: false,
+    error: found.error || "Daemon unreachable",
+    daemonUrl: targetUrl
+  };
+}
+
+function ensureDaemon(overrideUrl, opts) {
+  if (ensureDaemonPromise) {
+    return ensureDaemonPromise;
+  }
+  ensureDaemonPromise = ensureDaemonInternal(overrideUrl, opts).finally(function () {
+    ensureDaemonPromise = null;
+  });
+  return ensureDaemonPromise;
+}
+
+async function checkHealth(overrideUrl, allowAutoStart) {
+  return ensureDaemon(overrideUrl, { allowAutoStart: allowAutoStart !== false });
+}
+
+async function postDownloadOnce(daemonUrl, body) {
+  try {
+    var resp = await fetchWithTimeout(
+      daemonUrl + "/api/download",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      },
+      6000
+    );
+    var data = null;
+    try {
+      data = await resp.json();
+    } catch (_) {}
+
+    if (!resp.ok) {
+      var serverErr = data && (data.error || data.message)
+        ? String(data.error || data.message)
+        : "HTTP " + resp.status;
+      return { ok: false, status: resp.status, error: serverErr, daemonUrl: daemonUrl };
+    }
+    return { ok: true, data: data || {}, daemonUrl: daemonUrl };
   } catch (err) {
     var msg = err && err.name === "AbortError" ? "Timeout" : String(err && err.message ? err.message : err);
     return { ok: false, offline: true, error: msg, daemonUrl: daemonUrl };
@@ -188,32 +433,28 @@ async function sendDownload(payload) {
       : (cfg.outputTemplate || "")
   };
 
-  try {
-    var resp = await fetchWithTimeout(
-      daemonUrl + "/api/download",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      },
-      6000
-    );
-    var data = null;
-    try {
-      data = await resp.json();
-    } catch (_) {}
-
-    if (!resp.ok) {
-      var serverErr = data && (data.error || data.message)
-        ? String(data.error || data.message)
-        : "HTTP " + resp.status;
-      return { ok: false, status: resp.status, error: serverErr, daemonUrl: daemonUrl };
-    }
-    return { ok: true, data: data || {}, daemonUrl: daemonUrl };
-  } catch (err) {
-    var msg = err && err.name === "AbortError" ? "Timeout" : String(err && err.message ? err.message : err);
-    return { ok: false, offline: true, error: msg, daemonUrl: daemonUrl };
+  var firstAttempt = await postDownloadOnce(daemonUrl, body);
+  if (!firstAttempt.offline) {
+    return firstAttempt;
   }
+
+  var ensured = await ensureDaemon(daemonUrl, { allowAutoStart: true });
+  if (!ensured.ok) {
+    return {
+      ok: false,
+      offline: true,
+      nativeHostMissing: Boolean(ensured.nativeHostMissing),
+      error: ensured.error || firstAttempt.error,
+      daemonUrl: daemonUrl
+    };
+  }
+
+  var retry = await postDownloadOnce(ensured.daemonUrl, body);
+  if (retry.ok) {
+    retry.autoStarted = Boolean(ensured.autoStarted);
+    retry.portChanged = Boolean(ensured.portChanged);
+  }
+  return retry;
 }
 
 function isValidTabId(tabId) {
@@ -805,11 +1046,13 @@ var api = getApi();
 api.runtime.onInstalled.addListener(function () {
   registerContextMenus();
   reconcilePersistedBadges();
+  ensureDaemon(null, { allowAutoStart: true }).catch(function () {});
 });
 
 api.runtime.onStartup.addListener(function () {
   registerContextMenus();
   reconcilePersistedBadges();
+  ensureDaemon(null, { allowAutoStart: true }).catch(function () {});
 });
 
 if (api.alarms && api.alarms.onAlarm && typeof api.alarms.onAlarm.addListener === "function") {
@@ -867,7 +1110,19 @@ api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !msg.type) return false;
 
   if (msg.type === "CHECK_HEALTH") {
-    checkHealth(msg.daemonUrl).then(sendResponse);
+    checkHealth(msg.daemonUrl, msg.allowAutoStart !== false).then(sendResponse);
+    return true;
+  }
+
+  if (msg.type === "CHECK_NATIVE_HOST") {
+    sendNativeHostMessage({ action: "ping" }).then(function (res) {
+      sendResponse({
+        ok: Boolean(res && res.ok),
+        hostVersion: res && res.host_version ? String(res.host_version) : "",
+        nativeHostMissing: Boolean(res && res.nativeHostMissing),
+        error: res && res.error ? String(res.error) : ""
+      });
+    });
     return true;
   }
 

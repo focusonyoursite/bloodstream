@@ -152,6 +152,7 @@ pub struct ApiErrorBody {
 pub struct ServerConfig {
     pub host: str = "127.0.0.1"
     pub port: u16 = 7474
+    pub auto_port: bool = true
     pub web_dir: str = "site"
     pub out_dir: str = "."
     pub net_cfg: net.NetConfig = net.NetConfig.default()

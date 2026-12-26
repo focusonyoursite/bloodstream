@@ -14,6 +14,27 @@ test "parse_bind_ipv4 handles loopback, any, dotted quads, and rejects bad hosts
     assert (try parse_bind_ipv4("127.0.0.1:7474")).is_err()
 }
 
+test "bind_listener_with_fallback skips occupied loopback port" {
+    provide { std.sys.Host } {
+        let (fd1, p1) = bind_listener_with_fallback(http.LOOPBACK, "127.0.0.1", 17474u16, true)?
+        defer { std.sys.Net.close(move fd1) ?? () }
+
+        let strict_failed = match try bind_listener_with_fallback(http.LOOPBACK, "127.0.0.1", p1, false) {
+            .Ok((extra_fd, _)) => {
+                std.sys.Net.close(move extra_fd) ?? ()
+                false
+            }
+            .Err(_) => true
+        }
+        assert strict_failed
+
+        let (fd2, p2) = bind_listener_with_fallback(http.LOOPBACK, "127.0.0.1", p1, true)?
+        defer { std.sys.Net.close(move fd2) ?? () }
+
+        assert p2 != p1 && p2 > p1
+    }
+}
+
 test "mime_type_for_path maps all supported web extensions" {
     assert mime_type_for_path("index.html") == "text/html; charset=utf-8"
     assert mime_type_for_path("home.CSS") == "text/css; charset=utf-8"

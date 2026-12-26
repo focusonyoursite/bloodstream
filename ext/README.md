@@ -4,7 +4,19 @@ Zero-bloat browser extension for the **Bloodstream Download Engine (`bdle`)** on
 
 If the daemon is offline, the popup keeps **Copy CLI command** and **Open Web App** immediately available.
 
-## Start the Local Daemon
+## Auto-Start & Free-Port Discovery (1-Time Setup)
+
+The extension automatically scans ports `7474`–`7489` in parallel when the remembered port is unreachable, and updates its saved daemon URL automatically. `bloodstream serve` also falls back to the next free consecutive port (`7474`–`7489`) when the preferred port is occupied.
+
+To let the extension silently auto-start `bloodstream serve` via MV3 `nativeMessaging` (`com.bdle.stream.host`), register the zero-dependency Python 3 host once:
+
+- **Windows 11 + WSL2** (from Windows Terminal / PowerShell): `ext\install-native-host.bat <chrome-extension-id>`
+- **Linux / macOS / inside WSL2**: `./ext/install-native-host.sh <chrome-extension-id>` (or `--firefox-only` for Firefox)
+- **Uninstall**: `./ext/install-native-host.sh --uninstall`
+
+The popup and **Options** page include a one-click **Copy auto-start setup** button pre-filled with your extension ID whenever the bridge is not yet registered.
+
+## Start the Local Daemon Manually
 
 ```sh
 bloodstream serve --port 7474
@@ -33,7 +45,8 @@ Note: Temporary add-ons in Firefox remain loaded until the browser restarts.
 
 - `activeTab` and `scripting`: read detected media on the active tab when opening the popup.
 - `contextMenus`: add right-click **Send to Bloodstream** actions for pages, links, videos, and audio.
-- `storage`: persist daemon URL, preset, connections, fragments, HTTP backend, output template, language, and theme in local browser storage.
+- `nativeMessaging`: invoke the local `com.bdle.stream.host` stdio bridge (`ping` and `ensure_daemon` only) to auto-start `bloodstream serve` on a free loopback port.
+- `storage`: persist daemon URL, auto-start toggle, preset, connections, fragments, HTTP backend, output template, language, and theme in local browser storage.
 - `clipboardWrite`: copy the generated `bloodstream` CLI command.
 - `alarms`: restore detected stream count badges reliably after status flashes across MV3 service worker suspension.
 - Host access is restricted to `http://127.0.0.1/*` and `http://localhost/*`.
@@ -45,6 +58,8 @@ Note: Temporary add-ons in Firefox remain loaded until the browser restarts.
 | `manifest.json` | Chrome / Edge / Brave MV3 manifest (`background.service_worker`) |
 | `manifest.firefox.json` | Firefox MV3 manifest (`background.scripts` + `gecko` settings) |
 | `build-firefox.sh` | Copies extension files + `manifest.firefox.json` into `ext/dist-firefox/` |
+| `native-host/bdle_host.py` | Zero-dependency Python 3 MV3 Native Messaging host (free-port discovery + detached auto-start) |
+| `install-native-host.sh` / `.bat` | One-time user-scope installer for Windows 11/WSL2, Linux, and macOS |
 | `background.js` | Context menus, daemon health/download API bridge, tab badge count |
 | `content.js` | Lightweight DOM and inline manifest detector (`GET_MEDIA`) |
 | `popup.html` / `popup.css` / `popup.js` | `360px` Bloodstream popup UI |

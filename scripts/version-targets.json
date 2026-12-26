@@ -42,6 +42,13 @@
       "expectedMatches": 1
     },
     {
+      "file": "ext/native-host/bdle_host.py",
+      "type": "line-tag",
+      "description": "Native Messaging Host version constant",
+      "pattern": "(HOST_VERSION = \")(\\d+\\.\\d+\\.\\d+)(\"  # @bdle:version)",
+      "expectedMatches": 1
+    },
+    {
       "file": "site/data/content-blocks.json",
       "type": "json-key",
       "description": "GEO single source of truth meta.version",

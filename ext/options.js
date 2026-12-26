@@ -24,6 +24,75 @@
   //     }
   //   }
   var optionsState = { phase: "loading" };
+  var nativeHostState = { status: "checking", version: "", error: "" };
+
+  function getRuntimeId() {
+    try {
+      if (typeof browser !== "undefined" && browser && browser.runtime && browser.runtime.id) {
+        return String(browser.runtime.id);
+      }
+      if (typeof chrome !== "undefined" && chrome && chrome.runtime && chrome.runtime.id) {
+        return String(chrome.runtime.id);
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function renderNativeHostStatus(lang) {
+    var extId = getRuntimeId();
+    var idEl = qs("opt-ext-id");
+    if (idEl) idEl.textContent = extId || "-";
+    var cmdEl = qs("opt-setup-cmd");
+    if (cmdEl) cmdEl.value = BS.buildNativeSetupCommand(extId);
+
+    if (nativeHostState.status === "checking") {
+      setStatusEl("native-host-status", BS.t(lang, "statusChecking"), "");
+    } else if (nativeHostState.status === "ok") {
+      setStatusEl(
+        "native-host-status",
+        BS.t(lang, "nativeHostActive", { version: nativeHostState.version || "?" }),
+        "ok"
+      );
+    } else {
+      setStatusEl("native-host-status", BS.t(lang, "nativeHostMissing"), "");
+    }
+  }
+
+  function checkNativeHost() {
+    nativeHostState = { status: "checking", version: "", error: "" };
+    if (optionsState.phase === "ready") renderNativeHostStatus(optionsState.draft.lang);
+    BS.sendRuntimeMessage({ type: "CHECK_NATIVE_HOST" }).then(function (res) {
+      if (res && res.ok) {
+        nativeHostState = { status: "ok", version: res.hostVersion || "", error: "" };
+      } else {
+        nativeHostState = { status: "missing", version: "", error: (res && res.error) || "" };
+      }
+      if (optionsState.phase === "ready") renderNativeHostStatus(optionsState.draft.lang);
+    });
+  }
+
+  function copySetupText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "readonly");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(area);
+        if (ok) resolve();
+        else reject(new Error("copy failed"));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
 
   function qs(id) {
     return document.getElementById(id);
@@ -36,6 +105,8 @@
   function draftFromConfig(c) {
     return {
       daemonUrl: c.daemonUrl,
+      autoStart: c.autoStart !== false,
+      popupScale: BS.clampScale(c.popupScale),
       preset: c.preset,
       connections: String(c.connections),
       fragments: String(c.fragments),
@@ -59,6 +130,8 @@
 
   function computeDirty(persisted, draft) {
     if (draft.daemonUrl.trim() !== persisted.daemonUrl) return true;
+    if (Boolean(draft.autoStart) !== Boolean(persisted.autoStart)) return true;
+    if (BS.clampScale(draft.popupScale) !== BS.clampScale(persisted.popupScale)) return true;
     if (draft.preset !== persisted.preset) return true;
     if (String(draft.connections).trim() !== String(persisted.connections)) return true;
     if (String(draft.fragments).trim() !== String(persisted.fragments)) return true;
@@ -143,6 +216,7 @@
       setDisabledById("opt-connections", true);
       setDisabledById("opt-fragments", true);
       setDisabledById("opt-template", true);
+      setDisabledById("opt-popup-scale", true);
       setDisabledById("test-conn-btn", true);
       setDisabledById("save-btn", true);
       setDisabledById("reset-btn", true);
@@ -171,11 +245,17 @@
     var connInput = qs("opt-connections");
     var fragInput = qs("opt-fragments");
     var tplInput = qs("opt-template");
+    var scaleInput = qs("opt-popup-scale");
+    var scaleVal = qs("opt-popup-scale-val");
+    var scalePct = String(Math.round(BS.clampScale(draft.popupScale) * 100));
     if (urlInput && urlInput.value !== draft.daemonUrl) urlInput.value = draft.daemonUrl;
     if (connInput && connInput.value !== draft.connections) connInput.value = draft.connections;
     if (fragInput && fragInput.value !== draft.fragments) fragInput.value = draft.fragments;
     if (tplInput && tplInput.value !== draft.outputTemplate) tplInput.value = draft.outputTemplate;
+    if (scaleInput && scaleInput.value !== scalePct) scaleInput.value = scalePct;
+    if (scaleVal) scaleVal.textContent = scalePct + "%";
 
+    updateSegmented("data-autostart-btn", draft.autoStart ? "on" : "off");
     updateSegmented("data-preset-btn", draft.preset);
     updateSegmented("data-backend-btn", draft.httpBackend);
     updateSegmented("data-lang-btn", lang);
@@ -186,9 +266,11 @@
     setDisabledById("opt-connections", formDisabled);
     setDisabledById("opt-fragments", formDisabled);
     setDisabledById("opt-template", formDisabled);
+    setDisabledById("opt-popup-scale", formDisabled);
     setDisabledById("test-conn-btn", formDisabled);
     setDisabledById("save-btn", formDisabled);
     setDisabledById("reset-btn", formDisabled);
+    setDisabledList("[data-autostart-btn]", formDisabled);
     setDisabledList("[data-preset-btn]", formDisabled);
     setDisabledList("[data-backend-btn]", formDisabled);
     setDisabledList("[data-opt-lang]", formDisabled);
@@ -217,6 +299,7 @@
 
     renderConnStatus(lang, optionsState.connTest);
     renderSaveStatus(lang, optionsState.saveStatus);
+    renderNativeHostStatus(lang);
   }
 
   function invalidateConnTestIfUrlChanged() {
@@ -305,10 +388,16 @@
 
       if (res && res.ok) {
         var d = res.data || {};
+        var activeUrl = res.daemonUrl ? BS.normalizeDaemonUrl(res.daemonUrl) : cleanUrl;
+        if (activeUrl && activeUrl !== cleanUrl) {
+          optionsState.draft.daemonUrl = activeUrl;
+          optionsState.persisted.daemonUrl = activeUrl;
+          optionsState.dirty = computeDirty(optionsState.persisted, optionsState.draft);
+        }
         optionsState.connTest = {
           phase: "ok",
           reqSeq: seq,
-          url: cleanUrl,
+          url: activeUrl || cleanUrl,
           info: {
             version: d.version ? String(d.version) : "?",
             engine: d.engine ? String(d.engine) : "blood",
@@ -328,6 +417,7 @@
         };
       }
       render();
+      checkNativeHost();
     });
   }
 
@@ -337,10 +427,12 @@
     var connInput = qs("opt-connections");
     var fragInput = qs("opt-fragments");
     var tplInput = qs("opt-template");
+    var scaleInput = qs("opt-popup-scale");
     if (urlInput) optionsState.draft.daemonUrl = urlInput.value;
     if (connInput) optionsState.draft.connections = connInput.value;
     if (fragInput) optionsState.draft.fragments = fragInput.value;
     if (tplInput) optionsState.draft.outputTemplate = tplInput.value;
+    if (scaleInput) optionsState.draft.popupScale = BS.clampScale(Number(scaleInput.value) / 100);
     optionsState.dirty = computeDirty(optionsState.persisted, optionsState.draft);
   }
 
@@ -360,6 +452,8 @@
 
     var next = {
       daemonUrl: cleanUrl,
+      autoStart: Boolean(optionsState.draft.autoStart),
+      popupScale: BS.clampScale(optionsState.draft.popupScale),
       preset: optionsState.draft.preset,
       connections: BS.clampInt(optionsState.draft.connections, 1, 16, BS.DEFAULT_CONFIG.connections),
       fragments: BS.clampInt(optionsState.draft.fragments, 1, 16, BS.DEFAULT_CONFIG.fragments),
@@ -387,6 +481,7 @@
       optionsState.saveStatus = { key: "savedOk", kind: "ok" };
       optionsState.connTest = nextConnTest;
       render();
+      checkNativeHost();
     });
   }
 
@@ -412,6 +507,7 @@
       optionsState.saveStatus = { key: "resetOk", kind: "ok" };
       optionsState.connTest = makeIdleConnTest(connTestSeqCounter);
       render();
+      checkNativeHost();
     });
   }
 
@@ -450,6 +546,33 @@
     if (tplInput) {
       tplInput.addEventListener("input", function () {
         updateDraftField("outputTemplate", tplInput.value);
+      });
+    }
+
+    var scaleInput = qs("opt-popup-scale");
+    if (scaleInput) {
+      scaleInput.addEventListener("input", function () {
+        updateDraftField("popupScale", BS.clampScale(Number(scaleInput.value) / 100));
+      });
+    }
+
+    var autoBtns = document.querySelectorAll("[data-autostart-btn]");
+    for (var a = 0; a < autoBtns.length; a++) {
+      autoBtns[a].addEventListener("click", function () {
+        updateDraftField("autoStart", this.getAttribute("data-autostart-btn") === "on");
+      });
+    }
+
+    var copySetupBtn = qs("opt-copy-setup-btn");
+    if (copySetupBtn) {
+      copySetupBtn.addEventListener("click", function () {
+        if (optionsState.phase !== "ready") return;
+        var cmd = BS.buildNativeSetupCommand(getRuntimeId());
+        copySetupText(cmd).then(function () {
+          setStatusEl("native-host-status", BS.t(optionsState.draft.lang, "setupCmdCopied"), "ok");
+        }).catch(function () {
+          setStatusEl("native-host-status", BS.t(optionsState.draft.lang, "copyError"), "error");
+        });
       });
     }
 
@@ -514,6 +637,7 @@
         connTest: makeIdleConnTest(connTestSeqCounter)
       };
       render();
+      checkNativeHost();
     });
   }
 

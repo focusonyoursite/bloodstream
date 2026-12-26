@@ -1674,7 +1674,7 @@
     }
     if (state.daemon.status === "connected") {
       els.daemonMsg.textContent = t("daemonConnectedNote", {
-        version: (state.daemon.info && state.daemon.info.version) || window.BDLE_VERSION || "0.1.1", // @bdle:version
+        version: (state.daemon.info && state.daemon.info.version) || window.BDLE_VERSION || "0.1.2", // @bdle:version
         engine: (state.daemon.info && state.daemon.info.engine) || "blood"
       });
       els.daemonMsg.className = "daemon-popover-msg is-ok";
