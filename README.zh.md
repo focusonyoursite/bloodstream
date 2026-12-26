@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/bloodstream-light.svg">
-    <img alt="Bloodstream" src="docs/assets/bloodstream-dark.svg" width="440">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/bloodstream-lockup-light.svg">
+    <img alt="Bloodstream Download Engine" src="docs/assets/bloodstream-lockup-dark.svg" width="480">
   </picture>
 </p>
 
 <p align="center">
-  <strong>用于测试与展示 Blood 编程语言 (v0.0.22) 的开放协议并行媒体引擎。</strong>
+  <strong>用于测试与展示 Blood 编程语言 (v0.0.22) 的开放协议并行下载引擎 (Bloodstream Download Engine / bdle)。</strong>
 </p>
 
 <p align="center">
@@ -14,9 +14,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md">文档</a> ·
-  <a href="site/docs/index.html">交互文档门户</a> ·
-  <a href="site/app/index.html">Web 应用</a> ·
+  <a href="https://bdle.stream">bdle.stream</a> ·
+  <a href="https://bdle.stream/docs/">交互文档</a> ·
+  <a href="https://bdle.stream/app/">Web 应用</a> ·
+  <a href="docs/README.md">文档索引</a> ·
   <a href="ext/README.md">浏览器扩展</a> ·
   <a href="bench/README.md">基准测试</a> ·
   <a href="SECURITY.md">安全策略</a> ·
@@ -26,12 +27,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-stream-light.svg">
-    <img alt="Bloodstream 并行 byte-range 流引擎与单通道对比" src="docs/assets/hero-stream-dark.svg" width="960">
+    <img alt="Bloodstream Download Engine (bdle) 并行 byte-range 下载引擎与单通道对比" src="docs/assets/hero-stream-dark.svg" width="960">
   </picture>
 </p>
 
 > [!IMPORTANT]
-> **语言展示与合规声明：** Bloodstream 是一个独立的开源工程展示项目，旨在测试和评估 **Blood** 编程语言（`v0.0.22`）的实际性能。本项目与 Anomaly 或 `blood-lang.org` 无关。核心引擎仅实现开放 Web 协议（HTTP Byte-Range、HLS M3U8、DASH MPD、HTML5/OpenGraph/JSON-LD），严格拒绝 DRM 流且不包含任何第三方平台解析器。静态网站不会抓取、中继或存储外部媒体。用户需自行确保在本地使用符合所在地区的版权法与服务条款。详见 [NOTICE](NOTICE)。
+> **语言展示与合规声明：** Bloodstream Download Engine (`bdle`, [bdle.stream](https://bdle.stream)) 是一个独立的开源工程展示项目，旨在测试和评估 **Blood** 编程语言（`v0.0.22`）的实际性能。本项目与 Anomaly 或 `blood-lang.org` 无关。核心引擎仅实现开放 Web 协议（HTTP Byte-Range、HLS M3U8、DASH MPD、HTML5/OpenGraph/JSON-LD），严格拒绝 DRM 流且不包含任何第三方平台解析器。静态网站不会抓取、中继或存储外部媒体。用户需自行确保在本地使用符合所在地区的版权法与服务条款。详见 [NOTICE](NOTICE)。
 
 > [!WARNING]
 > **Blood `v0.0.22` 仍处于早期 pre-alpha 阶段。** 其内置 TLS 1.3 与加密实现尚未经过安全审计。遇到 TLS 1.2 站点、代理或严格证书校验时，Bloodstream 会自动或通过 `--http-backend curl` 回退到 `/usr/bin/curl`。
@@ -116,7 +117,7 @@ blood build bloodstream.main -o ./bloodstream
 ./bloodstream serve --port 7474 --web-dir site --out-dir ./downloads
 ```
 
-访问地址：
+访问地址（亦可直接访问静态在线展示站 [https://bdle.stream](https://bdle.stream)）：
 - 项目主页与 WebGL2 分屏实验室：`http://127.0.0.1:7474/home`
 - Web 应用 / PWA：`http://127.0.0.1:7474/app/`（未启动服务时支持离线演示模式）
 - 交互文档门户：`http://127.0.0.1:7474/docs/`

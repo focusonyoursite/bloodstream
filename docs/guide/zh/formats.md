@@ -2,7 +2,7 @@
 
 [文档](../../README.md) · [English](../en/formats.md) | [Nederlands](../nl/formats.md) | **简体中文**
 
-规则对应 `pkg/cli/format_select.blood` 与 `pkg/cli/template.blood`。可在 [site/docs/index.html](../../../site/docs/index.html) 中交互式实时测试。
+规则对应 `pkg/cli/format_select.blood` 与 `pkg/cli/template.blood`。可在 [bdle.stream/docs/](https://bdle.stream/docs/) 或 [site/docs/index.html](../../../site/docs/index.html) 中交互式实时测试。
 
 ## 格式选择 DSL（`-f`）
 

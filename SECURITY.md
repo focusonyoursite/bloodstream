@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Bloodstream targets Blood `0.0.22`. Security fixes land on the `master` branch.
+Bloodstream Download Engine (`bdle`, [https://bdle.stream](https://bdle.stream)) targets Blood `0.0.22`. Security fixes land on the `master` branch.
 
 ## Built-In Protections
 

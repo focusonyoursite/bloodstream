@@ -1,6 +1,6 @@
 # Benchmarks
 
-Reproducible local benchmarks for `bloodstream`. All tests run against a local loopback server (`127.0.0.1`) so results are unaffected by external network variance.
+Reproducible local benchmarks for **Bloodstream Download Engine (`bdle`, [https://bdle.stream](https://bdle.stream))**. All tests run against a local loopback server (`127.0.0.1`) so results are unaffected by external network variance.
 
 ## Methodology
 

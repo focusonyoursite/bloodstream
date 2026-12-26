@@ -2,7 +2,7 @@
 
 [Docs](../../README.md) · **English** | [Nederlands](../nl/server-api.md) | [简体中文](../zh/server-api.md)
 
-`bloodstream serve` starts a native Blood HTTP server (`pkg/server`) powering the GUI/PWA (`site/app/`) and the Manifest V3 browser extension (`ext/`). Contract defined in [design-spec.md](../../design-spec.md#8-local-server-api-contract-bloodstream-serve).
+`bloodstream serve` starts a native Blood HTTP server (`pkg/server`) powering the **Bloodstream Download Engine (`bdle`)** GUI/PWA (`site/app/`, hosted in Demo Mode at [bdle.stream/app/](https://bdle.stream/app/)) and the Manifest V3 browser extension (`ext/`). Contract defined in [design-spec.md](../../design-spec.md#8-local-server-api-contract-bloodstream-serve).
 
 ## Starting the Server
 

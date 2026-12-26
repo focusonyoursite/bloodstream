@@ -931,7 +931,7 @@
    * ========================================================================= */
   var SURFACES = {
     cli: { path: "bloodstream", copy: "bloodstream -N 8 https://stream.example.org/hls/master.m3u8", href: "./docs/", label: "surf.cli.open" },
-    gui: { path: "site/app/index.html", copy: "bloodstream serve --host 127.0.0.1 --port 7474", href: "./app/", label: "surf.gui.open" },
+    gui: { path: "bdle.stream/app/", copy: "bloodstream serve --host 127.0.0.1 --port 7474", href: "./app/", label: "surf.gui.open" },
     ext: { path: "ext/manifest.json", copy: "bloodstream serve --port 7474", href: "./docs/#clients", label: "surf.ext.open" },
     api: { path: "http://127.0.0.1:7474/api/*", copy: "curl -s http://127.0.0.1:7474/api/health", href: "./docs/#server-api", label: "surf.api.open" }
   };

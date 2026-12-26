@@ -1,8 +1,8 @@
-# Bloodstream Documentation
+# Bloodstream Download Engine (`bdle`) Documentation
 
-Structured documentation for the native Bloodstream CLI, local HTTP server, GUI/PWA, and Manifest V3 browser extension.
+Structured documentation for the native Bloodstream Download Engine (`bdle`) CLI, local HTTP server, GUI/PWA, and Manifest V3 browser extension. Live showcase: [bdle.stream](https://bdle.stream).
 
-For an interactive format selector sandbox, template playground, live CLI builder, and daemon tester, open [site/docs/index.html](../site/docs/index.html) (or `http://127.0.0.1:7474/docs/` while running `bloodstream serve`).
+For an interactive format selector sandbox, template playground, live CLI builder, and daemon tester, open [bdle.stream/docs/](https://bdle.stream/docs/), [site/docs/index.html](../site/docs/index.html), or `http://127.0.0.1:7474/docs/` while running `bloodstream serve`.
 
 ## Guides
 
@@ -20,7 +20,9 @@ For an interactive format selector sandbox, template playground, live CLI builde
 
 - [Design Specification](design-spec.md): visual tokens, typography, ink filters, theme/language keys, asset map, and API contract.
 - [Architecture Decision Log](decisions.md): key engineering decisions and rationale.
-- [Interactive Docs Portal](../site/docs/index.html): live browser-based reference and sandboxes.
+- [Live Site (bdle.stream)](https://bdle.stream): WebGL2 Splitscreen Lab and showcase homepage.
+- [Interactive Docs Portal](https://bdle.stream/docs/): live browser-based reference and sandboxes (local copy: [site/docs/index.html](../site/docs/index.html)).
+- [Web App / PWA](https://bdle.stream/app/): static workbench with offline Demo Mode and CLI export.
 - [Benchmark Suite](../bench/README.md): reproducible measurement scripts and neutral baseline definitions.
 - [Examples](../examples/README.md): sample config file, URL list, and `curl` API script.
 - [Security Policy](../SECURITY.md): built-in API/SSRF/DRM protections, Blood `v0.0.22` TLS notice, and vulnerability reporting.
@@ -30,7 +32,8 @@ For an interactive format selector sandbox, template playground, live CLI builde
 
 Vector assets under [assets/](assets/) ship in paired dark and light themes for GitHub `<picture>` embeds:
 
-- `assets/bloodstream-dark.svg` / `assets/bloodstream-light.svg`: wordmark
+- `assets/bloodstream-lockup-dark.svg` / `assets/bloodstream-lockup-light.svg`: primary pure-vector lockup (`Outfit 700` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`; hero, `.bs-brand`, footer, README, extension, OG-card)
+- `assets/bloodstream-dark.svg` / `assets/bloodstream-light.svg`: compact lockup without subtitle (`Outfit 700`)
 - `assets/hero-stream-dark.svg` / `assets/hero-stream-light.svg`: animated parallel stream explainer
 - `assets/bench-compare-dark.svg` / `assets/bench-compare-light.svg`: animated benchmark bars
 - `assets/architecture-dark.svg` / `assets/architecture-light.svg`: animated architecture flow

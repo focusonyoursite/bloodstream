@@ -5,20 +5,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07080b">
-  <title>Bloodstream: Open-protocol media engine in Blood</title>
+  <title>Bloodstream Download Engine (bdle): Open-protocol download engine in Blood</title>
+  <link rel="canonical" href="https://bdle.stream/">
   <meta name="description"
-    content="Open-protocol parallel media engine showcasing the Blood programming language. Client-side splitscreen lab, zero server uploads, zero external CDNs.">
-  <meta property="og:title" content="Bloodstream">
+    content="Bloodstream Download Engine (bdle): open-protocol parallel download engine showcasing the Blood programming language. Client-side splitscreen lab, zero server uploads, zero external CDNs.">
+  <meta property="og:site_name" content="Bloodstream Download Engine (bdle)">
+  <meta property="og:url" content="https://bdle.stream/">
+  <meta property="og:title" content="Bloodstream Download Engine (bdle)">
   <meta property="og:description"
-    content="Open-protocol parallel media engine showcasing the Blood programming language.">
+    content="Open-protocol parallel download engine showcasing the Blood programming language (bdle.stream).">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="./assets/icons/og-card.png">
+  <meta property="og:image" content="https://bdle.stream/assets/icons/og-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Bloodstream">
-  <meta name="twitter:description" content="Open-protocol parallel media engine showcasing the Blood programming language.">
-  <meta name="twitter:image" content="./assets/icons/og-card.png">
+  <meta name="twitter:title" content="Bloodstream Download Engine (bdle)">
+  <meta name="twitter:description" content="Open-protocol parallel download engine showcasing the Blood programming language (bdle.stream).">
+  <meta name="twitter:image" content="https://bdle.stream/assets/icons/og-card.png">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png">
@@ -35,8 +38,8 @@
     <div class="bs-header-inner">
       <a class="bs-brand" href="#top" data-i18n-aria="brand.homeAria" aria-label="Bloodstream home">
         <span class="bs-sr-only">BLOODSTREAM</span>
-        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-dark.svg" alt="" data-theme-only="dark" width="105" height="26">
-        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-light.svg" alt="" data-theme-only="light" width="105" height="26">
+        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-lockup-dark.svg" alt="" data-theme-only="dark" width="138" height="34">
+        <img class="bs-brand-lockup" src="./assets/brand/bloodstream-lockup-light.svg" alt="" data-theme-only="light" width="138" height="34">
       </a>
 
       <nav class="bs-nav" data-i18n-aria="nav.aria" aria-label="Primary navigation">
@@ -79,12 +82,12 @@
 
       <div class="bs-hero-center">
         <h1 class="bs-hero-title">
-          <span class="bs-sr-only">BLOODSTREAM</span>
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-dark.svg" alt="" data-theme-only="dark" width="592" height="146">
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-light.svg" alt="" data-theme-only="light" width="592" height="146">
+          <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-dark.svg" alt="" data-theme-only="dark" width="592" height="146">
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-light.svg" alt="" data-theme-only="light" width="592" height="146">
         </h1>
         <hr class="bs-hero-rule" aria-hidden="true">
-        <p class="bs-hero-lead" data-i18n="hero.lead">Open-protocol parallel media engine showcasing the Blood programming language.</p>
+        <p class="bs-hero-lead"><span data-i18n="hero.lead.pre">Open-protocol parallel </span><strong class="bs-hero-term" data-i18n="hero.lead.term">download engine</strong><span data-i18n="hero.lead.post"> showcasing the Blood programming language.</span></p>
 
         <div class="bs-cli-bar">
           <code class="bs-cli-cmd" id="hero-cli-text"><span class="bs-cli-prompt" aria-hidden="true">$</span>bloodstream -N 8 https://stream.example.org/hls/master.m3u8</code>
@@ -340,7 +343,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               </div>
 
               <div class="bs-surface-pane" data-pane="gui" hidden>
-                <p class="bs-surface-note" data-i18n="surf.gui.note">Static PWA that only probes http://127.0.0.1:7474 and falls back to offline Demo Mode + CLI export.</p>
+                <p class="bs-surface-note" data-i18n="surf.gui.note">Static PWA that stays in offline Demo Mode + CLI export on public hosts, and connects on demand to http://127.0.0.1:7474 on loopback.</p>
                 <div class="bs-gui-mock">
                   <div class="bs-gui-input">https://stream.example.org/hls/master.m3u8</div>
                   <div class="bs-table-wrap">
@@ -406,14 +409,16 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
   <footer class="bs-footer">
     <div class="bs-footer-inner">
       <div class="bs-footer-brand">
-        <img class="bs-footer-logo" src="./assets/brand/bloodstream-dark.svg" alt="Bloodstream" data-theme-only="dark" width="114" height="28">
-        <img class="bs-footer-logo" src="./assets/brand/bloodstream-light.svg" alt="Bloodstream" data-theme-only="light" width="114" height="28">
-        <span class="bs-footer-meta" data-i18n="footer.built">Compiled in Blood v0.0.22</span>
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-lockup-dark.svg" alt="Bloodstream Download Engine" data-theme-only="dark" width="138" height="34">
+        <img class="bs-footer-logo" src="./assets/brand/bloodstream-lockup-light.svg" alt="Bloodstream Download Engine" data-theme-only="light" width="138" height="34">
+        <span class="bs-footer-meta" data-i18n="footer.built">bdle · Compiled in Blood v0.0.22</span>
       </div>
 
       <div class="bs-footer-links">
+        <a href="https://bdle.stream/">bdle.stream</a>
         <a href="./docs/" data-i18n="footer.docs">Docs</a>
         <a href="./app/" data-i18n="footer.app">Web App</a>
+        <a href="https://github.com/focusonyoursite/bloodstream" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://blood-lang.org/" target="_blank" rel="noopener noreferrer" data-i18n="footer.blood">blood-lang.org</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.nl.md" target="_blank" rel="noopener noreferrer">README.nl.md</a>

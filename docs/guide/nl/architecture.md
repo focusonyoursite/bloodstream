@@ -17,7 +17,7 @@ Bloodstream is een modulaire Blood `v0.0.22`-workspace met capability-begrensde 
 |---|---|---|
 | `pkg/model` | Kerncontracten | `MediaInfo`, `Format`, `DownloadOptions`, `AppError`, `HttpTransport`, `ProgressSink`, URL/header-helpers |
 | `pkg/net` | Hybride HTTP-laag | `BloodLayer`, `CurlLayer`, `HybridLayer`, `NetConfig`, `CookieJar`, SSRF-guard, `gzip`/`deflate`/`br`/`zstd`-decompressie |
-| `pkg/download` | Media-engines | `download_format`, `download_http` (`plan_ranges`), `download_hls` (AES-128-CBC), `download_dash`, `ProgressSink.Terminal` |
+| `pkg/download` | Download engine | `download_format`, `download_http` (`plan_ranges`), `download_hls` (AES-128-CBC), `download_dash`, `ProgressSink.Terminal` |
 | `pkg/extract_core` | Open-protocol router & plugin | `route_url`, Direct HTTP/HLS/DASH-routing, Generic HTML5/OpenGraph/JSON-LD-extractor, lokale `--plugin PATH`-hook |
 | `pkg/postproc` | Post-processing | `run_postprocessors`, `ffmpeg`/`ffprobe` mux/extract/remux/recode, ondertitels (WebVTT naar SRT), metadata/hoofdstukken/thumbnails |
 | `pkg/cli` | CLI-interface | `parse_args`, `load_config_args`, `select_formats` (strikte DRM-weigering), `expand_template`, `format_table`, `format_json` |
@@ -49,6 +49,6 @@ Effects worden via Blood `provide { ... }`-lagen geleverd (`net.HybridLayer`, `d
 
 ## Ecosysteem
 
-- `site/`: statische homepage (`index.html`), interactief docs-portaal (`site/docs/`) en installeerbare GUI/PWA (`site/app/`) met gedeelde tokens (`site/assets/tokens.css`, `site/assets/theme-lang.js`).
+- `site/`: statische homepage (`index.html`), interactief docs-portaal (`site/docs/`) en installeerbare GUI/PWA (`site/app/`) gehost op [https://bdle.stream](https://bdle.stream), met gedeelde tokens (`site/assets/tokens.css`, `site/assets/theme-lang.js`).
 - `ext/`: Manifest V3 browserextensie gekoppeld aan `bloodstream serve`, met CLI-copy en Web App-fallback.
 - `bench/` en `examples/`: benchmarkrunner, voorbeeldconfig en API-script.

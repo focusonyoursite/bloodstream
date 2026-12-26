@@ -1,9 +1,10 @@
 Bloodstream Third-Party Notices
 ================================
 
-Bloodstream is an independent open-source showcase and performance benchmark for
-the Blood programming language. It is not affiliated with, endorsed by, or
-sponsored by Anomaly or blood-lang.org.
+Bloodstream Download Engine (bdle, https://bdle.stream) is an independent
+open-source showcase and performance benchmark for the Blood programming
+language. It is not affiliated with, endorsed by, or sponsored by Anomaly or
+blood-lang.org.
 
 1. Blood Toolchain & Standard Library Packages (MIT License)
 ------------------------------------------------------------
@@ -51,6 +52,22 @@ external CDN requests:
 
 - IBM Plex Mono (ibm-plex-mono-{400,500,600,700}.woff2)
   Copyright (c) 2017 IBM Corp.
+  Licensed under the SIL Open Font License, Version 1.1.
+  https://openfontlicense.org
+
+3. Vectorized Brand Lockup Outlines (SIL Open Font License 1.1)
+--------------------------------------------------------------
+The pure-vector SVG paths in bloodstream-lockup-{dark,light}.svg and
+bloodstream-{dark,light}.svg are converted from the following OFL typefaces
+(zero runtime font requests):
+
+- Outfit (Bold 700, "BLOODSTREAM")
+  Copyright (c) The Outfit Project Authors.
+  Licensed under the SIL Open Font License, Version 1.1.
+  https://openfontlicense.org
+
+- Barlow (Bold 700, "DOWNLOAD ENGINE")
+  Copyright (c) Jeremy Tribby / The Barlow Project Authors.
   Licensed under the SIL Open Font License, Version 1.1.
   https://openfontlicense.org
 

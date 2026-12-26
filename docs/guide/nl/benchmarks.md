@@ -13,7 +13,7 @@
 
 - **Platform:** Linux x86-64 (WSL2)
 - **Compiler:** Blood `v0.0.22` + Clang `21.1.8`
-- **Workload:** lokale loopback HTTP-server om externe netwerkvariatie uit te sluiten
+- **Workload:** lokale loopback HTTP-server om externe netwerkvariatie uit te sluiten (Bloodstream Download Engine / `bdle`, [bdle.stream](https://bdle.stream))
 
 ## Geverifieerde resultaten
 

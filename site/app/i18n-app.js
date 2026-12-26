@@ -1,7 +1,7 @@
 /* Localization dictionary for Bloodstream GUI & PWA (en, nl, zh). */
 window.BLOODSTREAM_APP_I18N = {
   en: {
-    pageTitle: "Bloodstream Workbench",
+    pageTitle: "Bloodstream Download Engine (bdle) Workbench",
     brandName: "BLOODSTREAM",
     navHome: "Home",
     navDocs: "Docs",
@@ -118,10 +118,10 @@ window.BLOODSTREAM_APP_I18N = {
     recentCommandsTitle: "Recent commands",
     noRecentCommands: "Saved commands appear here after you copy or queue one.",
     confirmClearHint: "Local history cleared.",
-    footerNote: "Bloodstream v0.1.0 - Open-source Blood v0.0.22 showcase. Static UI; connects only to 127.0.0.1. Independent of Anomaly / blood-lang.org."
+    footerNote: "Bloodstream Download Engine (bdle) v0.1.0 (bdle.stream): Open-source Blood v0.0.22 showcase. Static UI; connects only to 127.0.0.1. Independent of Anomaly / blood-lang.org."
   },
   nl: {
-    pageTitle: "Bloodstream Werkbank",
+    pageTitle: "Bloodstream Download Engine (bdle) Werkbank",
     brandName: "BLOODSTREAM",
     navHome: "Home",
     navDocs: "Docs",
@@ -238,10 +238,10 @@ window.BLOODSTREAM_APP_I18N = {
     recentCommandsTitle: "Recente commando's",
     noRecentCommands: "Opgeslagen commando's verschijnen hier na kopieren of starten.",
     confirmClearHint: "Lokale historie gewist.",
-    footerNote: "Bloodstream v0.1.0 - Open-source Blood v0.0.22 showcase. Statische UI; verbindt alleen met 127.0.0.1. Onafhankelijk van Anomaly / blood-lang.org."
+    footerNote: "Bloodstream Download Engine (bdle) v0.1.0 (bdle.stream): Open-source Blood v0.0.22 showcase. Statische UI; verbindt alleen met 127.0.0.1. Onafhankelijk van Anomaly / blood-lang.org."
   },
   zh: {
-    pageTitle: "Bloodstream 工作台",
+    pageTitle: "Bloodstream Download Engine (bdle) 工作台",
     brandName: "BLOODSTREAM",
     navHome: "首页",
     navDocs: "文档",
@@ -358,6 +358,6 @@ window.BLOODSTREAM_APP_I18N = {
     recentCommandsTitle: "最近命令",
     noRecentCommands: "复制或发起下载后，命令会保存在此处。",
     confirmClearHint: "已清空本地历史。",
-    footerNote: "Bloodstream v0.1.0 - 开源 Blood v0.0.22 语言展示项目。静态界面，仅连接 127.0.0.1，独立于 Anomaly / blood-lang.org。"
+    footerNote: "Bloodstream Download Engine (bdle) v0.1.0 (bdle.stream): 开源 Blood v0.0.22 语言展示项目。静态界面，仅连接 127.0.0.1，独立于 Anomaly / blood-lang.org。"
   }
 };

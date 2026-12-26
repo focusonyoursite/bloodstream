@@ -195,7 +195,7 @@ code, pre {
 }
 
 .bs-brand-lockup {
-  height: 26px;
+  height: 34px;
   width: auto;
   display: block;
 }
@@ -505,7 +505,7 @@ html[data-theme="light"] img[data-theme-only="light"].inline { display: inline-b
 
 @media (max-width: 520px) {
   .bs-brand-lockup {
-    height: 20px;
+    height: 22px;
   }
   .bs-brand span.bs-brand-text {
     font-size: 1.1rem;

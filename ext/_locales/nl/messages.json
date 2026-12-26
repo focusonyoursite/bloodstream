@@ -4,7 +4,7 @@
     "description": "Extension display name"
   },
   "extDescription": {
-    "message": "Detecteer video, audio, HLS en DASH op het huidige tabblad en stuur ze naar je lokale Bloodstream daemon.",
+    "message": "Detecteer video, audio, HLS en DASH op het huidige tabblad en stuur ze naar je lokale Bloodstream Download Engine (bdle) daemon.",
     "description": "Extension description shown in browser extension management"
   },
   "actionTitle": {

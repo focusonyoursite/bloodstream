@@ -2,7 +2,7 @@
 
 [文档](../../README.md) · [English](../en/server-api.md) | [Nederlands](../nl/server-api.md) | **简体中文**
 
-`bloodstream serve` 启动原生 Blood HTTP 服务（`pkg/server`），为 GUI/PWA（`site/app/`）和 Manifest V3 浏览器扩展（`ext/`）提供本地接口。接口契约定义见 [design-spec.md](../../design-spec.md#8-local-server-api-contract-bloodstream-serve)。
+`bloodstream serve` 启动原生 Blood HTTP 服务（`pkg/server`），为 **Bloodstream Download Engine (`bdle`)** GUI/PWA（`site/app/`，在线演示站：[bdle.stream/app/](https://bdle.stream/app/)）和 Manifest V3 浏览器扩展（`ext/`）提供本地接口。接口契约定义见 [design-spec.md](../../design-spec.md#8-local-server-api-contract-bloodstream-serve)。
 
 ## 启动服务
 

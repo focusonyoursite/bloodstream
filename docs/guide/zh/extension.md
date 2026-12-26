@@ -2,7 +2,7 @@
 
 [文档](../../README.md) · [English](../en/extension.md) | [Nederlands](../nl/extension.md) | **简体中文**
 
-`ext/` 中的 Manifest V3 扩展用于检测当前标签页中的媒体资源，并一键发送至 `bloodstream serve`、复制 CLI 命令或打开 GUI/PWA。
+`ext/` 中的 Manifest V3 扩展用于检测当前标签页中的媒体资源，并一键发送至本地 **Bloodstream Download Engine (`bdle`)** 守护进程（`bloodstream serve`）、复制 CLI 命令或打开 GUI/PWA。网站：[bdle.stream](https://bdle.stream)。
 
 ## 功能特性
 

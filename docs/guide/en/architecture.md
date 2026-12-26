@@ -17,7 +17,7 @@ Bloodstream is a modular Blood `v0.0.22` workspace with capability-scoped packag
 |---|---|---|
 | `pkg/model` | Core contracts | `MediaInfo`, `Format`, `DownloadOptions`, `AppError`, `HttpTransport`, `ProgressSink`, URL/header utilities |
 | `pkg/net` | Hybrid HTTP layer | `BloodLayer`, `CurlLayer`, `HybridLayer`, `NetConfig`, `CookieJar`, SSRF guard, `gzip`/`deflate`/`br`/`zstd` decompression |
-| `pkg/download` | Media engines | `download_format`, `download_http` (`plan_ranges`), `download_hls` (AES-128-CBC), `download_dash`, `ProgressSink.Terminal` |
+| `pkg/download` | Download engine | `download_format`, `download_http` (`plan_ranges`), `download_hls` (AES-128-CBC), `download_dash`, `ProgressSink.Terminal` |
 | `pkg/extract_core` | Open-protocol router & plugin | `route_url`, Direct HTTP/HLS/DASH routing, Generic HTML5/OpenGraph/JSON-LD extractor, local `--plugin PATH` hook |
 | `pkg/postproc` | Post-processing | `run_postprocessors`, `ffmpeg`/`ffprobe` mux/extract/remux/recode, subtitles (WebVTT to SRT), metadata/chapters/thumbnails |
 | `pkg/cli` | CLI surface | `parse_args`, `load_config_args`, `select_formats` (strict DRM refusal), `expand_template`, `format_table`, `format_json` |
@@ -49,6 +49,6 @@ Effects are passed via Blood `provide { ... }` layers (`net.HybridLayer`, `downl
 
 ## Ecosystem Surfaces
 
-- `site/`: static homepage (`index.html`), interactive docs portal (`site/docs/`), and installable GUI/PWA (`site/app/`) sharing frozen design tokens (`site/assets/tokens.css`, `site/assets/theme-lang.js`).
+- `site/`: static homepage (`index.html`), interactive docs portal (`site/docs/`), and installable GUI/PWA (`site/app/`) hosted at [https://bdle.stream](https://bdle.stream), sharing frozen design tokens (`site/assets/tokens.css`, `site/assets/theme-lang.js`).
 - `ext/`: Manifest V3 browser extension communicating with `bloodstream serve` and falling back to CLI copy or Web App launch.
 - `bench/` and `examples/`: benchmark runner and sample config/API client.

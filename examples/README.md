@@ -1,6 +1,6 @@
 # Examples
 
-Ready-to-use configuration, batch URL list, and REST API client examples for `bloodstream`.
+Ready-to-use configuration, batch URL list, and REST API client examples for **Bloodstream Download Engine (`bdle`, [https://bdle.stream](https://bdle.stream))**.
 
 ## Files
 

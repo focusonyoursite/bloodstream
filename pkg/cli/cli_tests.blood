@@ -356,6 +356,8 @@ test "parse_playlist_items and help_text" {
     let help = help_text()
     assert help.contains("--format")
     assert help.contains("--http-backend")
+    assert help.contains("download engine")
+    assert help.contains("https://bdle.stream")
 }
 
 test "select_formats handles complex selectors, fallbacks, sorting, and DRM" {

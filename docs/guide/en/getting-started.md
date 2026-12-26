@@ -2,7 +2,7 @@
 
 [Docs](../../README.md) · **English** | [Nederlands](../nl/getting-started.md) | [简体中文](../zh/getting-started.md)
 
-Build and run Bloodstream from source using the Blood `0.0.22` toolchain.
+Build and run **Bloodstream Download Engine (`bdle`)** from source using the Blood `0.0.22` toolchain. Live showcase: [bdle.stream](https://bdle.stream).
 
 ## Prerequisites
 

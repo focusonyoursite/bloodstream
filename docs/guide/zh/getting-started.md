@@ -2,7 +2,7 @@
 
 [文档](../../README.md) · [English](../en/getting-started.md) | [Nederlands](../nl/getting-started.md) | **简体中文**
 
-使用 Blood `0.0.22` 工具链从源码构建并运行 Bloodstream。
+使用 Blood `0.0.22` 工具链从源码构建并运行 **Bloodstream Download Engine (`bdle`)**。在线展示站：[bdle.stream](https://bdle.stream)。
 
 ## 环境要求
 

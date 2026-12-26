@@ -1,6 +1,6 @@
 /* Bloodstream Web App service worker: bypass /api/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v6";
+const CACHE_NAME = CACHE_PREFIX + "v8";
 
 const CORE_SHELL = [
   "./",
@@ -21,6 +21,8 @@ const OPTIONAL_ASSETS = [
   "../assets/fonts/ibm-plex-mono-700.woff2",
   "../assets/brand/bloodstream-dark.svg",
   "../assets/brand/bloodstream-light.svg",
+  "../assets/brand/bloodstream-lockup-dark.svg",
+  "../assets/brand/bloodstream-lockup-light.svg",
   "../assets/brand/mark.svg",
   "../assets/brand/mark-light.svg",
   "../favicon.ico",

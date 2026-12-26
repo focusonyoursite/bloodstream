@@ -761,7 +761,7 @@ pub fn parse_playlist_items(spec: str, total: u64) -> Vec<u64> {
 pub fn help_text() -> str {
     let v = model.VERSION
     """
-    bloodstream $v - open-protocol parallel media engine compiled in Blood (language showcase & benchmark)
+    bloodstream $v (bdle) - open-protocol parallel download engine compiled in Blood (https://bdle.stream)
 
     Usage:
       bloodstream [OPTIONS] URL [URL...]

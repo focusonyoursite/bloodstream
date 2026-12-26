@@ -2,7 +2,7 @@
 
 [Docs](../../README.md) · [English](../en/extension.md) | **Nederlands** | [简体中文](../zh/extension.md)
 
-De Manifest V3-extensie in `ext/` detecteert media op het actieve tabblad en stuurt taken naar `bloodstream serve`, kopieert het CLI-commando of opent de GUI/PWA.
+De Manifest V3-extensie in `ext/` detecteert media op het actieve tabblad en stuurt taken naar de lokale **Bloodstream Download Engine (`bdle`)**-daemon (`bloodstream serve`), kopieert het CLI-commando of opent de GUI/PWA. Site: [bdle.stream](https://bdle.stream).
 
 ## Functies
 

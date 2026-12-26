@@ -1,4 +1,4 @@
-/// Unified media download engine supporting parallel byte-range HTTP/HTTPS,
+/// Unified download engine supporting parallel byte-range HTTP/HTTPS,
 /// native HLS (including AES-128-CBC decryption), DASH MPD streams, and
 /// carriage-returned ANSI terminal progress reporting.
 namespace download

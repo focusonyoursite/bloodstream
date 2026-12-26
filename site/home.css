@@ -73,6 +73,14 @@ html[data-theme="light"] .bs-hero-lead {
   text-shadow: none;
 }
 
+.bs-hero-term {
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--fg);
+  border-bottom: 1.5px solid var(--accent);
+  padding-bottom: 1px;
+}
+
 .bs-cli-bar {
   display: flex;
   align-items: center;
@@ -692,7 +700,7 @@ html[data-theme="light"] .bs-hero-lead {
 }
 
 .bs-footer-logo {
-  height: 28px;
+  height: 34px;
   width: auto;
 }
 

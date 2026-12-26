@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/bloodstream-light.svg">
-    <img alt="Bloodstream" src="docs/assets/bloodstream-dark.svg" width="440">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/bloodstream-lockup-light.svg">
+    <img alt="Bloodstream Download Engine" src="docs/assets/bloodstream-lockup-dark.svg" width="480">
   </picture>
 </p>
 
 <p align="center">
-  <strong>Open-protocol parallel media engine showcasing the Blood programming language (v0.0.22).</strong>
+  <strong>Open-protocol parallel download engine (bdle) showcasing the Blood programming language (v0.0.22).</strong>
 </p>
 
 <p align="center">
@@ -14,9 +14,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md">Docs</a> ·
-  <a href="site/docs/index.html">Interactive Portal</a> ·
-  <a href="site/app/index.html">Web App</a> ·
+  <a href="https://bdle.stream">bdle.stream</a> ·
+  <a href="https://bdle.stream/docs/">Interactive Docs</a> ·
+  <a href="https://bdle.stream/app/">Web App</a> ·
+  <a href="docs/README.md">Guides</a> ·
   <a href="ext/README.md">Extension</a> ·
   <a href="bench/README.md">Benchmarks</a> ·
   <a href="SECURITY.md">Security</a> ·
@@ -26,12 +27,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-stream-light.svg">
-    <img alt="Bloodstream parallel byte-range stream engine compared to a single lane" src="docs/assets/hero-stream-dark.svg" width="960">
+    <img alt="Bloodstream Download Engine (bdle) parallel byte-range download engine compared to a single lane" src="docs/assets/hero-stream-dark.svg" width="960">
   </picture>
 </p>
 
 > [!IMPORTANT]
-> **Language Showcase & Legal Notice:** Bloodstream is an independent, open-source engineering showcase built to test and benchmark the **Blood** programming language (`v0.0.22`). It is not affiliated with or endorsed by Anomaly or `blood-lang.org`. Bloodstream implements open web protocols only (HTTP Byte-Range, HLS M3U8, DASH MPD, HTML5/OpenGraph/JSON-LD) with strict DRM refusal and no third-party platform extractors. The static website never fetches, proxies, or stores external media. Users are solely responsible for local compliance with copyright law and terms of service. See [NOTICE](NOTICE).
+> **Language Showcase & Legal Notice:** Bloodstream Download Engine (`bdle`, [bdle.stream](https://bdle.stream)) is an independent, open-source engineering showcase built to test and benchmark the **Blood** programming language (`v0.0.22`). It is not affiliated with or endorsed by Anomaly or `blood-lang.org`. Bloodstream implements open web protocols only (HTTP Byte-Range, HLS M3U8, DASH MPD, HTML5/OpenGraph/JSON-LD) with strict DRM refusal and no third-party platform extractors. The static website never fetches, proxies, or stores external media. Users are solely responsible for local compliance with copyright law and terms of service. See [NOTICE](NOTICE).
 
 > [!WARNING]
 > **Blood `v0.0.22` is early pre-alpha.** Its built-in TLS 1.3 and crypto stack is unaudited. For TLS 1.2 hosts, proxies, or strict certificate handling, Bloodstream falls back to `/usr/bin/curl` automatically or explicitly via `--http-backend curl`.
@@ -116,7 +117,7 @@ Start the hardened Blood HTTP server bound to `127.0.0.1:7474`:
 ./bloodstream serve --port 7474 --web-dir site --out-dir ./downloads
 ```
 
-Open:
+Open locally (or visit the static hosted showcase at [https://bdle.stream](https://bdle.stream)):
 - Project Homepage & WebGL2 Splitscreen Lab: `http://127.0.0.1:7474/home`
 - Web App / PWA: `http://127.0.0.1:7474/app/` (also runs standalone in offline Demo Mode)
 - Interactive Docs: `http://127.0.0.1:7474/docs/`

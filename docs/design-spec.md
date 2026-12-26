@@ -1,6 +1,6 @@
-# Bloodstream Design Specification
+# Bloodstream Download Engine (`bdle`) Design Specification
 
-Visual identity, typography, motion, themes, localization, asset paths, and local API contract for Bloodstream across website, docs portal, GUI/PWA, browser extension, and repository visuals.
+Visual identity, typography, motion, themes, localization, asset paths, and local API contract for **Bloodstream Download Engine (`bdle`, [https://bdle.stream](https://bdle.stream))** across website, docs portal, GUI/PWA, browser extension, and repository visuals.
 
 ## 1. Visual Direction
 
@@ -52,7 +52,9 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 
 ## 3. Typography (2-Font System + CJK Fallback)
 
-- **Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with a pure 12-path custom Geometric Sans `500` `BLOODSTREAM` wordmark (`0.16em` tracking, zero `<text>` elements, zero `Anton` on brand wordmarks, tight lockup `viewBox="80 232 1184 292"`).
+- **Two-Tier Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with vectorized **Outfit `700`** `BLOODSTREAM` (`#F3F5F8` dark / `#0C0E14` light, `6.00 u` tracking, clamped `79.92` cap height) and pure vector **Barlow `700`** `DOWNLOAD ENGINE` (`scale=0.560`, `wordMult=1.95`, `rowGap=22 u`, flush `dx=0` to `BLOODSTREAM`, crimson `#F04862` dark / `#C41834` light, zero `<text>` elements, tight lockup `viewBox="80 232 1184 292"`).
+  - **Primary lockup (`bloodstream-lockup-{dark,light}.svg`):** emblem + `BLOODSTREAM` + flush crimson `DOWNLOAD ENGINE`. Used across homepage hero, `.bs-brand` navbars (`34px` desktop / `22px` mobile), footer (`34px`), README headers, MV3 extension popup/options (`26px` / `30px`), and `og-card.png`.
+  - **Compact lockup (`bloodstream-{dark,light}.svg`):** emblem + `Outfit 700` `BLOODSTREAM` without subtitle, retained for constrained single-line embeds.
 - `--font-display`: `'Anton', Impact, 'Arial Narrow Bold', sans-serif` (retained only for non-brand display headings and benchmark numerals; tight tracking `-0.02em`, line-height `0.94`, uppercase).
 - `--font-mono`: `'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace` (UI, prose, code, tables; `font-variant-numeric: tabular-nums`).
 - **3-size body scale** below hero:
@@ -79,6 +81,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 - No em-dashes or spaced en-dashes in generated prose.
 - Neutral benchmark labels only: `Python CLI baseline`, `Single-stream HTTP`, `Sequential HLS`.
 - Zero references to internal design prompts, conversations, or unrelated external tools.
+- Canonical brand identity: **Bloodstream Download Engine (`bdle`)**, canonical domain `https://bdle.stream`. Always treat `download engine` as one unified concept (EN/NL: `download engine`, ZH: `下载引擎`) rather than `media engine` or `stream engine`.
 
 ## 6. Localization (3 Languages)
 
@@ -96,8 +99,10 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/theme-lang.js` | Shared (frozen) | Zero-flash theme & EN/NL/ZH state manager |
 | `site/assets/fonts/*.woff2` | Static assets | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
 | `site/webgl-scenes.js` | Homepage WebGL2 | GLSL 300 es hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
-| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Tight-cropped flat vector lockup (`#F04862` mark + `#F3F5F8` Geometric Sans `500` `BLOODSTREAM`, dark bg) |
-| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Tight-cropped flat vector lockup (`#C41834` mark + `#0C0E14` Geometric Sans `500` `BLOODSTREAM`, light bg) |
+| `site/assets/brand/bloodstream-lockup-dark.svg` | `brand-assets` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, dark bg; hero, `.bs-brand`, footer, README, ext, OG-card) |
+| `site/assets/brand/bloodstream-lockup-light.svg` | `brand-assets` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, light bg; hero, `.bs-brand`, footer, README, ext) |
+| `site/assets/brand/bloodstream-dark.svg` | `brand-assets` | Compact flat vector lockup without subtitle (`#F04862` mark + `#F3F5F8` `Outfit 700` `BLOODSTREAM`, dark bg) |
+| `site/assets/brand/bloodstream-light.svg` | `brand-assets` | Compact flat vector lockup without subtitle (`#C41834` mark + `#0C0E14` `Outfit 700` `BLOODSTREAM`, light bg) |
 | `site/assets/brand/mark.svg` | `brand-assets` | Standalone single-line `B -> S -> B-start` emblem (`#F04862`, `viewBox="18 18 92 92"`) |
 | `site/assets/brand/mark-light.svg` | `brand-assets` | Standalone emblem (`#C41834`, light bg) |
 | `site/assets/brand/mark-mono.svg` | `brand-assets` | Standalone monochrome emblem (`currentColor`) |
@@ -107,7 +112,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/icons/icon-maskable-512.png` | `brand-assets` | Maskable PWA icon (`RGB`, inside `80%` safe zone) |
 | `site/assets/icons/og-card.png` | `brand-assets` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
 | `ext/icons/bloodstream-{dark,light}.svg` | `brand-assets` | Extension popup/options vector lockup mirrors |
-| `docs/assets/{bloodstream,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light SVG lockups and animated explainers |
+| `docs/assets/{bloodstream,bloodstream-lockup,hero-stream,bench-compare,architecture}-{dark,light}.svg` | `brand-assets` | GitHub `<picture>` dark/light SVG lockups and animated explainers |
 | `docs/assets/{mark,mark-light,mark-mono,favicon}.svg`, `docs/assets/og-card.png` | `brand-assets` | Repo visual copies |
 
 ## 8. Local Server API Contract (`bloodstream serve`)

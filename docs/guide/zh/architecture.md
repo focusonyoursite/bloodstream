@@ -17,7 +17,7 @@ Bloodstream 是基于 Blood `v0.0.22` 的模块化工作区，按 package 显式
 |---|---|---|
 | `pkg/model` | 核心契约 | `MediaInfo`, `Format`, `DownloadOptions`, `AppError`, `HttpTransport`, `ProgressSink`, URL/Header 工具 |
 | `pkg/net` | 混合 HTTP 层 | `BloodLayer`, `CurlLayer`, `HybridLayer`, `NetConfig`, `CookieJar`, SSRF 防护、`gzip`/`deflate`/`br`/`zstd` 解压 |
-| `pkg/download` | 媒体下载引擎 | `download_format`, `download_http`（`plan_ranges`）, `download_hls`（AES-128-CBC）, `download_dash`, `ProgressSink.Terminal` |
+| `pkg/download` | 下载引擎 | `download_format`, `download_http`（`plan_ranges`）, `download_hls`（AES-128-CBC）, `download_dash`, `ProgressSink.Terminal` |
 | `pkg/extract_core` | 开放协议路由与本地插件 | `route_url`, 直链 HTTP/HLS/DASH 路由、Generic HTML5/OpenGraph/JSON-LD 解析、本地 `--plugin PATH` 钩子 |
 | `pkg/postproc` | 后处理流水线 | `run_postprocessors`, `ffmpeg`/`ffprobe` 合并/提取/重封装/转码、字幕（WebVTT 转 SRT）、元数据/章节/封面 |
 | `pkg/cli` | CLI 层 | `parse_args`, `load_config_args`, `select_formats`（严格拒绝 DRM）, `expand_template`, `format_table`, `format_json` |
@@ -49,6 +49,6 @@ Bloodstream 是基于 Blood `v0.0.22` 的模块化工作区，按 package 显式
 
 ## 生态组件
 
-- `site/`：静态主页（`index.html`）、交互文档门户（`site/docs/`）与可安装 GUI/PWA（`site/app/`），共享冻结设计令牌（`site/assets/tokens.css`, `site/assets/theme-lang.js`）。
+- `site/`：静态主页（`index.html`）、交互文档门户（`site/docs/`）与可安装 GUI/PWA（`site/app/`），托管于 [https://bdle.stream](https://bdle.stream)，共享冻结设计令牌（`site/assets/tokens.css`, `site/assets/theme-lang.js`）。
 - `ext/`：Manifest V3 浏览器扩展，直连 `bloodstream serve`，离线时支持复制 CLI 命令或打开 Web 应用。
 - `bench/` 与 `examples/`：基准脚本与配置/API 示例。

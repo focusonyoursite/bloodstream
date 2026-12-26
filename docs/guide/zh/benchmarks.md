@@ -13,7 +13,7 @@
 
 - **平台：** Linux x86-64（WSL2）
 - **编译器：** Blood `v0.0.22` + Clang `21.1.8`
-- **负载：** 本地 loopback HTTP 服务，排除外部网络波动
+- **负载：** 本地 loopback HTTP 服务，排除外部网络波动（Bloodstream Download Engine / `bdle`, [bdle.stream](https://bdle.stream)）
 
 ## 已验证结果
 

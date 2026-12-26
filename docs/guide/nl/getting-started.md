@@ -2,7 +2,7 @@
 
 [Docs](../../README.md) · [English](../en/getting-started.md) | **Nederlands** | [简体中文](../zh/getting-started.md)
 
-Bouw en draai Bloodstream vanaf broncode met de Blood `0.0.22`-toolchain.
+Bouw en draai **Bloodstream Download Engine (`bdle`)** vanaf broncode met de Blood `0.0.22`-toolchain. Live showcase: [bdle.stream](https://bdle.stream).
 
 ## Vereisten
 

@@ -2,7 +2,7 @@
 
 [Docs](../../README.md) · **English** | [Nederlands](../nl/formats.md) | [简体中文](../zh/formats.md)
 
-Rules implemented in `pkg/cli/format_select.blood` and `pkg/cli/template.blood`. Try both interactively in [site/docs/index.html](../../../site/docs/index.html).
+Rules implemented in `pkg/cli/format_select.blood` and `pkg/cli/template.blood`. Try both interactively at [bdle.stream/docs/](https://bdle.stream/docs/) or in [site/docs/index.html](../../../site/docs/index.html).
 
 ## Format Selector DSL (`-f`)
 

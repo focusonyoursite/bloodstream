@@ -110,13 +110,13 @@ a {
 }
 
 .bs-brand-lockup {
-  height: 22px;
+  height: 26px;
   width: auto;
   display: block;
 }
 
 .bs-options-header .bs-brand-lockup {
-  height: 25px;
+  height: 30px;
 }
 
 .bs-sr-only {

@@ -1,7 +1,8 @@
 {
-  "name": "Bloodstream",
-  "short_name": "Bloodstream",
-  "description": "Fast local media download workbench powered by Bloodstream.",
+  "id": "https://bdle.stream/app/",
+  "name": "Bloodstream Download Engine",
+  "short_name": "bdle",
+  "description": "Fast local download engine workbench powered by Bloodstream (bdle.stream).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

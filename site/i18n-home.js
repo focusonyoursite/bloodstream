@@ -1,7 +1,7 @@
 /* Bloodstream Homepage Translations (EN default, NL, ZH) */
 window.BLOODSTREAM_HOME_I18N = {
   en: {
-    "brand.homeAria": "Bloodstream home",
+    "brand.homeAria": "Bloodstream Download Engine home",
     "nav.aria": "Primary navigation",
     "nav.lab": "Lab",
     "nav.benchmarks": "Benchmarks",
@@ -11,7 +11,9 @@ window.BLOODSTREAM_HOME_I18N = {
     "lang.aria": "Language",
     "theme.aria": "Toggle color theme",
 
-    "hero.lead": "Open-protocol parallel media engine showcasing the Blood programming language.",
+    "hero.lead.pre": "Open-protocol parallel ",
+    "hero.lead.term": "download engine",
+    "hero.lead.post": " showcasing the Blood programming language.",
     "hero.copy": "Copy",
     "hero.copied": "Copied",
     "hero.copyAria": "Copy CLI command",
@@ -105,7 +107,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.ext.open": "Extension Docs",
     "surf.api.open": "API Reference",
 
-    "footer.built": "Compiled in Blood v0.0.22",
+    "footer.built": "bdle · Compiled in Blood v0.0.22",
     "footer.docs": "Docs",
     "footer.app": "Web App",
     "footer.blood": "blood-lang.org",
@@ -113,7 +115,7 @@ window.BLOODSTREAM_HOME_I18N = {
   },
 
   nl: {
-    "brand.homeAria": "Bloodstream startpagina",
+    "brand.homeAria": "Bloodstream Download Engine startpagina",
     "nav.aria": "Hoofdnavigatie",
     "nav.lab": "Lab",
     "nav.benchmarks": "Benchmarks",
@@ -123,7 +125,9 @@ window.BLOODSTREAM_HOME_I18N = {
     "lang.aria": "Taal",
     "theme.aria": "Schakel kleurthema",
 
-    "hero.lead": "Open-protocol parallelle media-engine om de programmeertaal Blood te testen en demonstreren.",
+    "hero.lead.pre": "Open-protocol parallelle ",
+    "hero.lead.term": "download engine",
+    "hero.lead.post": " om de programmeertaal Blood te testen en demonstreren.",
     "hero.copy": "Kopieer",
     "hero.copied": "Gekopieerd",
     "hero.copyAria": "Kopieer CLI-commando",
@@ -217,7 +221,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.ext.open": "Extensie-docs",
     "surf.api.open": "API-referentie",
 
-    "footer.built": "Gecompileerd in Blood v0.0.22",
+    "footer.built": "bdle · Gecompileerd in Blood v0.0.22",
     "footer.docs": "Docs",
     "footer.app": "Web App",
     "footer.blood": "blood-lang.org",
@@ -225,7 +229,7 @@ window.BLOODSTREAM_HOME_I18N = {
   },
 
   zh: {
-    "brand.homeAria": "Bloodstream 首页",
+    "brand.homeAria": "Bloodstream Download Engine 首页",
     "nav.aria": "主导航",
     "nav.lab": "实验室",
     "nav.benchmarks": "基准测试",
@@ -235,7 +239,9 @@ window.BLOODSTREAM_HOME_I18N = {
     "lang.aria": "语言",
     "theme.aria": "切换主题",
 
-    "hero.lead": "用于展示和测试 Blood 编程语言的开放协议并行媒体引擎。",
+    "hero.lead.pre": "用于展示和测试 Blood 编程语言的开放协议并行",
+    "hero.lead.term": "下载引擎",
+    "hero.lead.post": " (bdle)。",
     "hero.copy": "复制",
     "hero.copied": "已复制",
     "hero.copyAria": "复制 CLI 命令",
@@ -329,7 +335,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.ext.open": "扩展文档",
     "surf.api.open": "API 参考",
 
-    "footer.built": "基于 Blood v0.0.22 编译",
+    "footer.built": "bdle · 基于 Blood v0.0.22 编译",
     "footer.docs": "文档",
     "footer.app": "Web 应用",
     "footer.blood": "blood-lang.org",
