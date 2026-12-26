@@ -154,6 +154,7 @@
       bm_val_runtime: "Python interpreter + dependencies",
       bm_repro_h: "Reproducing benchmarks",
       bm_repro_note: "Note: bench/run.py reports startup, Range, and HLS measurements using local loopback servers. Results vary by CPU, disk I/O, and compiler version.",
+      footer_copyright: "© 2026 AI Hoort Erbij · MIT License",
       back_top: "Back to top"
     },
     nl: {
@@ -309,6 +310,7 @@
       bm_val_runtime: "Python-interpreter + afhankelijkheden",
       bm_repro_h: "Benchmarks reproduceren",
       bm_repro_note: "Opmerking: bench/run.py meet startup, Range en HLS met lokale loopback-servers. Resultaten varieren per CPU, schijf-I/O en compilerversie.",
+      footer_copyright: "© 2026 AI Hoort Erbij · MIT-licentie",
       back_top: "Terug naar boven"
     },
     zh: {
@@ -464,6 +466,7 @@
       bm_val_runtime: "Python 解释器及依赖",
       bm_repro_h: "复现基准测试",
       bm_repro_note: "说明: bench/run.py 通过本地回环服务测量启动、Range 和 HLS 吞吐。不同 CPU、磁盘 I/O 与编译器版本会产生差异。",
+      footer_copyright: "© 2026 AI Hoort Erbij · MIT 协议",
       back_top: "返回顶部"
     }
   };

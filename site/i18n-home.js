@@ -1,6 +1,7 @@
 /* Bloodstream Homepage Translations (EN default, NL, ZH) */
 window.BLOODSTREAM_HOME_I18N = {
   en: {
+    "page.title": "Bloodstream Download Engine (bdle): Open-protocol download engine in Blood",
     "brand.homeAria": "Bloodstream Download Engine home",
     "nav.aria": "Primary navigation",
     "nav.lab": "Lab",
@@ -18,6 +19,13 @@ window.BLOODSTREAM_HOME_I18N = {
     "hero.copied": "Copied",
     "hero.copyAria": "Copy CLI command",
     "hero.cta": "Launch Splitscreen Lab",
+    "social.aria": "Community actions",
+    "lab.share.card": "Proof card (PNG)",
+    "lab.share.link": "Copy link",
+    "lab.share.linkCopied": "Link copied",
+    "lab.share.result": "Share result",
+    "lab.share.summary": "Bloodstream {ratio}x · {workload} · {lanes} lanes",
+    "lab.share.text": "Bloodstream Download Engine (bdle) hit {ratio}x faster on {workload} ({lanes} parallel lanes) compiled in Blood:",
 
     "lab.title": "Splitscreen Lab",
     "lab.desc": "Drop a local file or pick a workload to race single-stream baseline against Bloodstream parallel lanes. Files stay on your device and are never uploaded.",
@@ -108,6 +116,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.api.open": "API Reference",
 
     "footer.built": "bdle · Compiled in Blood v0.0.22",
+    "footer.copyright": "© 2026 AI Hoort Erbij · MIT License",
     "footer.docs": "Docs",
     "footer.app": "Web App",
     "footer.blood": "blood-lang.org",
@@ -115,6 +124,7 @@ window.BLOODSTREAM_HOME_I18N = {
   },
 
   nl: {
+    "page.title": "Bloodstream Download Engine (bdle): Open-protocol download engine in Blood",
     "brand.homeAria": "Bloodstream Download Engine startpagina",
     "nav.aria": "Hoofdnavigatie",
     "nav.lab": "Lab",
@@ -132,6 +142,13 @@ window.BLOODSTREAM_HOME_I18N = {
     "hero.copied": "Gekopieerd",
     "hero.copyAria": "Kopieer CLI-commando",
     "hero.cta": "Start Splitscreen Lab",
+    "social.aria": "Community-acties",
+    "lab.share.card": "Bewijskaart (PNG)",
+    "lab.share.link": "Kopieer link",
+    "lab.share.linkCopied": "Link gekopieerd",
+    "lab.share.result": "Deel resultaat",
+    "lab.share.summary": "Bloodstream {ratio}x · {workload} · {lanes} banen",
+    "lab.share.text": "Bloodstream Download Engine (bdle) haalde {ratio}x sneller op {workload} ({lanes} parallelle banen) in Blood:",
 
     "lab.title": "Splitscreen Lab",
     "lab.desc": "Sleep een lokaal bestand of kies een test om single-stream baseline live te vergelijken met Bloodstream. Bestanden verlaten je apparaat nooit.",
@@ -222,6 +239,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.api.open": "API-referentie",
 
     "footer.built": "bdle · Gecompileerd in Blood v0.0.22",
+    "footer.copyright": "© 2026 AI Hoort Erbij · MIT-licentie",
     "footer.docs": "Docs",
     "footer.app": "Web App",
     "footer.blood": "blood-lang.org",
@@ -229,6 +247,7 @@ window.BLOODSTREAM_HOME_I18N = {
   },
 
   zh: {
+    "page.title": "Bloodstream Download Engine (bdle): 基于 Blood 的开放协议下载引擎",
     "brand.homeAria": "Bloodstream Download Engine 首页",
     "nav.aria": "主导航",
     "nav.lab": "实验室",
@@ -246,6 +265,13 @@ window.BLOODSTREAM_HOME_I18N = {
     "hero.copied": "已复制",
     "hero.copyAria": "复制 CLI 命令",
     "hero.cta": "启动分屏实验室",
+    "social.aria": "社区操作",
+    "lab.share.card": "性能图卡 (PNG)",
+    "lab.share.link": "复制链接",
+    "lab.share.linkCopied": "已复制链接",
+    "lab.share.result": "分享结果",
+    "lab.share.summary": "Bloodstream {ratio}x · {workload} · {lanes} 通道",
+    "lab.share.text": "Bloodstream Download Engine (bdle) 在 {workload} ({lanes} 并行通道) 中提速 {ratio}x，基于 Blood 编译：",
 
     "lab.title": "分屏实验室",
     "lab.desc": "拖入本地文件或选择测试负载，实时对比单流基线与 Bloodstream 并行通道。文件始终留在本地浏览器，绝不上传。",
@@ -336,6 +362,7 @@ window.BLOODSTREAM_HOME_I18N = {
     "surf.api.open": "API 参考",
 
     "footer.built": "bdle · 基于 Blood v0.0.22 编译",
+    "footer.copyright": "© 2026 AI Hoort Erbij · MIT 协议",
     "footer.docs": "文档",
     "footer.app": "Web 应用",
     "footer.blood": "blood-lang.org",

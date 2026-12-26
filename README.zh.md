@@ -165,3 +165,5 @@ blood build bloodstream.main -o ./bloodstream
 ## 安全与许可
 
 `bloodstream serve` 默认仅监听 `127.0.0.1`，将 CORS 限制为回环与浏览器扩展来源，将 `output_template` 限制为扁平文件名，默认阻止内网/回环目标（可通过 `--allow-private-ips` 开启），并拒绝静态路径穿越请求。详见 [SECURITY.md](SECURITY.md)、[LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+
+<p><img src="docs/assets/ai-hoort-erbij.svg" alt="AI Hoort Erbij" width="22" height="26" align="absmiddle"> &nbsp;© 2026 <strong>AI Hoort Erbij</strong> · MIT License · <a href="https://bdle.stream">bdle.stream</a></p>

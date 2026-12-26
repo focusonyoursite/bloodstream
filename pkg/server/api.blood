@@ -30,6 +30,7 @@ priv const ROUTE_STATIC_HOME_JS: u32 = 26
 priv const ROUTE_STATIC_I18N_HOME_JS: u32 = 27
 priv const ROUTE_STATIC_WEBGL_SCENES_JS: u32 = 28
 priv const ROUTE_STATIC_ASSETS_WILD: u32 = 29
+priv const ROUTE_STATIC_FAVICON_ICO: u32 = 30
 
 priv const BENCH_MAX_TOTAL_BYTES: u64 = 67_108_864
 priv const BENCH_MAX_RESPONSE_BYTES: u64 = 16_777_216
@@ -110,11 +111,19 @@ priv fn request_origin(req: http.Request) -> str {
     }
 }
 
-priv fn with_cors(move resp: http.Response, origin: str) -> http.Response {
-    if origin.is_empty() || !is_allowed_cors_origin(origin) {
-        return resp
-    }
+priv fn with_security_headers(move resp: http.Response) -> http.Response {
     resp
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        .with_header("X-Frame-Options", "DENY")
+}
+
+priv fn with_cors(move resp: http.Response, origin: str) -> http.Response {
+    let secured = with_security_headers(move resp)
+    if origin.is_empty() || !is_allowed_cors_origin(origin) {
+        return secured
+    }
+    secured
         .with_header("Access-Control-Allow-Origin", origin)
         .with_header("Vary", "Origin")
         .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
@@ -131,15 +140,17 @@ priv fn api_error(status: u16, code: str, msg: str, origin: str) -> http.Respons
 
 priv fn cors_preflight_response(origin: str) -> http.Response {
     if !origin.is_empty() && !is_allowed_cors_origin(origin) {
-        return http.Response.json(403, ApiErrorBody {
+        return with_security_headers(http.Response.json(403, ApiErrorBody {
             error: "origin not permitted for local API",
             code: "origin_forbidden",
-        })
+        }))
     }
-    let resp = http.Response.no_content()
-        .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        .with_header("Access-Control-Allow-Headers", "Content-Type")
-        .with_header("Access-Control-Max-Age", "86400")
+    let resp = with_security_headers(
+        http.Response.no_content()
+            .with_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            .with_header("Access-Control-Allow-Headers", "Content-Type")
+            .with_header("Access-Control-Max-Age", "86400")
+    )
     if !origin.is_empty() {
         resp = resp
             .with_header("Access-Control-Allow-Origin", origin)
@@ -150,7 +161,7 @@ priv fn cors_preflight_response(origin: str) -> http.Response {
 
 priv fn fallback_index_response() -> http.Response {
     let html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>bloodstream</title></head><body><h1>bloodstream local server running</h1><p>Open-protocol API available on loopback at <code>/api/health</code>, <code>/api/inspect</code>, <code>/api/download</code>, <code>/api/jobs</code>, and <code>/api/benchmark</code>.</p></body></html>\n"
-    http.Response.text(200, html).with_content_type("text/html; charset=utf-8")
+    with_security_headers(http.Response.text(200, html).with_content_type("text/html; charset=utf-8"))
 }
 
 priv fn clone_env_map(src: std.sys.EnvMap) -> std.sys.EnvMap {
@@ -492,13 +503,14 @@ priv fn register_server_routes(mut b: http.RouterBuilder) fails { http.RouteConf
     b.add(http.Method.Get, "/home.js", ROUTE_STATIC_HOME_JS)?
     b.add(http.Method.Get, "/i18n-home.js", ROUTE_STATIC_I18N_HOME_JS)?
     b.add(http.Method.Get, "/webgl-scenes.js", ROUTE_STATIC_WEBGL_SCENES_JS)?
+    b.add(http.Method.Get, "/favicon.ico", ROUTE_STATIC_FAVICON_ICO)?
     b.add(http.Method.Get, "/assets/*path", ROUTE_STATIC_ASSETS_WILD)?
 }
 
 priv fn handle_static_request(web_dir: str, req_path: str) -> http.Response needs { std.sys.Fs } {
     match try load_static_file(web_dir, req_path) {
         .Ok((bytes, mime)) => {
-            http.Response.bytes(200, move bytes).with_content_type(mime)
+            with_security_headers(http.Response.bytes(200, move bytes).with_content_type(mime))
         }
         .Err(err) => {
             if req_path == "/" && err.kind is .NotFound {
@@ -582,7 +594,7 @@ priv fn handle_download(req: http.Request, registry: std.sync.Shared<std.sync.Mu
 }
 
 priv fn is_static_route(rid: u32) -> bool {
-    rid >= ROUTE_STATIC_ROOT && rid <= ROUTE_STATIC_ASSETS_WILD
+    rid >= ROUTE_STATIC_ROOT && rid <= ROUTE_STATIC_FAVICON_ICO
 }
 
 /// `http.App` layer serving the bloodstream local REST API and safe static web assets.

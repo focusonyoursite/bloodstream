@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" width="200" height="240" role="img" aria-label="AI hoort erbij">
+  <style>
+    :root {
+      --bg: #1C1E21;    /* Koolzwart */
+      --egg: #F7F5EE;   /* Eierschaal */
+      --yolk: #F5B700;  /* Dooiergeel */
+    }
+  </style>
+  <defs>
+    <mask id="i-cutout">
+      <rect width="200" height="240" fill="#fff" />
+      <circle cx="100" cy="96" r="22" fill="#000" />
+      <rect x="78" y="140" width="44" height="92" fill="#000" />
+    </mask>
+  </defs>
+  <rect width="200" height="240" rx="28" fill="var(--bg)" />
+  <path
+    d="M 100 16
+       C 142 16, 176 82, 176 142
+       C 176 190, 144 224, 100 224
+       C 56 224, 24 190, 24 142
+       C 24 82, 58 16, 100 16 Z"
+    fill="var(--egg)"
+    mask="url(#i-cutout)"
+  />
+  <circle cx="100" cy="96" r="22" fill="var(--yolk)" />
+</svg>

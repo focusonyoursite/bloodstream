@@ -4,9 +4,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#07080b">
+  <meta name="author" content="AI Hoort Erbij">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <title>Bloodstream Download Engine (bdle): Open-protocol download engine in Blood</title>
   <link rel="canonical" href="https://bdle.stream/">
+  <link rel="alternate" hreflang="en" href="https://bdle.stream/?lang=en">
+  <link rel="alternate" hreflang="nl" href="https://bdle.stream/?lang=nl">
+  <link rel="alternate" hreflang="zh-Hans" href="https://bdle.stream/?lang=zh">
+  <link rel="alternate" hreflang="x-default" href="https://bdle.stream/">
+  <link rel="author" href="./humans.txt">
   <meta name="description"
     content="Bloodstream Download Engine (bdle): open-protocol parallel download engine showcasing the Blood programming language. Client-side splitscreen lab, zero server uploads, zero external CDNs.">
   <meta property="og:site_name" content="Bloodstream Download Engine (bdle)">
@@ -15,17 +23,133 @@
   <meta property="og:description"
     content="Open-protocol parallel download engine showcasing the Blood programming language (bdle.stream).">
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="nl_NL">
+  <meta property="og:locale:alternate" content="zh_CN">
   <meta property="og:image" content="https://bdle.stream/assets/icons/og-card.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Bloodstream Download Engine (bdle) open-protocol parallel download engine benchmarks and 8-lane pipeline">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Bloodstream Download Engine (bdle)">
   <meta name="twitter:description" content="Open-protocol parallel download engine showcasing the Blood programming language (bdle.stream).">
   <meta name="twitter:image" content="https://bdle.stream/assets/icons/og-card.png">
+  <meta name="twitter:image:alt" content="Bloodstream Download Engine (bdle) open-protocol parallel download engine benchmarks and 8-lane pipeline">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png">
+  <link rel="preload" href="./assets/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/anton-400.woff2" as="font" type="font/woff2" crossorigin>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://bdle.stream/#organization",
+        "name": "AI Hoort Erbij",
+        "url": "https://bdle.stream/",
+        "logo": "https://bdle.stream/assets/brand/ai-hoort-erbij.svg",
+        "sameAs": [
+          "https://github.com/focusonyoursite/bloodstream"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://bdle.stream/#website",
+        "name": "Bloodstream Download Engine (bdle)",
+        "alternateName": "bdle",
+        "url": "https://bdle.stream/",
+        "inLanguage": ["en", "nl", "zh-CN"],
+        "publisher": { "@id": "https://bdle.stream/#organization" },
+        "copyrightHolder": { "@id": "https://bdle.stream/#organization" },
+        "copyrightYear": 2026
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://bdle.stream/#software",
+        "name": "Bloodstream Download Engine",
+        "alternateName": "bdle",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows (WSL2)",
+        "softwareVersion": "0.1.0",
+        "programmingLanguage": "Blood",
+        "url": "https://bdle.stream/",
+        "codeRepository": "https://github.com/focusonyoursite/bloodstream",
+        "license": "https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": { "@id": "https://bdle.stream/#organization" },
+        "publisher": { "@id": "https://bdle.stream/#organization" },
+        "copyrightHolder": { "@id": "https://bdle.stream/#organization" },
+        "copyrightYear": 2026,
+        "image": "https://bdle.stream/assets/icons/og-card.png",
+        "description": "Open-protocol parallel download engine showcasing the Blood programming language (v0.0.22), featuring HTTP Byte-Range, HLS AES-128, DASH MPD, HTML5/OpenGraph/JSON-LD discovery, and strict DRM refusal.",
+        "featureList": [
+          "1.5 ms native CLI cold startup (144x faster than Python CLI baseline)",
+          "497.4 MiB/s 8-connection local HTTP Byte-Range throughput (9.8x speedup)",
+          "70.2 MiB/s 32-segment parallel HLS with built-in FIPS-197 AES-128-CBC decryption",
+          "DASH MPD parsing via native pkg/xml and HTML5/OpenGraph/JSON-LD discovery",
+          "Optional local executable plugin hook (--plugin PATH) rejecting remote URLs and DRM",
+          "Hardened loopback-only daemon, installable PWA, and Manifest V3 browser extension"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://bdle.stream/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Bloodstream Download Engine (bdle)?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Bloodstream Download Engine (bdle) is an independent, MIT-licensed open-protocol parallel download engine compiled in the Blood programming language (v0.0.22). It showcases native Blood compilation, ownership safety, and structured concurrency across CLI, local daemon, PWA, and MV3 extension surfaces."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How fast is Bloodstream compared to neutral baselines?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In local Linux x86-64 (WSL2) loopback benchmarks (median of 10 runs), bloodstream achieves 1.5 ms cold startup vs 216.0 ms Python CLI baseline (144x), 497.4 MiB/s on 50 MiB 8-connection HTTP Range vs 50.6 MiB/s single-stream HTTP (9.8x), and 70.2 MiB/s on 32-segment HLS (-N 8) vs 12.0 MiB/s sequential HLS (5.9x)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does bdle.stream upload files or download third-party media on a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. bdle.stream is a static showcase with zero server-side downloads or uploads. Files dropped into the Splitscreen Lab are inspected purely locally in your browser using the File API and WebCrypto SHA-256."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which protocols are supported and how is DRM handled?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Bloodstream supports open web media standards only: HTTP Byte-Range, HLS M3U8 (with AES-128-CBC), DASH MPD, and HTML5/OpenGraph/JSON-LD discovery, plus an optional local executable plugin hook (--plugin PATH). Formats marked is_drm are strictly refused even when targeted by exact format ID."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I run Bloodstream locally with the Web App or extension?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Compile with blood build bloodstream.main -o ./bloodstream, run ./bloodstream serve --host 127.0.0.1 --port 7474, and open http://127.0.0.1:7474/app/ or load ext/ as an unpacked Manifest V3 browser extension. CORS is restricted strictly to loopback and browser extension origins."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <script src="./assets/theme-lang.js"></script>
+  <script defer src="./assets/community.js"></script>
   <link rel="stylesheet" href="./assets/tokens.css">
   <link rel="stylesheet" href="./home.css">
 </head>
@@ -51,6 +175,15 @@
       </nav>
 
       <div class="bs-controls">
+        <a class="bs-star-pill" href="https://github.com/focusonyoursite/bloodstream" target="_blank"
+          rel="noopener noreferrer" data-bs-star-btn data-bs-star-variant="short" aria-label="Star on GitHub">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+          <span data-bs-star-label>Star</span>
+          <span class="bs-star-count" data-bs-star-count hidden></span>
+        </a>
         <div class="bs-segmented" role="group" data-i18n-aria="lang.aria" aria-label="Language">
           <button type="button" data-bs-lang="en" aria-pressed="true" class="is-active">EN</button>
           <button type="button" data-bs-lang="nl" aria-pressed="false">NL</button>
@@ -83,8 +216,8 @@
       <div class="bs-hero-center">
         <h1 class="bs-hero-title">
           <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-dark.svg" alt="" data-theme-only="dark" width="592" height="146">
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-light.svg" alt="" data-theme-only="light" width="592" height="146">
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-dark.svg" alt="" data-theme-only="dark" width="592" height="146" fetchpriority="high">
+          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-light.svg" alt="" data-theme-only="light" width="592" height="146" fetchpriority="high">
         </h1>
         <hr class="bs-hero-rule" aria-hidden="true">
         <p class="bs-hero-lead"><span data-i18n="hero.lead.pre">Open-protocol parallel </span><strong class="bs-hero-term" data-i18n="hero.lead.term">download engine</strong><span data-i18n="hero.lead.post"> showcasing the Blood programming language.</span></p>
@@ -98,6 +231,36 @@
 
         <div class="bs-hero-actions">
           <a class="bs-btn" href="#lab" data-i18n="hero.cta">Launch Splitscreen Lab</a>
+        </div>
+
+        <div class="bs-social-strip" role="group" data-i18n-aria="social.aria" aria-label="Community actions">
+          <a class="bs-social-btn" href="https://github.com/focusonyoursite/bloodstream" target="_blank"
+            rel="noopener noreferrer" data-bs-star-btn>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span data-bs-star-label>Star on GitHub</span>
+            <span class="bs-star-count" data-bs-star-count hidden></span>
+          </a>
+          <button type="button" class="bs-social-btn" data-bs-like-btn aria-pressed="false">
+            <svg class="bs-ico-heart" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+            </svg>
+            <span data-bs-like-label>Like</span>
+          </button>
+          <button type="button" class="bs-social-btn" data-bs-share-btn>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <span data-bs-share-label>Share</span>
+          </button>
         </div>
       </div>
     </section>
@@ -133,6 +296,15 @@
             <canvas id="split-gl-canvas" class="bs-split-gl" aria-hidden="true"></canvas>
             <canvas id="split-hud-canvas" class="bs-split-hud" data-i18n-aria="lab.canvas.aria"
               aria-label="Splitscreen 3D race comparing single-stream baseline and Bloodstream parallel lanes"></canvas>
+          </div>
+
+          <div class="bs-lab-share-bar" id="lab-share-bar">
+            <span class="bs-lab-share-summary" id="lab-share-summary">Bloodstream 9.8x · 50 MiB Range · 8 lanes</span>
+            <div class="bs-lab-share-actions">
+              <button type="button" class="bs-social-btn bs-social-btn-sm" id="lab-card-btn" data-i18n="lab.share.card">Proof card (PNG)</button>
+              <button type="button" class="bs-social-btn bs-social-btn-sm" id="lab-link-btn" data-i18n="lab.share.link">Copy link</button>
+              <button type="button" class="bs-social-btn bs-social-btn-sm" id="lab-share-btn" data-i18n="lab.share.result">Share result</button>
+            </div>
           </div>
 
           <div class="bs-lab-foot">
@@ -418,11 +590,40 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
         <a href="https://bdle.stream/">bdle.stream</a>
         <a href="./docs/" data-i18n="footer.docs">Docs</a>
         <a href="./app/" data-i18n="footer.app">Web App</a>
+        <a href="./llms.txt">llms.txt</a>
         <a href="https://github.com/focusonyoursite/bloodstream" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
         <a href="https://blood-lang.org/" target="_blank" rel="noopener noreferrer" data-i18n="footer.blood">blood-lang.org</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.nl.md" target="_blank" rel="noopener noreferrer">README.nl.md</a>
         <a href="https://github.com/focusonyoursite/bloodstream/blob/master/README.zh.md" target="_blank" rel="noopener noreferrer">README.zh.md</a>
+      </div>
+
+      <div class="bs-footer-community">
+        <span class="bs-maker-badge">
+          <img class="bs-maker-logo" src="./assets/brand/ai-hoort-erbij.svg" alt="AI Hoort Erbij" width="22" height="26" loading="lazy">
+          <span data-i18n="footer.copyright">© 2026 AI Hoort Erbij · MIT License</span>
+        </span>
+        <div class="bs-social-strip bs-social-strip-left">
+          <button type="button" class="bs-social-btn bs-social-btn-sm" data-bs-like-btn aria-pressed="false">
+            <svg class="bs-ico-heart" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+            </svg>
+            <span data-bs-like-label>Like</span>
+          </button>
+          <button type="button" class="bs-social-btn bs-social-btn-sm" data-bs-share-btn>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <span data-bs-share-label>Share</span>
+          </button>
+        </div>
       </div>
 
       <p class="bs-footer-legal" data-i18n="footer.legal">Independent open-source showcase and benchmark for the Blood programming language (not affiliated with Anomaly or blood-lang.org). This static site never fetches, relays, or stores third-party media. Users running the CLI locally are responsible for respecting copyright and applicable terms.</p>

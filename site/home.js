@@ -280,19 +280,82 @@
     var liveToggle = document.getElementById("lab-live-toggle");
     var daemonStatus = document.getElementById("lab-daemon-status");
     var analysisEl = document.getElementById("lab-analysis");
+    var shareBar = document.getElementById("lab-share-bar");
+    var shareSummary = document.getElementById("lab-share-summary");
+    var cardBtn = document.getElementById("lab-card-btn");
+    var linkBtn = document.getElementById("lab-link-btn");
+    var shareResultBtn = document.getElementById("lab-share-btn");
 
     var probeSeq = 0;
     var inspectSeq = 0;
     var benchSeq = 0;
+    var initialQuery = (function () {
+      try {
+        var sp = new URLSearchParams(window.location.search);
+        var qPreset = sp.get("preset");
+        var qLanes = Number(sp.get("lanes"));
+        return {
+          preset: qPreset && PRESETS[qPreset] ? qPreset : "range50",
+          lanes: Number.isFinite(qLanes) && qLanes >= 2 ? Math.max(2, Math.min(16, Math.round(qLanes))) : null
+        };
+      } catch (_) {
+        return { preset: "range50", lanes: null };
+      }
+    })();
+
+    var initialLanes = initialQuery.lanes != null
+      ? initialQuery.lanes
+      : Math.max(2, Math.min(16, Number(lanesInput && lanesInput.value) || 8));
+    if (lanesInput) lanesInput.value = String(initialLanes);
+
+    var latestBench = {
+      ratio: 9.8,
+      workload: "50 MiB Range",
+      lanes: initialLanes,
+      fastRate: 497.4,
+      baseRate: 50.6,
+      fastMs: 101,
+      baseMs: 989,
+      live: false
+    };
 
     var labState = {
-      lanes: Math.max(2, Math.min(16, Number(lanesInput && lanesInput.value) || 8)),
+      lanes: initialLanes,
       dragDepth: 0,
       daemon: isLoopbackPage() ? { kind: "Idle" } : { kind: "PublicHost" },
-      workload: { kind: "Preset", presetId: "range50" },
+      workload: { kind: "Preset", presetId: initialQuery.preset },
       race: { kind: "Idle" },
       analysis: { kind: "None" }
     };
+
+    function currentWorkloadLabel() {
+      if (labState.workload.kind === "LocalFile") {
+        return labState.workload.info.kind + " (" + formatBytes(labState.workload.info.size) + ")";
+      }
+      var id = activePresetId();
+      var key = "lab.preset." + id;
+      return t(key);
+    }
+
+    function buildChallengeUrl() {
+      var origin = (window.location.protocol === "https:" && !isLoopbackPage())
+        ? window.location.origin
+        : "https://bdle.stream";
+      return origin + "/?preset=" + encodeURIComponent(activePresetId()) + "&lanes=" + encodeURIComponent(String(labState.lanes)) + "#lab";
+    }
+
+    function updateShareBar(ready) {
+      if (shareSummary) {
+        shareSummary.textContent = t("lab.share.summary", {
+          ratio: latestBench.ratio.toFixed(1),
+          workload: latestBench.workload,
+          lanes: latestBench.lanes
+        });
+      }
+      if (shareBar && ready != null) {
+        shareBar.classList.toggle("is-ready", Boolean(ready));
+      }
+    }
 
     function activePresetId() {
       if (labState.workload.kind === "Preset") return labState.workload.presetId;
@@ -476,11 +539,22 @@
       };
     }
 
-    function applyStaticReducedRace(cfg) {
+    function applyStaticReducedRace(cfg, isUserRun) {
       var curLanes = labState.lanes;
       var params = computeRaceParams(cfg, curLanes);
       var avgBaseRate = cfg.sizeMiB / Math.max(params.baseTargetMs / 1000, 0.001);
       var avgFastRate = cfg.sizeMiB / Math.max(params.fastTargetMs / 1000, 0.001);
+      latestBench = {
+        ratio: params.targetRatio,
+        workload: currentWorkloadLabel(),
+        lanes: curLanes,
+        fastRate: avgFastRate,
+        baseRate: avgBaseRate,
+        fastMs: params.fastTargetMs,
+        baseMs: params.baseTargetMs,
+        live: labState.analysis.kind === "LiveDone"
+      };
+      updateShareBar(Boolean(isUserRun));
 
       labState.race = { kind: "StaticReduced", cfg: cfg };
       scene.setRaceTick(null);
@@ -522,15 +596,28 @@
       render();
     }
 
-    function startRace(cfg) {
+    function startRace(cfg, isUserRun) {
       cancelActiveRace();
 
       if (webgl && webgl.isReducedMotion) {
-        applyStaticReducedRace(cfg);
+        applyStaticReducedRace(cfg, isUserRun);
         return;
       }
 
       var params = computeRaceParams(cfg, labState.lanes);
+      var startBaseRate = cfg.sizeMiB / Math.max(params.baseTargetMs / 1000, 0.001);
+      var startFastRate = cfg.sizeMiB / Math.max(params.fastTargetMs / 1000, 0.001);
+      latestBench = {
+        ratio: params.targetRatio,
+        workload: currentWorkloadLabel(),
+        lanes: labState.lanes,
+        fastRate: startFastRate,
+        baseRate: startBaseRate,
+        fastMs: params.fastTargetMs,
+        baseMs: params.baseTargetMs,
+        live: labState.analysis.kind === "LiveDone"
+      };
+      updateShareBar(false);
       var anim = {
         kind: "Animating",
         phase: params.bootMs > 0 ? "BootStall" : "BothRacing",
@@ -632,6 +719,7 @@
 
         if (anim.phase === "Complete") {
           scene.setRaceTick(null);
+          updateShareBar(Boolean(isUserRun));
           render();
         }
       });
@@ -662,7 +750,7 @@
       };
     }
 
-    function runSelected() {
+    function runSelected(isUserRun) {
       if (labState.workload.kind === "InspectingFile") return;
       cancelActiveRace();
 
@@ -702,7 +790,7 @@
               customFastMs: data.parallel_ms,
               bootMs: 0,
               chunks: Math.max(8, reqLanes)
-            });
+            }, true);
           })
           .catch(function (err) {
             if (labState.race.kind !== "FetchingLive" || labState.race.reqId !== reqId) return;
@@ -711,7 +799,7 @@
               kind: "LiveErr",
               error: err && err.message ? err.message : "network error"
             };
-            startRace(browserCfg);
+            startRace(browserCfg, isUserRun);
           })
           .finally(function () {
             if (timerId) window.clearTimeout(timerId);
@@ -721,7 +809,7 @@
 
       // Clear any stale live loopback banner on browser-model runs.
       labState.analysis = { kind: "None" };
-      startRace(browserCfg);
+      startRace(browserCfg, isUserRun);
     }
 
     function handleDroppedFile(file) {
@@ -743,12 +831,12 @@
         if (labState.workload.kind !== "InspectingFile" || labState.workload.seq !== seq) return;
         labState.workload = { kind: "LocalFile", info: info, fallbackPresetId: prevPresetId };
         render();
-        runSelected();
+        runSelected(true);
       }).catch(function () {
         if (labState.workload.kind !== "InspectingFile" || labState.workload.seq !== seq) return;
         labState.workload = { kind: "Preset", presetId: prevPresetId };
         render();
-        runSelected();
+        runSelected(true);
       });
     }
 
@@ -761,7 +849,7 @@
         if (fileInput) fileInput.value = "";
         labState.workload = { kind: "Preset", presetId: nextPreset };
         render();
-        runSelected();
+        runSelected(true);
       });
     });
 
@@ -793,7 +881,50 @@
       });
     }
 
-    if (runBtn) runBtn.addEventListener("click", runSelected);
+    if (runBtn) runBtn.addEventListener("click", function () { runSelected(true); });
+
+    if (cardBtn) {
+      cardBtn.addEventListener("click", function () {
+        if (window.BloodstreamCommunity && window.BloodstreamCommunity.downloadBenchCard) {
+          window.BloodstreamCommunity.downloadBenchCard(latestBench);
+        }
+      });
+    }
+
+    if (linkBtn) {
+      linkBtn.addEventListener("click", function () {
+        var url = buildChallengeUrl();
+        writeClipboard(url).then(function (ok) {
+          linkBtn.textContent = ok ? t("lab.share.linkCopied") : copyFailedText();
+          if (ok && window.BloodstreamCommunity && window.BloodstreamCommunity.trackEvent) {
+            window.BloodstreamCommunity.trackEvent("bdle_challenge_link", {
+              preset: activePresetId(),
+              lanes: labState.lanes
+            });
+          }
+          window.setTimeout(function () {
+            linkBtn.textContent = t("lab.share.link");
+          }, 1400);
+        });
+      });
+    }
+
+    if (shareResultBtn) {
+      shareResultBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (window.BloodstreamCommunity && window.BloodstreamCommunity.openShare) {
+          window.BloodstreamCommunity.openShare(shareResultBtn, {
+            title: "Bloodstream Download Engine: " + latestBench.ratio.toFixed(1) + "x",
+            text: t("lab.share.text", {
+              ratio: latestBench.ratio.toFixed(1),
+              workload: latestBench.workload,
+              lanes: latestBench.lanes
+            }),
+            url: buildChallengeUrl()
+          });
+        }
+      });
+    }
 
     if (fileInput) {
       fileInput.addEventListener("change", function () {
@@ -837,12 +968,24 @@
 
     syncSceneLabels();
     render();
-    startRace(buildBrowserRaceConfig());
+    startRace(buildBrowserRaceConfig(), false);
 
     return {
       syncLabels: function () {
         syncSceneLabels();
+        latestBench.workload = currentWorkloadLabel();
+        updateShareBar(null);
         render();
+      },
+      engageOverdrive: function () {
+        labState.lanes = 16;
+        if (lanesInput) lanesInput.value = "16";
+        var labSection = document.getElementById("lab");
+        if (labSection && typeof labSection.scrollIntoView === "function") {
+          labSection.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        render();
+        runSelected(true);
       }
     };
   }
@@ -986,8 +1129,17 @@
     var pipe = initPipeline();
     var surf = initSurfaces();
 
+    window.addEventListener("bs-like-pulse", function () {
+      if (heroScene && heroScene.triggerPulse) heroScene.triggerPulse();
+    });
+    window.addEventListener("bs-overdrive", function () {
+      if (heroScene && heroScene.triggerPulse) heroScene.triggerPulse();
+      if (lab && lab.engageOverdrive) lab.engageOverdrive();
+    });
+
     function applyI18n() {
       if (ui) ui.translateDom(dict);
+      document.title = t("page.title");
       renderAllCopyButtons();
       if (lab) lab.syncLabels();
       if (pipe) pipe.refresh();

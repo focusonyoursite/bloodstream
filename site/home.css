@@ -141,6 +141,37 @@ html[data-theme="light"] .bs-hero-lead {
   margin-top: 6px;
 }
 
+.bs-lab-share-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  transition: border-color 220ms var(--ease), background-color 220ms var(--ease);
+}
+
+.bs-lab-share-bar.is-ready {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-elevated));
+}
+
+.bs-lab-share-summary {
+  font-size: var(--text-sm);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.bs-lab-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Splitscreen Media Lab */
 .bs-lab-controls {
   display: flex;
@@ -777,5 +808,16 @@ html[data-theme="light"] .bs-hero-lead {
   .bs-lab-controls .bs-segmented button {
     flex: 1 1 calc(50% - 4px);
     text-align: center;
+  }
+  .bs-lab-share-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .bs-lab-share-actions {
+    width: 100%;
+  }
+  .bs-lab-share-actions .bs-social-btn {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

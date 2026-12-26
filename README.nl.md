@@ -165,3 +165,5 @@ Bekijk het volledige overzicht in [docs/README.md](docs/README.md):
 ## Veiligheid & Licentie
 
 `bloodstream serve` bindt standaard aan `127.0.0.1`, beperkt CORS tot loopback- en browserextensie-origins, beperkt `output_template` tot vlakke bestandsnamen, blokkeert private/loopback-doel-IP's zonder `--allow-private-ips` en weigert path traversal op statische routes. Zie [SECURITY.md](SECURITY.md), [LICENSE](LICENSE) en [NOTICE](NOTICE).
+
+<p><img src="docs/assets/ai-hoort-erbij.svg" alt="AI Hoort Erbij" width="22" height="26" align="absmiddle"> &nbsp;© 2026 <strong>AI Hoort Erbij</strong> · MIT License · <a href="https://bdle.stream">bdle.stream</a></p>

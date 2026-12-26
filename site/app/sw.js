@@ -1,6 +1,6 @@
 /* Bloodstream Web App service worker: bypass /api/* and /_vercel/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v9";
+const CACHE_NAME = CACHE_PREFIX + "v10";
 
 const CORE_SHELL = [
   "./",
@@ -10,7 +10,8 @@ const CORE_SHELL = [
   "./i18n-app.js",
   "./manifest.webmanifest",
   "../assets/tokens.css",
-  "../assets/theme-lang.js"
+  "../assets/theme-lang.js",
+  "../assets/community.js"
 ];
 
 const OPTIONAL_ASSETS = [
@@ -25,6 +26,7 @@ const OPTIONAL_ASSETS = [
   "../assets/brand/bloodstream-lockup-light.svg",
   "../assets/brand/mark.svg",
   "../assets/brand/mark-light.svg",
+  "../assets/brand/ai-hoort-erbij.svg",
   "../favicon.ico",
   "../assets/icons/favicon.svg",
   "../assets/icons/icon-192.png",

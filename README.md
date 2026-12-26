@@ -165,3 +165,5 @@ Browse the full structured index at [docs/README.md](docs/README.md):
 ## Security & License
 
 `bloodstream serve` binds to `127.0.0.1` by default, restricts CORS to loopback and browser-extension origins, confines `output_template` to flat filenames, blocks private/loopback target IPs unless `--allow-private-ips` is set, and rejects path traversal on static routes. See [SECURITY.md](SECURITY.md), [LICENSE](LICENSE), and [NOTICE](NOTICE).
+
+<p><img src="docs/assets/ai-hoort-erbij.svg" alt="AI Hoort Erbij" width="22" height="26" align="absmiddle"> &nbsp;© 2026 <strong>AI Hoort Erbij</strong> · MIT License · <a href="https://bdle.stream">bdle.stream</a></p>

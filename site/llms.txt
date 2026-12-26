@@ -1,0 +1,28 @@
+# Bloodstream Download Engine (bdle)
+
+> Open-protocol parallel download engine showcasing the Blood programming language (`v0.0.22`). Created by AI Hoort Erbij (MIT License). Independent of Anomaly and `blood-lang.org`. Canonical site: https://bdle.stream
+
+## Summary
+
+- **Repository:** https://github.com/focusonyoursite/bloodstream
+- **Copyright:** © 2026 AI Hoort Erbij
+- **License:** MIT (`https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE`)
+- **Language:** Blood `v0.0.22` (pure Blood workspace: 20,248 LOC across 53 `.blood` files, 9.6 MiB native binary)
+- **Protocols:** HTTP Byte-Range with resume, HLS M3U8 with built-in FIPS-197 AES-128-CBC decryption, DASH MPD via `pkg/xml`, HTML5/OpenGraph/JSON-LD discovery, and optional local executable plugin hook (`--plugin PATH`, JSON stdout; rejects remote URLs and DRM)
+- **Security & Legal:** Strict DRM refusal (even by exact format ID). The static website at `https://bdle.stream` performs zero server-side downloads or uploads; local files dropped into the Splitscreen Lab are analyzed purely in-browser via File API and WebCrypto SHA-256. The local daemon (`bloodstream serve`) binds to `127.0.0.1:7474` by default with loopback-only CORS, flat `output_template` confinement, and SSRF protection against private/loopback target IPs.
+
+## Measured Benchmarks (Linux x86-64 WSL2, median of 10 loopback runs)
+
+- **CLI cold startup (`--version`):** `1.5 ms` native binary vs `216.0 ms` Python CLI baseline (`144x` faster)
+- **CLI cold startup (`--help`):** `1.5 ms` vs `216.7 ms` Python CLI baseline (`144x` faster)
+- **50 MiB local HTTP Range (8 connections):** `101 ms` (`497.4 MiB/s`) vs `989 ms` (`50.6 MiB/s`) single-stream HTTP (`9.8x` faster)
+- **32-segment HLS, 16 MiB (`-N 8`):** `228 ms` (`70.2 MiB/s`) vs `1334 ms` (`12.0 MiB/s`) sequential HLS (`5.9x` faster)
+
+## Documentation & Surfaces
+
+- [Homepage & WebGL2 Splitscreen Lab](https://bdle.stream/): Client-side 3D race comparing single-stream baseline against Bloodstream parallel lanes, transfer estimator, open-protocol pipeline explorer, and surface switcher (EN, NL, 中文).
+- [Interactive Documentation](https://bdle.stream/docs/): CLI command builder, Format Selector DSL sandbox, Output Template playground, architecture diagram, Server API reference, and benchmarks.
+- [Web App / PWA](https://bdle.stream/app/): Installable browser workbench operating in offline Demo Mode on public hosts and connecting on demand to local `http://127.0.0.1:7474`.
+- [Full LLM Reference](https://bdle.stream/llms-full.txt): Self-contained technical reference covering CLI flags, DSL syntax, API endpoints, workspace packages, and build steps.
+- [Security Policy](https://github.com/focusonyoursite/bloodstream/blob/master/SECURITY.md): Hardening guarantees, Blood `v0.0.22` pre-alpha TLS note, and vulnerability reporting.
+- [Third-Party Notices](https://github.com/focusonyoursite/bloodstream/blob/master/NOTICE): Attribution for Blood stdlib packages and SIL OFL 1.1 typefaces (Anton, IBM Plex Mono, Outfit, Barlow).

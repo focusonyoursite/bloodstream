@@ -163,6 +163,7 @@ pub fn resolve_static_rel_path(raw_path: str) -> str fails { StaticError } {
     if raw_path == "/home.js" { return "home.js" }
     if raw_path == "/i18n-home.js" { return "i18n-home.js" }
     if raw_path == "/webgl-scenes.js" { return "webgl-scenes.js" }
+    if raw_path == "/favicon.ico" { return "favicon.ico" }
 
     if raw_path.starts_with("/assets/") {
         let rest = raw_path[8..raw_path.len()].clone()

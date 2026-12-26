@@ -47,6 +47,7 @@ test "resolve_static_rel_path maps allowed routes and rejects traversal" {
     assert (resolve_static_rel_path("/home.js")?) == "home.js"
     assert (resolve_static_rel_path("/i18n-home.js")?) == "i18n-home.js"
     assert (resolve_static_rel_path("/webgl-scenes.js")?) == "webgl-scenes.js"
+    assert (resolve_static_rel_path("/favicon.ico")?) == "favicon.ico"
     assert (resolve_static_rel_path("/assets/icons/favicon.svg")?) == "assets/icons/favicon.svg"
 
     assert (try resolve_static_rel_path("/assets/../secret")).is_err()
@@ -221,6 +222,15 @@ test "ServerApp enforces strict CORS, template confinement, SSRF blocking, bench
             let health_res = http.call(http.Method.Get, "/api/health")
             assert health_res.status == 200
             assert health_res.header("Access-Control-Allow-Origin") is .None
+            assert health_res.header("X-Content-Type-Options") is .Some(xc) && xc == "nosniff"
+            assert health_res.header("X-Frame-Options") is .Some(xf) && xf == "DENY"
+            assert health_res.header("Referrer-Policy") is .Some(rp) && rp == "strict-origin-when-cross-origin"
+
+            std.sys.write_text(std.path.join(web_dir, "favicon.ico"), "ico")?
+            let fav_res = http.call(http.Method.Get, "/favicon.ico")
+            assert fav_res.status == 200
+            assert fav_res.header("X-Content-Type-Options") is .Some(fxc) && fxc == "nosniff"
+            assert fav_res.header("X-Frame-Options") is .Some(fxf) && fxf == "DENY"
 
             let health_lo = http.call(http.Method.Get, "/api/health", "Origin: http://127.0.0.1:7474\r\n")
             assert health_lo.status == 200
