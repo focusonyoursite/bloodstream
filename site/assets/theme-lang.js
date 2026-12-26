@@ -285,6 +285,33 @@
 
   var store = createUiPrefsStore();
 
+  function isPublicHttpsHost() {
+    var proto = window.location.protocol;
+    var host = (window.location.hostname || "").toLowerCase();
+    if (proto !== "https:") return false;
+    return host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]";
+  }
+
+  function initVercelStats() {
+    if (!isPublicHttpsHost() || !document.head) return;
+    if (window.__bsVercelStatsInit) return;
+    window.__bsVercelStatsInit = true;
+
+    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+
+    var srcs = ["/_vercel/insights/script.js", "/_vercel/speed-insights/script.js"];
+    for (var i = 0; i < srcs.length; i++) {
+      if (document.querySelector('script[src="' + srcs[i] + '"]')) continue;
+      var s = document.createElement("script");
+      s.defer = true;
+      s.src = srcs[i];
+      document.head.appendChild(s);
+    }
+  }
+
+  initVercelStats();
+
   window.BloodstreamUI = {
     getState: store.getState,
     getTheme: store.getTheme,

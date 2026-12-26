@@ -1,6 +1,6 @@
-/* Bloodstream Web App service worker: bypass /api/*, atomic core shell install, network-first navigations. */
+/* Bloodstream Web App service worker: bypass /api/* and /_vercel/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v8";
+const CACHE_NAME = CACHE_PREFIX + "v9";
 
 const CORE_SHELL = [
   "./",
@@ -54,8 +54,13 @@ const DOC_PATHNAMES = (function () {
   return paths;
 })();
 
-function isApiPath(pathname) {
-  return pathname.indexOf("/api/") === 0 || pathname === "/api";
+function isBypassPath(pathname) {
+  return (
+    pathname.indexOf("/api/") === 0 ||
+    pathname === "/api" ||
+    pathname.indexOf("/_vercel/") === 0 ||
+    pathname === "/_vercel"
+  );
 }
 
 function isCacheableBasicResponse(res) {
@@ -126,8 +131,8 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // Bypass service worker for API calls so requests go directly to the daemon.
-  if (isApiPath(url.pathname)) {
+  // Bypass service worker for API calls and Vercel analytics endpoints.
+  if (isBypassPath(url.pathname)) {
     return;
   }
 
