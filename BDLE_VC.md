@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.5<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.6<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.6 (2026-12-26)
+- **Wat:** Automatische cache-busting (`?v=X.Y.Z`) voor alle lokale CSS/JS-assets op de homepage, docs en web app (plus bijpassende PWA service worker) en een visueel aangescherpte `#media`-sectie.
+- **Waarom:** Vercel/browser-cache (`s-maxage=86400`, `stale-while-revalidate=604800`) leverde na `v0.1.5` tijdelijk nog oude `home.css` bij nieuwe HTML, waardoor `.bs-media-*` zonder opmaak als platte tekst toonde. Tegelijk kreeg de sectie sterkere visuele hiërarchie.
+- **Hoe:** `?v=X.Y.Z` toegevoegd aan alle 19 CSS/JS-tags in `site/index.html`, `site/docs/index.html` en `site/app/index.html` en geregistreerd in `scripts/version-targets.json`; `site/app/sw.js` gebruikt nu geversioneerde `CORE_SHELL`-URL's zonder `?v=` te strippen; `#media` uitgebreid met 42×42 duotone SVG-tegels, monospace formaat-/categorie-chips, een `--plugin`-calloutbalk met CTA-knop, uniforme karmozijnen rand op plugin-kaarten en gestippeld amber op DRM.
 
 ### v0.1.5 (2026-12-26)
 - **Wat:** Overzicht van direct ondersteunde open protocollen vs. niet-ingebouwde media (`--plugin` / DRM) toegevoegd op de homepage (`#media`), een compacte protocolstrip in de Web App (`/app/`), en één neutrale `--plugin`-handleiding in de Docs (`/docs/#plugins`).

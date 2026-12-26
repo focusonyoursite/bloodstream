@@ -1,17 +1,18 @@
 /* Bloodstream Web App service worker: bypass /api/* and /_vercel/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v0.1.5"; // @bdle:version
+const CACHE_NAME = CACHE_PREFIX + "v0.1.6"; // @bdle:version
+const ASSET_QS = "?v=" + CACHE_NAME.slice(CACHE_PREFIX.length + 1);
 
 const CORE_SHELL = [
   "./",
   "./index.html",
-  "./app.css",
-  "./app.js",
-  "./i18n-app.js",
+  "./app.css" + ASSET_QS,
+  "./app.js" + ASSET_QS,
+  "./i18n-app.js" + ASSET_QS,
   "./manifest.webmanifest",
-  "../assets/tokens.css",
-  "../assets/theme-lang.js",
-  "../assets/community.js"
+  "../assets/tokens.css" + ASSET_QS,
+  "../assets/theme-lang.js" + ASSET_QS,
+  "../assets/community.js" + ASSET_QS
 ];
 
 const OPTIONAL_ASSETS = [
@@ -162,7 +163,7 @@ self.addEventListener("fetch", function (event) {
   }
 
   const isShellAsset = SHELL_PATHNAMES.has(url.pathname);
-  const stripQuery = isShellAsset || url.searchParams.has("url");
+  const stripQuery = (isShellAsset && !url.searchParams.has("v")) || url.searchParams.has("url");
   const cacheKey = stripQuery ? (url.origin + url.pathname) : req;
 
   event.respondWith(

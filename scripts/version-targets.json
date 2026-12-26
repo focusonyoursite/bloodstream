@@ -125,16 +125,37 @@
       "expectedMatches": 1
     },
     {
+      "file": "site/index.html",
+      "type": "anchored-regex",
+      "description": "Homepage CSS/JS ?v= cache-busting query strings",
+      "pattern": "(\\.(?:css|js)\\?v=)(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 7
+    },
+    {
       "file": "site/docs/index.html",
       "type": "html-attr",
       "description": "Docs sidebar meta, /api/health response, and footer dynamic DOM version tags",
       "expectedMatches": 3
     },
     {
+      "file": "site/docs/index.html",
+      "type": "anchored-regex",
+      "description": "Docs CSS/JS ?v= cache-busting query strings",
+      "pattern": "(\\.(?:css|js)\\?v=)(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 6
+    },
+    {
       "file": "site/app/index.html",
       "type": "html-attr",
       "description": "Web App footer dynamic DOM version tag",
       "expectedMatches": 1
+    },
+    {
+      "file": "site/app/index.html",
+      "type": "anchored-regex",
+      "description": "Web App CSS/JS ?v= cache-busting query strings",
+      "pattern": "(\\.(?:css|js)\\?v=)(\\d+\\.\\d+\\.\\d+)(\")",
+      "expectedMatches": 6
     },
     {
       "file": "README.md",

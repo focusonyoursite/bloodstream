@@ -77,7 +77,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.5",
+        "softwareVersion": "0.1.6",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -153,7 +153,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.5) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.6) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -208,10 +208,10 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js"></script>
-  <script defer src="./assets/community.js"></script>
-  <link rel="stylesheet" href="./assets/tokens.css">
-  <link rel="stylesheet" href="./home.css">
+  <script src="./assets/theme-lang.js?v=0.1.6"></script>
+  <script defer src="./assets/community.js?v=0.1.6"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.6">
+  <link rel="stylesheet" href="./home.css?v=0.1.6">
 </head>
 
 <body>
@@ -562,129 +562,188 @@
 
         <div class="bs-stage">
           <div class="bs-media-group">
-            <div class="bs-media-kicker is-direct" data-i18n="media.direct.kicker">Direct · Out of the box</div>
+            <div class="bs-media-tier-head">
+              <div class="bs-media-kicker is-direct" data-i18n="media.direct.kicker">Direct · Out of the box</div>
+              <span class="bs-media-tier-meta" data-i18n="media.direct.meta">6 open standards · 0 plugins</span>
+            </div>
             <div class="bs-media-grid">
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                    <rect x="3" y="5" width="15" height="18" fill="var(--accent-soft)" stroke="none"/>
                     <path d="M4 8h20M4 14h14M4 20h10"/>
                     <path d="M20 14l4 4-4 4" stroke="var(--accent)"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.range.title">HTTP / HTTPS Range</div>
-                  <div class="bs-media-sub" data-i18n="media.item.range.sub">MP4 · WebM · MKV · MP3 · Opus · FLAC · resume</div>
+                  <div class="bs-media-sub" data-i18n="media.item.range.sub">Parallel byte-range with resume</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">MP4</span>
+                    <span class="bs-media-chip">WebM</span>
+                    <span class="bs-media-chip">MKV</span>
+                    <span class="bs-media-chip">MP3</span>
+                    <span class="bs-media-chip">Opus</span>
+                    <span class="bs-media-chip">FLAC</span>
+                  </div>
                 </div>
               </div>
 
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                    <rect x="19" y="6" width="5" height="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
                     <rect x="4" y="6" width="8" height="4"/>
                     <rect x="4" y="13" width="12" height="4"/>
                     <rect x="4" y="20" width="8" height="4"/>
-                    <path d="M19 6h5v10h-5z" stroke="var(--accent)"/>
                     <path d="M21.5 16v8"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.hls.title">HLS (.m3u8)</div>
-                  <div class="bs-media-sub" data-i18n="media.item.hls.sub">Adaptive playlists + FIPS-197 AES-128-CBC</div>
+                  <div class="bs-media-sub" data-i18n="media.item.hls.sub">Adaptive playlists + built-in decryption</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">.m3u8</span>
+                    <span class="bs-media-chip">AES-128-CBC</span>
+                    <span class="bs-media-chip">-N 8</span>
+                  </div>
                 </div>
               </div>
 
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
                     <rect x="4" y="5" width="7" height="7"/>
-                    <rect x="17" y="5" width="7" height="7" stroke="var(--accent)"/>
-                    <rect x="4" y="16" width="7" height="7" stroke="var(--accent)"/>
+                    <rect x="17" y="5" width="7" height="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
+                    <rect x="4" y="16" width="7" height="7" fill="var(--accent-soft)" stroke="var(--accent)"/>
                     <rect x="17" y="16" width="7" height="7"/>
                     <path d="M11 8.5h6M11 19.5h6M7.5 12v4M20.5 12v4"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.dash.title">DASH (.mpd)</div>
-                  <div class="bs-media-sub" data-i18n="media.item.dash.sub">Native pkg/xml parser + parallel segments</div>
+                  <div class="bs-media-sub" data-i18n="media.item.dash.sub">Native manifest parser + concurrent fetch</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">.mpd</span>
+                    <span class="bs-media-chip">pkg/xml</span>
+                    <span class="bs-media-chip">parallel</span>
+                  </div>
                 </div>
               </div>
 
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
                     <rect x="3" y="5" width="22" height="18" rx="1"/>
-                    <path d="M11 10l8 4-8 4z" stroke="var(--accent)"/>
+                    <path d="M11 10l8 4-8 4z" fill="var(--accent-soft)" stroke="var(--accent)"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.html5.title">HTML5 Media</div>
-                  <div class="bs-media-sub" data-i18n="media.item.html5.sub">&lt;video&gt; · &lt;audio&gt; · &lt;source&gt; · WebVTT</div>
+                  <div class="bs-media-sub" data-i18n="media.item.html5.sub">Automatic DOM element &amp; track discovery</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">&lt;video&gt;</span>
+                    <span class="bs-media-chip">&lt;audio&gt;</span>
+                    <span class="bs-media-chip">WebVTT</span>
+                  </div>
                 </div>
               </div>
 
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                    <rect x="4" y="6" width="20" height="16" fill="var(--accent-soft)" stroke="none"/>
                     <path d="M10 8L4 14l6 6M18 8l6 6-6 6"/>
                     <path d="M16 6l-4 16" stroke="var(--accent)"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.og.title">OpenGraph &amp; JSON-LD</div>
-                  <div class="bs-media-sub" data-i18n="media.item.og.sub">og:video · VideoObject · metadata discovery</div>
+                  <div class="bs-media-sub" data-i18n="media.item.og.sub">Structured meta &amp; embedded video extraction</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">og:video</span>
+                    <span class="bs-media-chip">VideoObject</span>
+                  </div>
                 </div>
               </div>
 
               <div class="bs-media-card">
                 <span class="bs-media-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                  <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                    <circle cx="7" cy="21" r="6" fill="var(--accent-soft)" stroke="none"/>
                     <circle cx="7" cy="21" r="2.2" fill="var(--accent)" stroke="none"/>
                     <path d="M5 13a10 10 0 0 1 10 10"/>
                     <path d="M5 6a17 17 0 0 1 17 17" stroke="var(--accent)"/>
                   </svg>
                 </span>
-                <div>
+                <div class="bs-media-body">
                   <div class="bs-media-name" data-i18n="media.item.open.title">Open Feeds &amp; CDNs</div>
-                  <div class="bs-media-sub" data-i18n="media.item.open.sub">RSS podcasts · PeerTube · self-hosted streams</div>
+                  <div class="bs-media-sub" data-i18n="media.item.open.sub">Direct feeds and self-hosted media hosts</div>
+                  <div class="bs-media-chips">
+                    <span class="bs-media-chip">RSS</span>
+                    <span class="bs-media-chip">PeerTube</span>
+                    <span class="bs-media-chip">CDN</span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
           <div class="bs-media-group bs-media-group-ext">
-            <div class="bs-media-kicker is-ext" data-i18n="media.ext.kicker">Not built-in · Local --plugin or refused</div>
-            <p class="bs-media-callout" data-i18n="media.ext.banner">Non-DRM sources outside open protocols can be activated locally with --plugin PATH: supply an executable that prints MediaInfo JSON on stdout, and Bloodstream validates it, blocks DRM, and runs the parallel download.</p>
+            <div class="bs-media-tier-head">
+              <div class="bs-media-kicker is-ext" data-i18n="media.ext.kicker">Not built-in · Local --plugin or refused</div>
+              <span class="bs-media-tier-meta" data-i18n="media.ext.meta">User-supplied local binary</span>
+            </div>
+            <div class="bs-media-callout-bar">
+              <div class="bs-media-callout-main">
+                <svg class="bs-media-callout-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
+                  <path d="M8 6V3M16 6V3M6 6h12v5a6 6 0 0 1-12 0V6zM12 17v4"/>
+                </svg>
+                <p class="bs-media-callout" data-i18n="media.ext.banner">Non-DRM sources outside open protocols can be activated locally with --plugin PATH: supply an executable that prints MediaInfo JSON on stdout, and Bloodstream validates it, blocks DRM, and runs the parallel download.</p>
+              </div>
+              <a class="bs-media-cta" href="./docs/#plugins" data-i18n="media.ext.cta">--plugin guide →</a>
+            </div>
 
             <div class="bs-media-ext-grid">
-              <div class="bs-media-ext-card">
+              <div class="bs-media-ext-card is-plugin-card">
                 <div class="bs-media-ext-head">
                   <span class="bs-media-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                    <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
                       <rect x="3" y="5" width="16" height="14"/>
-                      <path d="M9 9.5l5 2.5-5 2.5z"/>
+                      <path d="M9 9.5l5 2.5-5 2.5z" fill="var(--accent-soft)"/>
                       <path d="M19 16h4v7h-4M23 19.5h3" stroke="var(--accent)"/>
                     </svg>
                   </span>
                   <span class="bs-media-pill is-plugin" data-i18n="media.pill.plugin">Local --plugin</span>
                 </div>
                 <div class="bs-media-name" data-i18n="media.ext.platforms.title">Closed Video &amp; Social Platforms</div>
-                <div class="bs-media-ext-examples" data-i18n="media.ext.platforms.examples">e.g. YouTube, Vimeo, Twitch, TikTok, X</div>
+                <div class="bs-media-chips">
+                  <span class="bs-media-chip">YouTube</span>
+                  <span class="bs-media-chip">Vimeo</span>
+                  <span class="bs-media-chip">Twitch</span>
+                  <span class="bs-media-chip">TikTok</span>
+                  <span class="bs-media-chip">X</span>
+                </div>
                 <p class="bs-media-ext-note" data-i18n="media.ext.platforms.note">No built-in platform extractors. Connect a local script at your own responsibility for ToS and copyright.</p>
                 <a class="bs-media-link" href="./docs/#plugins" data-i18n="media.ext.platforms.link">Plugin guide →</a>
               </div>
 
-              <div class="bs-media-ext-card">
+              <div class="bs-media-ext-card is-plugin-card">
                 <div class="bs-media-ext-head">
                   <span class="bs-media-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
-                      <circle cx="10" cy="14" r="5"/>
+                    <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                      <circle cx="10" cy="14" r="5" fill="var(--accent-soft)"/>
                       <path d="M15 14h9M20 14v4M23 14v3" stroke="var(--accent)"/>
                     </svg>
                   </span>
                   <span class="bs-media-pill is-plugin" data-i18n="media.pill.plugin">Local --plugin</span>
                 </div>
                 <div class="bs-media-name" data-i18n="media.ext.custom.title">Authenticated &amp; Custom APIs</div>
-                <div class="bs-media-ext-examples" data-i18n="media.ext.custom.examples">Internal CMS, signed CDN tokens, private portals</div>
+                <div class="bs-media-chips">
+                  <span class="bs-media-chip">Internal CMS</span>
+                  <span class="bs-media-chip">Signed CDN</span>
+                  <span class="bs-media-chip">Private API</span>
+                </div>
                 <p class="bs-media-ext-note" data-i18n="media.ext.custom.note">Resolve custom headers, cookies, or signed URLs in a local executable and output MediaInfo JSON.</p>
                 <a class="bs-media-link" href="./docs/#plugins-contract" data-i18n="media.ext.custom.link">JSON contract →</a>
               </div>
@@ -692,17 +751,21 @@
               <div class="bs-media-ext-card is-blocked">
                 <div class="bs-media-ext-head">
                   <span class="bs-media-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
-                      <path d="M14 4l9 4v6c0 5-3.8 8.4-9 10-5.2-1.6-9-5-9-10V8l9-4z"/>
+                    <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">
+                      <path d="M14 4l9 4v6c0 5-3.8 8.4-9 10-5.2-1.6-9-5-9-10V8l9-4z" fill="color-mix(in srgb, var(--warn) 12%, transparent)"/>
                       <path d="M10.5 10.5l7 7M17.5 10.5l-7 7" stroke="var(--warn)"/>
                     </svg>
                   </span>
                   <span class="bs-media-pill is-blocked" data-i18n="media.pill.blocked">Always refused</span>
                 </div>
                 <div class="bs-media-name" data-i18n="media.ext.drm.title">DRM-Protected Streams</div>
-                <div class="bs-media-ext-examples" data-i18n="media.ext.drm.examples">Widevine, FairPlay, PlayReady</div>
+                <div class="bs-media-chips">
+                  <span class="bs-media-chip">Widevine</span>
+                  <span class="bs-media-chip">FairPlay</span>
+                  <span class="bs-media-chip">PlayReady</span>
+                </div>
                 <p class="bs-media-ext-note" data-i18n="media.ext.drm.note">Any format marked is_drm: true is strictly refused — even by exact format ID or via --plugin.</p>
-                <a class="bs-media-link" href="./docs/#plugins-rules" data-i18n="media.ext.drm.link">Security rules →</a>
+                <a class="bs-media-link is-warn" href="./docs/#plugins-rules" data-i18n="media.ext.drm.link">Security rules →</a>
               </div>
             </div>
           </div>
@@ -821,7 +884,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.5</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.6</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -894,9 +957,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js"></script>
-  <script src="./i18n-home.js"></script>
-  <script src="./home.js"></script>
+  <script src="./webgl-scenes.js?v=0.1.6"></script>
+  <script src="./i18n-home.js?v=0.1.6"></script>
+  <script src="./home.js?v=0.1.6"></script>
 </body>
 
 </html>
