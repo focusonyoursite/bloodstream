@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.6<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.7<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.7 (2026-12-26)
+- **Wat:** De oude platte GitHub-diagrammen vervangen door twee chirurgische isometrische `anatomy-asset` machines (`hero-stream` en `architecture`, dark & light), `bench-compare-*.svg` verwijderd, `site/api/stars.js` uitgebreid met een live SVG Star-badge (`?format=svg`), en de drie README's (`README*.md`) in `bdle.stream`-stijl vernieuwd (inclusief `Supported Media` en `138/138` tests).
+- **Waarom:** De vorige SVG-animaties oogden te vlak en herhalend. De nieuwe isometrische machines geven een strakke, rustige bio-horror/lab-uitstraling met échte 4-toons schaduw, subtiele CSS-only beweging en volledige `prefers-reduced-motion`-stop; de live SVG-badge verlaagt de frictie om een GitHub Star te geven.
+- **Hoe:** Gebouwd met `iso-kit.mjs`/`asset.mjs` (`xmllint`-schoon, 4× zoom & reduced-motion geverifieerd) op exacte GitHub-ondergronden (`#0d1117` / `#ffffff`); `site/api/stars.js` (CommonJS) rendert gecachete `image/svg+xml`-badges per `theme`, `variant` (`repo`/`profile`) en `lang` (`en`/`nl`/`zh`); `bench-compare` verwijderd uit `docs/assets/`, `docs/README.md`, `docs/design-spec.md` en `docs/guide/*/benchmarks.md`.
 
 ### v0.1.6 (2026-12-26)
 - **Wat:** Automatische cache-busting (`?v=X.Y.Z`) voor alle lokale CSS/JS-assets op de homepage, docs en web app (plus bijpassende PWA service worker) en een visueel aangescherpte `#media`-sectie.

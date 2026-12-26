@@ -2,13 +2,6 @@
 
 [Docs](../../README.md) · **English** | [Nederlands](../nl/benchmarks.md) | [简体中文](../zh/benchmarks.md)
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="../../assets/bench-compare-light.svg">
-    <img alt="Bloodstream benchmark comparison" src="../../assets/bench-compare-dark.svg" width="960">
-  </picture>
-</p>
-
 ## Environment
 
 - **Platform:** Linux x86-64 (WSL2)

@@ -77,7 +77,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.6",
+        "softwareVersion": "0.1.7",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -153,7 +153,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.6) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.7) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -208,10 +208,10 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js?v=0.1.6"></script>
-  <script defer src="./assets/community.js?v=0.1.6"></script>
-  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.6">
-  <link rel="stylesheet" href="./home.css?v=0.1.6">
+  <script src="./assets/theme-lang.js?v=0.1.7"></script>
+  <script defer src="./assets/community.js?v=0.1.7"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.7">
+  <link rel="stylesheet" href="./home.css?v=0.1.7">
 </head>
 
 <body>
@@ -884,7 +884,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.6</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.7</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -957,9 +957,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js?v=0.1.6"></script>
-  <script src="./i18n-home.js?v=0.1.6"></script>
-  <script src="./home.js?v=0.1.6"></script>
+  <script src="./webgl-scenes.js?v=0.1.7"></script>
+  <script src="./i18n-home.js?v=0.1.7"></script>
+  <script src="./home.js?v=0.1.7"></script>
 </body>
 
 </html>

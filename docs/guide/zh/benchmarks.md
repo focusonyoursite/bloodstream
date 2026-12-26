@@ -2,13 +2,6 @@
 
 [文档](../../README.md) · [English](../en/benchmarks.md) | [Nederlands](../nl/benchmarks.md) | **简体中文**
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="../../assets/bench-compare-light.svg">
-    <img alt="Bloodstream 基准测试对比" src="../../assets/bench-compare-dark.svg" width="960">
-  </picture>
-</p>
-
 ## 测试环境
 
 - **平台：** Linux x86-64（WSL2）

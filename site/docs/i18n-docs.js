@@ -1,6 +1,6 @@
 /* Multilingual documentation dictionary: English (default), Nederlands, 简体中文. */
 (function () {
-  var BDLE_VERSION = "0.1.6"; // @bdle:version
+  var BDLE_VERSION = "0.1.7"; // @bdle:version
   var UI = {
     en: {
       skip_to_content: "Skip to content",
