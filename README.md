@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.9<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.10<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -39,19 +39,17 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
-    <img alt="Bloodstream forensic extraction diorama: heavy bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected as a clean standalone video card" src="docs/assets/hero-stream-light.webp" width="960">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-en-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-en-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-en-dark.webp">
+    <img alt="Bloodstream overgrown forensic extraction diorama with floating step callouts: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
   </picture>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/usp-problem-solution-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-dark.webp">
-    <img alt="Bloodstream problem to solution USPs: 144x faster startup (1.5 ms vs 216.0 ms), 9.8x faster parallel Range (497.4 MiB/s), zero cloud proxies with open protocols and strict DRM refusal, and 1 binary powering CLI, daemon, PWA, and MV3 extension" src="docs/assets/usp-problem-solution-light.webp" width="960">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-weights-en-dark.svg">
+    <img alt="Bloodstream three heavy benchmark proofs: stone, oak, and cast-iron weights sequentially crushing steaming branded meat slabs (SLOW, BLOAT, LEAKS) into 9.8x faster parallel Range (497.4 MiB/s), 1.5 ms cold startup (144x), and 100% local open-protocol operation with zero cloud proxies, powered by 1 binary (9.6 MiB) across 4 surfaces" src="docs/assets/usp-weights-en-light.svg" width="960">
   </picture>
 </p>
 

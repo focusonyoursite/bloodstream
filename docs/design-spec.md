@@ -113,8 +113,8 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/icons/og-card.png` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
 | `ext/icons/bloodstream-{dark,light}.svg` | Extension popup/options vector lockup mirrors |
 | `docs/assets/{bloodstream,bloodstream-lockup,architecture}-{dark,light}.svg` | GitHub `<picture>` dark/light SVG lockups and architecture guide diagram |
-| `docs/assets/hero-stream-{dark,light}.webp`, `docs/assets/hero-stream-static-{dark,light}.webp` | README animated forensic extraction diorama (`11.3s`, `960x540`) and static `prefers-reduced-motion` fallbacks |
-| `docs/assets/usp-problem-solution-{dark,light}.webp`, `docs/assets/usp-problem-solution-static-{dark,light}.webp` | README animated forensic `PROBLEM → SOLUTION` USP console (`13.2s`, `960x320`) and static `2x2` `prefers-reduced-motion` matrix (`960x360`) |
+| `docs/assets/hero-stream-{en,nl,zh}-{dark,light}.webp`, `docs/assets/hero-stream-static-{en,nl,zh}-{dark,light}.webp` | README localized animated forensic extraction diorama (`13.1s`, `960x540`, overgrown tiled chamber, floating step callouts, chute-pipe ejection) and static `prefers-reduced-motion` fallbacks |
+| `docs/assets/usp-weights-{en,nl,zh}-{dark,light}.svg` | README localized pure-code animated SVG benchmark proofs (`960x415`, 3 heavy weights crushing branded `SLOW`/`BLOAT`/`LEAKS` slabs + `1 BINARY · 4 SURFACES` strip, built-in `prefers-reduced-motion: reduce`) |
 | `docs/assets/{mark,mark-light,mark-mono,favicon,ai-hoort-erbij}.svg`, `docs/assets/og-card.png` | Repo visual copies |
 
 ## 8. Local Server API Contract (`bloodstream serve`)
@@ -123,7 +123,7 @@ Default bind: `http://127.0.0.1:7474`. CORS is strictly limited to loopback (`12
 
 | Method & Path | Request Body | Response JSON |
 |---|---|---|
-| `GET /api/health` | none | `{"status":"ok","version":"0.1.9","engine":"blood","port":7474}` |
+| `GET /api/health` | none | `{"status":"ok","version":"0.1.10","engine":"blood","port":7474}` |
 | `POST /api/inspect` | `{"url":"https://..."}` | `model.MediaInfo` JSON |
 | `POST /api/download` | `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` | `{"job_id":"job-1","status":"running"}` |
 | `GET /api/jobs` | none | `{"jobs":[{"id":"...","url":"...","status":"running\|done\|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}` |

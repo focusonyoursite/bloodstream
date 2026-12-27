@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.9<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.10<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.10 (2026-12-27)
+- **Wat:** De GitHub-homepages (`README.md`, `README.nl.md`, `README.zh.md`) en `docs/assets/` uitgebreid naar volledig gelokaliseerde visuals voor Engels, Nederlands en Vereenvoudigd Chinees (`dark`, `light` en `prefers-reduced-motion`). Het overwoekerde forensische extractie-diorama (`hero-stream-{en,nl,zh}-{dark,light}.webp`, `960×540`, `13.1s` + statische fallbacks) vervangt de oude EN-only hero, en pure-code geanimeerde SVG-benchmarkbewijzen (`usp-weights-{en,nl,zh}-{dark,light}.svg`, `960×415`, met ingebouwde `prefers-reduced-motion`) vervangen de oude `usp-problem-solution-*.webp`-console. De 8 verouderde ongelokaliseerde bestanden zijn opgeruimd en `docs/README.md` + `docs/design-spec.md` zijn bijgewerkt.
+- **Waarom:** Bezoekers van de Nederlandse en Chinese README zagen voorheen Engelse teksten in de visuals, het uitwerpen van de videokaart liep nog voor de uitwerpbuis langs, en er miste directe stapbegeleiding aan het begin van de animatie. Met pure-code SVG's voor de drie zware benchmarkgewichten (`9.8× / 497.4 MiB/s`, `1.5 ms / 144×`, `100% lokaal`) blijft het gewicht laag (~234–238 KiB) terwijl GitHub dark/light én `prefers-reduced-motion` direct ondersteunt en overal consistent het merk `BLOODSTREAM` wordt gevoerd.
+- **Hoe:** Het diorama is opnieuw opgebouwd met rustige lead-in, perspectivische muurgraffiti, vochtige mossige overwoekering met subtiele beweging, gecorrigeerde uitwerpbuis-maskering en 4 sequentiële zwevende stap-callouts per taal (`libwebp_anim`/`libwebp`, ≤ 3.2 MiB per bestand). De USP-sectie is als zelfstandige pure-code SVG opgebouwd (geen `<script>`, geen `<foreignObject>`, geen externe URL's) met geanimeerde stoom, bloedsporen en drie sequentieel vallende gewichten van steen, eiken en gietijzer op dampende gebrandmerkte vleesblokken (`SLOW`/`BLOAT`/`LEAKS` per taal) boven de `1 BINARY (9.6 MiB) · 4 SURFACES`-strip.
 
 ### v0.1.9 (2026-12-27)
 - **Wat:** De twee opvallende notices (`IMPORTANT` en `WARNING`) onder de hero in `README.md`, `README.nl.md` en `README.zh.md` verplaatst naar compacter `<sub>`-lettertype onderaan onder `Security & License`. Op de vrijgekomen plek direct onder de hero een geanimeerde `PROBLEM → SOLUTION` USP-console geplaatst (`docs/assets/usp-problem-solution-{dark,light}.webp`, `960×320`, `13.2s`) met statische `2×2` `prefers-reduced-motion`-fallbacks (`usp-problem-solution-static-{dark,light}.webp`, `960×360`). Daarnaast de versietag in `<p align="center">` gefixt van letterlijke backticks naar `<code>v0.1.9</code>`.

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.9<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.10<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -39,19 +39,17 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
-    <img alt="Bloodstream forensisch extractie-diorama: zwaar webpagina-blok wordt onder een hydraulische pers geperst, door 8 parallelle bloedrode buizen gejaagd en als schone solo-video uitgeworpen" src="docs/assets/hero-stream-light.webp" width="960">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-nl-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-nl-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-nl-dark.webp">
+    <img alt="Bloodstream overwoekerd forensisch extractie-diorama met zwevende stap-aanwijzingen: log webpagina-blok wordt onder een hydraulische pers geperst, door 8 parallelle bloedrode buizen gejaagd en schoon uit de uitwerpbuis als zelfstandige video uitgeworpen" src="docs/assets/hero-stream-nl-light.webp" width="960">
   </picture>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/usp-problem-solution-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-dark.webp">
-    <img alt="Bloodstream probleem-naar-oplossing USP's: 144x snellere opstart (1.5 ms vs 216.0 ms), 9.8x snellere parallelle Range (497.4 MiB/s), zero cloud met open protocollen en strikte DRM-weigering, en 1 binary voor CLI, daemon, PWA en MV3-extensie" src="docs/assets/usp-problem-solution-light.webp" width="960">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-weights-nl-dark.svg">
+    <img alt="Bloodstream drie harde benchmarkbewijzen: gewichten van steen, eiken en gietijzer pletten achtereenvolgens dampend vlees met brandmerk (TRAAG, BALLAST, DATALEK) tot 9.8x snellere parallelle Range (497.4 MiB/s), 1.5 ms koude start (144x) en 100% lokale open-protocol werking zonder cloud-proxies, vanuit 1 binary (9.6 MiB) op 4 interface-vlakken" src="docs/assets/usp-weights-nl-light.svg" width="960">
   </picture>
 </p>
 

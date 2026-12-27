@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.9<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.10<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">分屏实验室</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -39,19 +39,17 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
-    <img alt="Bloodstream 暗黑法医提取微缩场景：沉重网页在液压机下被压扁提取，经 8 路并行猩红管道高速传输，最终输出纯净独立视频卡片" src="docs/assets/hero-stream-light.webp" width="960">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-zh-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-zh-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-zh-dark.webp">
+    <img alt="Bloodstream 暗黑法医提取微缩场景（含悬浮步骤指引）：臃肿网页在液压机下被压扁剥离，经 8 路并行猩红管道高速传输，从出料管洁净输出独立视频卡片" src="docs/assets/hero-stream-zh-light.webp" width="960">
   </picture>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-static-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/usp-problem-solution-static-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-dark.webp">
-    <img alt="Bloodstream 问题与方案核心优势：启动快 144 倍（1.5 ms vs 216.0 ms）、并行 Range 快 9.8 倍（497.4 MiB/s）、零云端仅开放协议并严格拒绝 DRM、单一二进制驱动 CLI / 守护进程 / PWA / MV3 扩展" src="docs/assets/usp-problem-solution-light.webp" width="960">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-weights-zh-dark.svg">
+    <img alt="Bloodstream 三项基准实证：石块、橡木与铸铁重块依次压碎冒热气的烙印生肉（慢速、臃肿、泄露），呈现并行 Range 快 9.8 倍（497.4 MiB/s）、1.5 ms 冷启动（144 倍）与 100% 本地零云端开放协议，单一 9.6 MiB 二进制驱动 4 个终端入口" src="docs/assets/usp-weights-zh-light.svg" width="960">
   </picture>
 </p>
 

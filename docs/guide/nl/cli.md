@@ -28,7 +28,7 @@ Gebruik `--` om optieparsing te stoppen wanneer een URL met `-` begint. Korte bo
 | Vlag | Beschrijving |
 |---|---|
 | `-h`, `--help` | Toon helptekst en sluit af |
-| `--version` | Print versie (<!-- @bdle:version -->`0.1.9`<!-- /@bdle:version -->) en sluit af |
+| `--version` | Print versie (<!-- @bdle:version -->`0.1.10`<!-- /@bdle:version -->) en sluit af |
 | `-q`, `--quiet` | Onderdruk informatieve uitvoer |
 | `-v`, `--verbose` | Zet uitgebreide routing- en debuglogging op stderr aan |
 | `--no-progress` | Schakel ANSI-voortgangsbalk uit |
