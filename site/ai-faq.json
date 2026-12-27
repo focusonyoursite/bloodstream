@@ -3,7 +3,7 @@
   "canonicalUrl": "https://bdle.stream/",
   "repoUrl": "https://github.com/focusonyoursite/bloodstream",
   "name": "Bloodstream Download Engine (bdle)",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "license": "MIT",
   "copyright": "© 2026 AI Hoort Erbij",
   "environment": "Linux x86-64 (WSL2), Blood v0.0.22, Clang 21.1.8, Python 3.14.4 (median of 10 local loopback runs via bench/run.py)",

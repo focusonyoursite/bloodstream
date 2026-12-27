@@ -953,7 +953,7 @@ html[data-theme="light"] .bs-proof-card {
 .bs-split-viewport {
   position: relative;
   width: 100%;
-  height: clamp(290px, 38vw, 420px);
+  height: clamp(320px, 41vw, 460px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
@@ -1972,7 +1972,7 @@ html[data-theme="light"] .bs-proof-card {
     order: 3;
   }
   .bs-split-viewport {
-    height: 310px;
+    height: 330px;
   }
   .bs-lab-controls .bs-segmented {
     display: flex;

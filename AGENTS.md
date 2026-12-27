@@ -4,7 +4,7 @@ Instructions for coding agents working in `focusonyoursite/bloodstream`.
 
 ## Project Identity
 
-- **Name:** Bloodstream Download Engine (`bdle`), version <!-- @bdle:version -->`0.1.12`<!-- /@bdle:version -->
+- **Name:** Bloodstream Download Engine (`bdle`), version <!-- @bdle:version -->`0.1.13`<!-- /@bdle:version -->
 - **Canonical Site:** `https://bdle.stream` (static showcase deployed from `site/`)
 - **Toolchain:** Blood `v0.0.22` (early pre-alpha), Clang `21.1.8` (`16+` supported), `lld`
 - **Scale:** `20,248` Blood LOC across `53` `.blood` files, compiling to a `9.6 MiB` native binary (`137/137` tests passing)

@@ -1275,254 +1275,327 @@
   uniform float u_arenaTop;
   uniform float u_reduced;
   uniform float u_shake;
+  uniform vec2 u_pointer;
+  uniform float u_rateNorm;
 
-  float hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 34.23);
-    return fract(p.x * p.y);
+  const float FLOOR_Y = -0.82;
+  const float HALF_SPAN_X = 2.95;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
   }
 
-  float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-      u.y
-    );
+  // Computes sculptural 3D waveform height (world Y above FLOOR_Y) for one lane ribbon.
+  float sampleWaveH(
+    float px,
+    float laneIdx,
+    float laneN,
+    float tAnim,
+    float prog,
+    float isFast,
+    float bootStall,
+    float rateNorm
+  ) {
+    float edgeFade = smoothstep(0.0, 0.08, px) * smoothstep(1.0, 0.92, px);
+    if (isFast > 0.5) {
+      float seed = hash11(laneIdx * 3.17 + 1.91);
+      float seed2 = hash11(laneIdx * 7.53 + 4.21);
+      float depthNorm = laneN > 1.0 ? laneIdx / (laneN - 1.0) : 0.5;
+      float stagger = (seed - 0.5) * 0.13 * sin(clamp(prog, 0.0, 1.0) * 3.14159265);
+      float lead = clamp(prog + stagger, 0.0, 1.0);
+      float activeMask = prog > 0.005 ? smoothstep(lead + 0.045, lead - 0.025, px) : 0.0;
+      float speed = (prog > 0.005 && prog < 0.995) ? (4.4 + rateNorm * 2.2) : 1.55;
+
+      // Multi-octave harmonic arterial waveform
+      float w1 = sin(px * (10.5 + seed * 5.0) - tAnim * (speed + seed * 1.4) + laneIdx * 1.85);
+      float w2 = sin(px * (22.0 + seed2 * 8.0) - tAnim * (speed * 1.65) + laneIdx * 2.71);
+      float w3 = sin(px * 38.0 - tAnim * (speed * 2.25) + seed * 6.2831);
+      float rawHarm = 0.54 + 0.24 * w1 + 0.14 * w2 + 0.08 * w3;
+      rawHarm = max(0.06, rawHarm);
+
+      // Dramatic central crest envelope tapering toward far headers
+      float env = pow(max(0.0, sin(px * 3.14159265)), 0.52);
+      float depthShape = 0.80 + 0.36 * (1.0 - abs(depthNorm - 0.45) * 1.6);
+
+      // Traveling high-pressure packet surge + sharp leading wavefront spike
+      float surgeCenter = fract(tAnim * (0.28 + seed * 0.16) + seed2);
+      float surge = exp(-pow((px - surgeCenter) * 7.5, 2.0)) * 0.52;
+      float frontSpike = exp(-pow((px - lead) * 20.0, 2.0)) * step(0.01, prog) * step(prog, 0.992) * 0.62;
+
+      float livingAmp = 0.34 + 0.54 * rateNorm + (prog > 0.005 && prog < 0.995 ? 0.32 : 0.14);
+      float activeH = (rawHarm * env * depthShape * livingAmp + surge * env * (0.42 + 0.35 * rateNorm) + frontSpike);
+
+      // Baseline carrier curve ahead of wavefront / when idle
+      float idleCarrier = (0.14 + 0.09 * (0.5 + 0.5 * w1)) * edgeFade * depthShape;
+      return mix(idleCarrier, max(0.08, activeH * edgeFade), prog > 0.005 ? max(0.32, activeMask) : 1.0);
+    }
+
+    // Left pane: single choked amber conduit or faint background reference plane
+    if (laneIdx > 0.5) {
+      float refW = 0.08 + 0.045 * sin(px * 9.0 - tAnim * 0.6 + laneIdx * 2.1);
+      return max(0.02, refW * edgeFade);
+    }
+    if (bootStall > 0.5) {
+      float pulse = 0.5 + 0.5 * sin(tAnim * 9.5);
+      float blip = exp(-pow((px - fract(tAnim * 0.35)) * 18.0, 2.0)) * 0.14;
+      return (0.045 + 0.025 * pulse + blip) * edgeFade;
+    }
+    float lead = clamp(prog, 0.0, 1.0);
+    float mask = prog > 0.005 ? smoothstep(lead + 0.04, lead - 0.02, px) : 0.0;
+    float chop = 0.5 + 0.30 * sin(px * 13.0 - tAnim * 1.15) + 0.20 * sin(px * 27.0 + tAnim * 0.5);
+    float crawlFront = exp(-pow((px - lead) * 18.0, 2.0)) * step(0.01, prog) * step(prog, 0.992) * 0.20;
+    float idleLow = (0.08 + 0.035 * chop) * edgeFade;
+    float actLow = (0.16 + 0.22 * max(0.0, chop) + crawlFront) * edgeFade * (0.72 + 0.35 * rateNorm);
+    return mix(idleLow, max(0.05, actLow), prog > 0.005 ? max(0.28, mask) : 1.0);
+  }
+
+  // Evaluates one translucent glowing volumetric waveform plane at intersection point hp.
+  vec4 shadeWavePlane(
+    vec3 hp,
+    float laneIdx,
+    float laneN,
+    float depthNorm,
+    float tAnim,
+    float prog,
+    float isFast,
+    float bootStall,
+    float rateNorm,
+    float dark,
+    float isRefl
+  ) {
+    float px = (hp.x + HALF_SPAN_X) / (HALF_SPAN_X * 2.0);
+    if (px < 0.0 || px > 1.0) return vec4(0.0);
+
+    float h = sampleWaveH(px, laneIdx, laneN, tAnim, prog, isFast, bootStall, rateNorm);
+    float yRel = hp.y - FLOOR_Y;
+    if (yRel < 0.0 || yRel > h + 0.085) return vec4(0.0);
+
+    float edgeFade = smoothstep(0.0, 0.06, px) * smoothstep(1.0, 0.94, px);
+    float ridgeDist = abs(yRel - h);
+
+    if (isFast > 0.5) {
+      float seed = hash11(laneIdx * 3.17 + 1.91);
+      float stagger = (seed - 0.5) * 0.13 * sin(clamp(prog, 0.0, 1.0) * 3.14159265);
+      float lead = clamp(prog + stagger, 0.0, 1.0);
+      float filled = prog > 0.005 ? smoothstep(lead + 0.04, lead - 0.02, px) : 0.72;
+      float yn = clamp(yRel / max(h, 0.001), 0.0, 1.0);
+
+      // Subtle vertical frequency-bar curtain texture
+      float bars = 0.84 + 0.16 * smoothstep(0.2, 0.8, abs(sin(px * 96.0 + laneIdx * 1.4)));
+      float scanH = 0.90 + 0.10 * sin(yRel * 72.0 - tAnim * 3.2);
+
+      // Volumetric body gradient
+      vec3 bodyLow = dark > 0.5 ? vec3(0.14, 0.012, 0.030) : vec3(0.68, 0.12, 0.22);
+      vec3 bodyHigh = dark > 0.5 ? vec3(0.86, 0.11, 0.24) : vec3(0.84, 0.10, 0.24);
+      vec3 ridgeCol = dark > 0.5 ? vec3(1.00, 0.44, 0.54) : vec3(0.76, 0.06, 0.20);
+      vec3 sparkCol = dark > 0.5 ? vec3(1.00, 0.88, 0.82) : vec3(1.00, 0.52, 0.58);
+
+      float bodyMask = smoothstep(h + 0.008, h - 0.016, yRel);
+      float bodyAlpha = bodyMask * (0.06 + 0.34 * pow(yn, 1.55)) * bars * scanH * mix(0.45, 1.0, filled);
+      // Glowing crest filament + soft halo around peak ridge
+      float ridgeCore = exp(-ridgeDist * ridgeDist * 1900.0);
+      float ridgeHalo = exp(-ridgeDist * 18.0) * (isRefl > 0.5 ? 0.32 : 0.48);
+
+      // Racing luminous spark pulse along active crest
+      float sparkPos = fract(tAnim * (0.36 + seed * 0.18) + laneIdx * 0.27);
+      float spark = exp(-pow((px - sparkPos) * 14.0, 2.0)) * ridgeCore * (prog > 0.005 && prog < 0.995 ? 1.25 : 0.48);
+
+      // Front highlight near wavefront edge
+      float frontTip = exp(-pow((px - lead) * 26.0, 2.0)) * step(0.01, prog) * step(prog, 0.992);
+
+      // Depth tint so stacked lanes remain unmistakably separated in 3D space
+      float depthGain = mix(0.48, 1.05, depthNorm);
+      float alpha = clamp((bodyAlpha + (ridgeCore * 0.96 + ridgeHalo * 0.28) * mix(0.55, 1.0, filled)) * edgeFade * depthGain, 0.0, 0.96);
+
+      vec3 col = mix(bodyLow, bodyHigh, pow(yn, 1.15));
+      col = mix(col, ridgeCol, clamp(ridgeCore * 0.92 + ridgeHalo * 0.38, 0.0, 1.0));
+      col += sparkCol * (spark * 0.95 + frontTip * ridgeCore * 0.85);
+      // Subtle atmospheric tint receding into background
+      vec3 fogTint = dark > 0.5 ? vec3(0.045, 0.014, 0.024) : vec3(0.92, 0.93, 0.96);
+      col = mix(fogTint, col, mix(0.42, 1.0, depthNorm));
+      return vec4(col, alpha * (isRefl > 0.5 ? 0.55 : 1.0));
+    }
+
+    // Left pane: single choked amber wave + subtle reference horizon planes
+    if (laneIdx > 0.5) {
+      float refCore = exp(-ridgeDist * ridgeDist * 2400.0);
+      vec3 refCol = dark > 0.5 ? vec3(0.32, 0.22, 0.14) : vec3(0.58, 0.52, 0.44);
+      return vec4(refCol, refCore * (dark > 0.5 ? 0.24 : 0.18) * edgeFade);
+    }
+
+    float ynL = clamp(yRel / max(h, 0.001), 0.0, 1.0);
+    float bodyMaskL = smoothstep(h + 0.008, h - 0.014, yRel);
+    float ridgeCoreL = exp(-ridgeDist * ridgeDist * 1800.0);
+    float ridgeHaloL = exp(-ridgeDist * 16.0) * 0.38;
+    float filledL = prog > 0.005 ? smoothstep(prog + 0.04, prog - 0.02, px) : 0.72;
+    float stallPulse = bootStall > 0.5 ? (0.65 + 0.35 * sin(tAnim * 9.5)) : 1.0;
+
+    vec3 ambLow = dark > 0.5 ? vec3(0.18, 0.08, 0.015) : vec3(0.68, 0.42, 0.10);
+    vec3 ambHigh = dark > 0.5 ? vec3(0.88, 0.56, 0.18) : vec3(0.76, 0.44, 0.06);
+    vec3 ambRidge = dark > 0.5 ? vec3(1.00, 0.78, 0.42) : vec3(0.56, 0.32, 0.04);
+
+    vec3 colL = mix(ambLow, ambHigh, pow(ynL, 1.1));
+    colL = mix(colL, ambRidge, clamp(ridgeCoreL * 0.9 + ridgeHaloL * 0.35, 0.0, 1.0));
+    float aL = clamp((bodyMaskL * 0.30 * pow(ynL, 1.35) + ridgeCoreL * 0.92 + ridgeHaloL * 0.22) * edgeFade * stallPulse * mix(0.45, 1.0, filledL), 0.0, 0.94);
+    return vec4(colL, aL * (isRefl > 0.5 ? 0.5 : 1.0));
   }
 
   void main() {
     float aspect = u_res.x / max(u_res.y, 1.0);
-    vec2 uv = v_uv;
-    uv.y += u_shake * 0.0085;
+    float tAnim = u_reduced > 0.5 ? 1.85 : u_time;
+    float arenaSpan = max(u_arenaTop - u_arenaBottom, 0.15);
+    float arenaMidY = (u_arenaBottom + u_arenaTop) * 0.5;
 
-    // 1. Grimy glazed slate-teal surgical tile chamber
-    float tileCols = clamp(round(aspect * 5.2), 4.0, 9.0);
-    float tileRows = 7.2;
-    vec2 tp = vec2(uv.x * tileCols, uv.y * tileRows);
-    float rowIdx = floor(tp.y);
-    tp.x += mod(rowIdx, 2.0) * 0.5;
-    vec2 tileId = floor(tp);
-    vec2 tf = fract(tp);
+    // Centered camera coordinates anchored inside the arena band above oscilloscope strip
+    vec2 p = vec2(
+      (v_uv.x - 0.5) * 2.0 * aspect,
+      ((v_uv.y - arenaMidY) / (arenaSpan * 0.5)) * 1.12
+    );
 
-    float tileRand = hash(tileId + vec2(u_isFast * 17.0, 3.0));
-    float groutX = smoothstep(0.042, 0.0, min(tf.x, 1.0 - tf.x));
-    float groutY = smoothstep(0.055, 0.0, min(tf.y, 1.0 - tf.y));
-    float grout = max(groutX, groutY);
+    // Subtle smoothed mouse orbit parallax + victory slam recoil
+    vec3 ro = vec3(
+      u_pointer.x * 0.52,
+      1.26 + u_pointer.y * 0.20 + u_shake * 0.09,
+      3.85
+    );
+    vec3 ta = vec3(0.0, -0.10, -1.25);
+    vec3 cw = normalize(ta - ro);
+    vec3 cu = normalize(cross(cw, vec3(0.0, 1.0, 0.0)));
+    vec3 cv = cross(cu, cw);
+    vec3 rd = normalize(p.x * cu + p.y * cv + 1.95 * cw);
 
-    float grime = vnoise(uv * vec2(8.0, 6.0) + vec2(u_isFast * 5.3, 1.7));
-    float dripNoise = vnoise(vec2(uv.x * 18.0 + u_isFast * 4.0, uv.y * 2.2));
-    float seepage = smoothstep(0.42, 0.92, uv.y) * smoothstep(0.46, 0.85, dripNoise) * 0.55;
-
-    // Warm tungsten overhead lamp with subtle flicker on legacy chamber
-    float tAnim = u_reduced > 0.5 ? 1.2 : u_time;
-    float flick = u_isFast < 0.5
-      ? (0.93 + 0.07 * sin(tAnim * 4.3 + sin(tAnim * 11.7) * 0.8)) * (u_reduced > 0.5 ? 1.0 : (0.96 + 0.04 * sin(tAnim * 23.0)))
-      : (0.98 + 0.02 * sin(tAnim * 3.1));
-    float lampDist = length(vec2((uv.x - 0.5) * aspect * 0.95, (uv.y - 0.92) * 1.15));
-    float lamp = exp(-lampDist * lampDist * 2.35) * flick;
-
+    // 1. Deep obsidian studio void (dark) or crisp architectural porcelain (light)
+    float hor = clamp(1.0 - abs(rd.y + 0.04) * 3.8, 0.0, 1.0);
     vec3 col;
     if (u_dark > 0.5) {
-      vec3 baseTile = u_isFast > 0.5 ? vec3(0.044, 0.074, 0.088) : vec3(0.062, 0.102, 0.120);
-      vec3 groutCol = vec3(0.015, 0.023, 0.029);
-      vec3 tileTint = baseTile * (0.86 + tileRand * 0.28) * (0.84 + grime * 0.30);
-      col = mix(tileTint, groutCol, grout * 0.82);
-      col = mix(col, vec3(0.036, 0.046, 0.042), seepage * 0.65);
-      // Warm tungsten reflection + oxidized wall sheen
-      col += (u_isFast > 0.5 ? vec3(0.85, 0.35, 0.38) : vec3(0.95, 0.77, 0.48)) * lamp * (0.14 + (1.0 - grout) * 0.06);
-      // Subtle oxidized rust patches on legacy chamber
-      if (u_isFast < 0.5) {
-        float rust = smoothstep(0.62, 0.88, vnoise(uv * vec2(10.0, 9.0) + 4.1)) * (1.0 - uv.y * 0.5);
-        col = mix(col, vec3(0.22, 0.11, 0.05), rust * 0.24);
-      }
+      vec3 skyTop = vec3(0.016, 0.022, 0.036);
+      vec3 skyBot = vec3(0.028, 0.036, 0.055);
+      col = mix(skyBot, skyTop, clamp(rd.y * 1.6 + 0.4, 0.0, 1.0));
+      vec3 horTint = u_isFast > 0.5 ? vec3(0.32, 0.04, 0.09) : vec3(0.22, 0.12, 0.03);
+      col += horTint * pow(hor, 2.2) * (0.36 + 0.18 * u_rateNorm);
     } else {
-      vec3 baseTile = u_isFast > 0.5 ? vec3(0.898, 0.918, 0.929) : vec3(0.878, 0.902, 0.914);
-      vec3 groutCol = vec3(0.680, 0.729, 0.757);
-      vec3 tileTint = baseTile * (0.95 + tileRand * 0.07) * (0.94 + grime * 0.08);
-      col = mix(tileTint, groutCol, grout * 0.62);
-      col = mix(col, vec3(0.75, 0.78, 0.76), seepage * 0.22);
-      col += (u_isFast > 0.5 ? vec3(0.92, 0.42, 0.48) : vec3(0.96, 0.82, 0.58)) * lamp * 0.08;
+      vec3 skyTopL = vec3(0.925, 0.941, 0.965);
+      vec3 skyBotL = vec3(0.865, 0.892, 0.925);
+      col = mix(skyBotL, skyTopL, clamp(rd.y * 1.6 + 0.4, 0.0, 1.0));
+      vec3 horTintL = u_isFast > 0.5 ? vec3(0.92, 0.72, 0.76) : vec3(0.92, 0.85, 0.72);
+      col += (horTintL - skyBotL) * pow(hor, 2.5) * 0.45;
     }
 
-    // Active arena bounds synced with HUD header & bottom oscilloscope panel
-    float arenaSpan = max(u_arenaTop - u_arenaBottom, 0.1);
-    float ty = (uv.y - u_arenaBottom) / arenaSpan;
-    float inArena = step(0.0, ty) * step(ty, 1.0);
+    // 2. Reflective 3D Floor Plane (y = FLOOR_Y) with fwidth-antialiased grid & planar reflections
+    float floorDist = 1000.0;
+    if (rd.y < -0.001) {
+      float tF = (FLOOR_Y - ro.y) / rd.y;
+      if (tF > 0.0 && tF < 28.0) {
+        floorDist = tF;
+        vec3 fp = ro + rd * tF;
+        float fog = exp(-tF * 0.145);
 
-    if (u_isFast > 0.5) {
-      // 2B. BLOODSTREAM // PRESSURIZED N-LANE ARTERIAL GLASS MANIFOLD
-      float laneN = clamp(u_lanes, 2.0, 16.0);
-      float padY = 0.065;
-      float innerY = (ty - padY) / max(1.0 - padY * 2.0, 0.1);
-      float inManifoldY = step(0.0, innerY) * step(innerY, 1.0) * inArena;
+        vec2 gMajor = abs(fract(fp.xz - 0.5) - 0.5) / max(fwidth(fp.xz), vec2(0.0005));
+        float lineMajor = 1.0 - min(min(gMajor.x, gMajor.y), 1.0);
+        vec2 gMinor = abs(fract(fp.xz * 4.0 - 0.5) - 0.5) / max(fwidth(fp.xz * 4.0), vec2(0.0005));
+        float lineMinor = 1.0 - min(min(gMinor.x, gMinor.y), 1.0);
 
-      float pipeX0 = 0.055;
-      float pipeX1 = 0.945;
-      float px = (uv.x - pipeX0) / (pipeX1 - pipeX0);
-      float inSpanX = step(0.0, px) * step(px, 1.0);
+        vec3 fBase = u_dark > 0.5 ? vec3(0.020, 0.026, 0.038) : vec3(0.875, 0.898, 0.930);
+        vec3 gColMaj = u_dark > 0.5
+          ? (u_isFast > 0.5 ? vec3(0.42, 0.09, 0.15) : vec3(0.32, 0.21, 0.09))
+          : (u_isFast > 0.5 ? vec3(0.76, 0.48, 0.53) : vec3(0.70, 0.61, 0.48));
+        vec3 gColMin = u_dark > 0.5 ? vec3(0.10, 0.13, 0.19) : vec3(0.79, 0.82, 0.87);
 
-      // Left & right machined steel manifold headers
-      float headerMask = (step(0.025, uv.x) * step(uv.x, pipeX0) + step(pipeX1, uv.x) * step(uv.x, 0.975)) * inManifoldY;
-      float hEdge = min(abs(fract((uv.x < 0.5 ? uv.x - 0.025 : uv.x - pipeX1) / 0.03)), 1.0);
-      vec3 steelBase = u_dark > 0.5 ? vec3(0.11, 0.14, 0.17) : vec3(0.32, 0.37, 0.41);
-      vec3 steelCol = steelBase * (0.72 + 0.52 * sin(hEdge * 3.14159));
-      float boltY = abs(fract(innerY * min(laneN, 8.0)) - 0.5);
-      float bolt = smoothstep(0.14, 0.04, length(vec2((hEdge - 0.5) * 1.4, boltY * 2.0)));
-      steelCol += (u_dark > 0.5 ? vec3(0.35, 0.40, 0.44) : vec3(0.65, 0.70, 0.74)) * bolt * 0.45;
-      col = mix(col, steelCol, headerMask);
+        vec3 fCol = mix(fBase, gColMin, lineMinor * (u_dark > 0.5 ? 0.34 : 0.45) * fog);
+        fCol = mix(fCol, gColMaj, lineMajor * (u_dark > 0.5 ? 0.58 : 0.52) * fog);
 
-      // Individual pressurized arterial glass tubes
-      if (inManifoldY > 0.5 && inSpanX > 0.5) {
-        float slot = innerY * laneN;
-        float laneIdx = floor(slot);
-        float f = fract(slot);
-        // Clamp visual gap cleanly across 2..16 lanes
-        float tubeHalf = clamp(mix(0.30, 0.39, (laneN - 2.0) / 14.0), 0.28, 0.40);
-        float distY = abs(f - 0.5) / tubeHalf;
-        float tubeMask = smoothstep(1.04, 0.94, distY);
-        float ny = clamp((f - 0.5) / tubeHalf, -1.0, 1.0); // -1 bottom, +1 top
-
-        // Ambient venous glow cast onto tiled wall behind tube
-        float wallHalo = exp(-pow(abs(distY), 2.0) * 1.35) * smoothstep(0.0, 0.25, u_progress);
-        col += vec3(0.36, 0.03, 0.07) * wallHalo * (u_dark > 0.5 ? 0.32 : 0.10);
-
-        if (tubeMask > 0.01) {
-          float seed = fract(sin(laneIdx * 12.9898 + 7.13) * 43758.5453);
-          float stagger = (seed - 0.5) * 0.12 * sin(clamp(u_progress, 0.0, 1.0) * 3.14159265);
-          float leadEdge = clamp(u_progress + stagger, 0.0, 1.0);
-
-          // Hollow borosilicate glass cavity
-          float cylShade = sqrt(max(1.0 - ny * ny, 0.0));
-          vec3 cavity = u_dark > 0.5
-            ? mix(vec3(0.025, 0.036, 0.045), vec3(0.068, 0.095, 0.112), cylShade * 0.65)
-            : mix(vec3(0.69, 0.74, 0.78), vec3(0.84, 0.87, 0.90), cylShade * 0.85);
-
-          // Pressurized arterial fluid inside tube
-          float fillMask = step(0.002, u_progress) * smoothstep(leadEdge + 0.018, leadEdge - 0.015, px);
-          float speedFreq = u_progress > 0.0 && u_progress < 1.0 ? 5.6 : 1.5;
-          float wave = 0.5 + 0.5 * sin(px * (16.0 + seed * 9.0) - tAnim * (speedFreq + seed * 2.2) + laneIdx * 1.7);
-          float pulse = pow(max(0.0, sin(px * 6.8 - tAnim * (speedFreq * 1.35 + seed * 1.4) + laneIdx * 2.3)), 4.0);
-          float meniscus = exp(-pow(abs(px - leadEdge) * 26.0, 2.0)) * step(0.01, u_progress) * step(u_progress, 0.992);
-
-          vec3 oxDeep = vec3(0.102, 0.008, 0.020);   // #1a0205
-          vec3 oxBody = vec3(0.361, 0.031, 0.071);   // #5c0812
-          vec3 oxRich = vec3(0.765, 0.082, 0.176);   // pressurized arterial body
-          vec3 oxGlint = vec3(0.941, 0.282, 0.384);  // #f04862
-          vec3 oxWarm = vec3(1.000, 0.560, 0.460);
-
-          vec3 bloodCol = mix(oxDeep, oxBody, 0.30 + cylShade * 0.70);
-          bloodCol = mix(bloodCol, oxRich, (0.28 + wave * 0.48) * smoothstep(-0.65, 0.45, ny));
-          bloodCol += oxGlint * (pulse * 0.65 + meniscus * 1.15) * (0.45 + 0.55 * cylShade);
-          bloodCol += oxWarm * meniscus * smoothstep(0.0, 0.7, ny) * 0.55;
-
-          // Subtle micro-bubbles racing downstream while active
-          float bubbleGrid = vnoise(vec2(px * 44.0 - tAnim * speedFreq * 3.4, ny * 6.0 + laneIdx * 5.0));
-          float bubbles = smoothstep(0.84, 0.95, bubbleGrid) * (u_progress > 0.0 && u_progress < 1.0 ? 0.42 : 0.14);
-          bloodCol += vec3(1.0, 0.72, 0.68) * bubbles;
-
-          vec3 tubeCol = mix(cavity, bloodCol, fillMask);
-
-          // Thick borosilicate glass specular highlights & rim darkening
-          float topSpec = exp(-pow((ny - 0.58) * 6.5, 2.0));
-          float rimDark = smoothstep(0.72, 1.02, abs(ny));
-          float botRefl = exp(-pow((ny + 0.66) * 7.2, 2.0));
-          tubeCol = mix(tubeCol, vec3(0.015, 0.020, 0.025), rimDark * (u_dark > 0.5 ? 0.58 : 0.26));
-          tubeCol += vec3(1.00, 0.92, 0.84) * topSpec * (fillMask > 0.5 ? 0.34 : 0.18);
-          tubeCol += vec3(0.62, 0.80, 0.86) * botRefl * (u_dark > 0.5 ? 0.12 : 0.16);
-
-          // Clamp end ferrules
-          float ferrule = smoothstep(0.032, 0.0, min(px, 1.0 - px));
-          tubeCol = mix(tubeCol, steelBase * 1.15, ferrule * 0.85);
-
-          col = mix(col, tubeCol, tubeMask);
+        // Expanding 3D floor shockwave ring when Bloodstream finishes
+        if (u_isFast > 0.5 && u_doneFlash > 0.01 && u_doneFlash < 0.99) {
+          float fr = length(fp.xz - vec2(0.0, -0.8));
+          float ringR = u_doneFlash * 6.2;
+          float ring = exp(-pow(abs(fr - ringR), 2.0) * 14.0) * (1.0 - u_doneFlash);
+          fCol += vec3(0.96, 0.28, 0.39) * ring * (u_dark > 0.5 ? 0.95 : 0.55) * fog;
         }
-      }
 
-      // Subtle dark venous splatter bloom when Bloodstream finishes
-      if (u_doneFlash > 0.01 && u_doneFlash < 0.99) {
-        vec2 fc = (uv - vec2(0.52, (u_arenaBottom + u_arenaTop) * 0.5)) * vec2(aspect, 1.0);
-        float fr = length(fc);
-        float shock = exp(-pow(abs(fr - u_doneFlash * 0.85), 2.0) * 140.0) * (1.0 - u_doneFlash);
-        float poolBloom = exp(-fr * fr * 11.0) * (1.0 - u_doneFlash * 0.65);
-        col = mix(col, vec3(0.24, 0.02, 0.05), poolBloom * 0.34);
-        col += vec3(0.941, 0.282, 0.384) * shock * (u_dark > 0.5 ? 0.72 : 0.42);
-      }
-    } else {
-      // 2A. LEGACY // BLOAT — Single heavy oxidized rust/amber conduit
-      float pipeY0 = 0.50;
-      float pipeHalf = 0.105;
-      float ny = (ty - pipeY0) / pipeHalf;
-      float pipeX0 = 0.05;
-      float pipeX1 = 0.95;
-      float px = (uv.x - pipeX0) / (pipeX1 - pipeX0);
-      float inSpanX = step(0.0, px) * step(px, 1.0) * inArena;
-
-      // Cast wall shadow directly beneath heavy pipe (smoothly faded to avoid arena seam)
-      float arenaFadeY = smoothstep(0.0, 0.18, ty) * smoothstep(1.0, 0.82, ty);
-      float spanFadeX = smoothstep(0.0, 0.08, px) * smoothstep(1.0, 0.92, px);
-      float pipeShadow = exp(-pow((ty - (pipeY0 - pipeHalf * 1.25)) * 10.0, 2.0)) * spanFadeX * arenaFadeY;
-      col *= 1.0 - pipeShadow * (u_dark > 0.5 ? 0.52 : 0.22);
-
-      // Sluggish amber warning aura during cold-start stall
-      float stallPulse = 0.5 + 0.5 * sin(tAnim * 9.0);
-      if (u_bootStall > 0.5) {
-        float warnAura = exp(-pow((ty - pipeY0) * 4.5, 2.0)) * spanFadeX * arenaFadeY;
-        col += vec3(0.76, 0.42, 0.10) * warnAura * (0.14 + 0.16 * stallPulse) * (u_dark > 0.5 ? 1.0 : 0.5);
-      }
-
-      if (abs(ny) <= 1.18 && inSpanX > 0.5) {
-        // Flange collars at 0.16, 0.50, 0.84
-        float flange = smoothstep(0.022, 0.014, abs(px - 0.16)) +
-                       smoothstep(0.022, 0.014, abs(px - 0.50)) +
-                       smoothstep(0.022, 0.014, abs(px - 0.84));
-        flange = clamp(flange, 0.0, 1.0);
-        float maxNy = mix(1.0, 1.18, flange);
-        float pipeMask = smoothstep(maxNy + 0.05, maxNy - 0.04, abs(ny));
-
-        if (pipeMask > 0.01) {
-          float nny = clamp(ny / maxNy, -1.0, 1.0);
-          float cyl = sqrt(max(1.0 - nny * nny, 0.0));
-          float rustTex = vnoise(vec2(px * 19.0, nny * 5.0 + 3.2));
-          vec3 iron = u_dark > 0.5
-            ? mix(vec3(0.11, 0.11, 0.10), vec3(0.28, 0.16, 0.08), smoothstep(0.35, 0.78, rustTex))
-            : mix(vec3(0.39, 0.37, 0.34), vec3(0.54, 0.33, 0.16), smoothstep(0.38, 0.80, rustTex));
-          iron *= 0.42 + 0.78 * cyl;
-
-          // Recessed sludge sight-glass window along center of conduit
-          float sightMask = step(abs(ny), 0.56) * step(0.04, px) * step(px, 0.96) * (1.0 - flange * 0.85);
-          if (sightMask > 0.01) {
-            float fill = step(0.002, u_progress) * smoothstep(u_progress + 0.015, u_progress - 0.02, px);
-            float dragWave = 0.5 + 0.5 * sin(px * 11.0 - tAnim * (u_bootStall > 0.5 ? 0.25 : 1.35));
-            vec3 emptySludge = u_dark > 0.5 ? vec3(0.04, 0.04, 0.04) : vec3(0.27, 0.25, 0.22);
-            vec3 amberSludge = mix(vec3(0.29, 0.14, 0.04), vec3(0.878, 0.659, 0.337), 0.42 + dragWave * 0.48);
-            vec3 sightCol = mix(emptySludge, amberSludge, fill);
-            // Stall flicker highlight
-            sightCol += vec3(0.95, 0.65, 0.25) * u_bootStall * stallPulse * 0.25 * (1.0 - fill * 0.4);
-            // Thick murky glass reflection
-            sightCol += vec3(0.95, 0.88, 0.72) * exp(-pow((ny - 0.34) * 9.0, 2.0)) * 0.22;
-            iron = mix(iron, sightCol, sightMask);
+        // Fast planar floor reflection pass (up to 6 nearest lanes on right, primary on left)
+        vec3 rrd = vec3(rd.x, -rd.y, rd.z);
+        vec3 reflCol = vec3(0.0);
+        float reflAlpha = 0.0;
+        if (u_isFast > 0.5) {
+          float laneN = clamp(u_lanes, 2.0, 16.0);
+          int reflSteps = 6;
+          for (int ri = 0; ri < 6; ri++) {
+            float fracR = float(ri) / float(reflSteps - 1);
+            float lIdx = floor(fracR * (laneN - 1.0) + 0.5);
+            float zPlane = mix(-3.65, 0.98, fracR);
+            float tR = (zPlane - fp.z) / max(abs(rrd.z), 0.0001) * sign(rrd.z);
+            if (rrd.z < -0.001 && tR > 0.0 && tR < 14.0) {
+              vec3 rhp = fp + rrd * tR;
+              vec4 rs = shadeWavePlane(rhp, lIdx, laneN, fracR, tAnim, clamp(u_progress, 0.0, 1.0), 1.0, 0.0, u_rateNorm, u_dark, 1.0);
+              float w = rs.a * (1.0 - reflAlpha * 0.65);
+              reflCol += rs.rgb * w;
+              reflAlpha = clamp(reflAlpha + rs.a * 0.52, 0.0, 0.85);
+            }
           }
+        } else if (rrd.z < -0.001) {
+          float tRL = (-0.25 - fp.z) / rrd.z;
+          if (tRL > 0.0 && tRL < 12.0) {
+            vec3 rhpL = fp + rrd * tRL;
+            vec4 rsL = shadeWavePlane(rhpL, 0.0, 1.0, 1.0, tAnim, clamp(u_progress, 0.0, 1.0), 0.0, u_bootStall, u_rateNorm, u_dark, 1.0);
+            reflCol = rsL.rgb * rsL.a;
+            reflAlpha = rsL.a * 0.72;
+          }
+        }
 
-          // Top tungsten highlight on corroded pipe rim
-          iron += vec3(0.96, 0.82, 0.62) * exp(-pow((nny - 0.56) * 5.8, 2.0)) * (flange > 0.5 ? 0.24 : 0.16);
-          col = mix(col, iron, pipeMask);
+        float fresnel = pow(clamp(1.0 + rd.y, 0.0, 1.0), 3.0);
+        float reflAmt = (u_dark > 0.5 ? 0.42 : 0.22) * (0.35 + 0.65 * fresnel) * fog;
+        fCol += reflCol * reflAmt;
+
+        col = mix(col, fCol, fog);
+      }
+    }
+
+    // 3. Analytical 3D Multi-Plane Volumetric Waveform Ribbons (back-to-front)
+    if (rd.z < -0.001) {
+      float prog = clamp(u_progress, 0.0, 1.0);
+      if (u_isFast > 0.5) {
+        float laneN = clamp(u_lanes, 2.0, 16.0);
+        for (int i = 0; i < 16; i++) {
+          float fi = float(i);
+          if (fi >= laneN) break;
+          float depthNorm = laneN > 1.0 ? fi / (laneN - 1.0) : 0.5;
+          float zPlane = mix(-3.65, 0.98, depthNorm);
+          float tP = (zPlane - ro.z) / rd.z;
+          if (tP > 0.0 && tP < floorDist) {
+            vec3 hp = ro + rd * tP;
+            vec4 w = shadeWavePlane(hp, fi, laneN, depthNorm, tAnim, prog, 1.0, 0.0, u_rateNorm, u_dark, 0.0);
+            col = mix(col, w.rgb, w.a);
+          }
+        }
+      } else {
+        // 2 faint horizon depth planes + 1 foreground choked amber conduit
+        for (int j = 0; j < 3; j++) {
+          float fj = float(j);
+          float zL = fj < 0.5 ? -3.10 : (fj < 1.5 ? -1.65 : -0.25);
+          float lIdx = fj < 0.5 ? 2.0 : (fj < 1.5 ? 1.0 : 0.0);
+          float tL = (zL - ro.z) / rd.z;
+          if (tL > 0.0 && tL < floorDist) {
+            vec3 hpL = ro + rd * tL;
+            vec4 wL = shadeWavePlane(hpL, lIdx, 1.0, fj / 2.0, tAnim, prog, 0.0, u_bootStall, u_rateNorm, u_dark, 0.0);
+            col = mix(col, wL.rgb, wL.a);
+          }
         }
       }
     }
 
-    // Deep damp chamber edge AO vignette
-    vec2 vigUv = uv * (1.0 - uv);
-    float vig = clamp(pow(vigUv.x * vigUv.y * 16.0, 0.24), 0.0, 1.0);
+    // Gentle vignette focused tightly near outer edges so 3D waves stay vivid
+    vec2 vigUv = v_uv * (1.0 - v_uv);
+    float vig = clamp(pow(vigUv.x * vigUv.y * 16.0, 0.19), 0.0, 1.0);
     if (u_dark > 0.5) {
-      col = mix(vec3(0.014, 0.020, 0.025), col, 0.42 + 0.58 * vig);
+      col *= 0.62 + 0.38 * vig;
     } else {
-      col = mix(vec3(0.76, 0.80, 0.83), col, 0.72 + 0.28 * vig);
+      col = mix(vec3(0.84, 0.87, 0.91), col, 0.78 + 0.22 * vig);
     }
 
-    fragColor = vec4(col, 1.0);
+    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }`;
 
   function createSplitscreenScene(glCanvas, hudCanvas) {
@@ -1587,7 +1660,9 @@
         arenaBottom: gl.getUniformLocation(prog, "u_arenaBottom"),
         arenaTop: gl.getUniformLocation(prog, "u_arenaTop"),
         reduced: gl.getUniformLocation(prog, "u_reduced"),
-        shake: gl.getUniformLocation(prog, "u_shake")
+        shake: gl.getUniformLocation(prog, "u_shake"),
+        pointer: gl.getUniformLocation(prog, "u_pointer"),
+        rateNorm: gl.getUniformLocation(prog, "u_rateNorm")
       };
       return true;
     }
@@ -1624,6 +1699,23 @@
 
     var tickCallback = null;
     var startTime = performance.now();
+    var pointerTarget = { x: 0, y: 0 };
+    var pointerCur = { x: 0, y: 0 };
+
+    function onPointerMove(ev) {
+      var rect = hudCanvas.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      pointerTarget.x = clamp(((ev.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+      pointerTarget.y = clamp(1 - ((ev.clientY - rect.top) / rect.height) * 2, -1, 1);
+    }
+
+    function onPointerLeave() {
+      pointerTarget.x = 0;
+      pointerTarget.y = 0;
+    }
+
+    hudCanvas.addEventListener("pointermove", onPointerMove, { passive: true });
+    hudCanvas.addEventListener("pointerleave", onPointerLeave, { passive: true });
 
     function hasActiveFlash(now) {
       if (state.fastDoneAt <= 0) return false;
@@ -1632,10 +1724,10 @@
     }
 
     function computeLayout(w, h, dpr) {
-      var panelH = Math.min(Math.round(h * 0.30), Math.round(92 * dpr));
-      var topZoneH = Math.min(Math.round(h * 0.22), Math.round(78 * dpr));
+      var panelH = Math.min(Math.round(h * 0.27), Math.round(86 * dpr));
+      var topZoneH = Math.min(Math.round(h * 0.21), Math.round(74 * dpr));
       var arenaTopPx = topZoneH;
-      var arenaBotPx = Math.max(arenaTopPx + 40 * dpr, h - panelH);
+      var arenaBotPx = Math.max(arenaTopPx + 48 * dpr, h - panelH);
       return {
         midX: Math.floor(w * 0.5),
         panelH: panelH,
@@ -1644,8 +1736,8 @@
         arenaTopPx: arenaTopPx,
         arenaBotPx: arenaBotPx,
         arenaH: Math.max(1, arenaBotPx - arenaTopPx),
-        uArenaBottom: clamp((h - arenaBotPx) / Math.max(h, 1), 0.05, 0.45),
-        uArenaTop: clamp((h - arenaTopPx) / Math.max(h, 1), 0.55, 0.96)
+        uArenaBottom: clamp((h - arenaBotPx) / Math.max(h, 1), 0.08, 0.42),
+        uArenaTop: clamp((h - arenaTopPx) / Math.max(h, 1), 0.62, 0.96)
       };
     }
 
@@ -1656,7 +1748,7 @@
       var age = (now - state.fastDoneAt) * 0.001;
       if (age < 0) return { flash: 0, shake: 0, slamAge: 99 };
       var flash = age < 0.9 ? age / 0.9 : 0;
-      var shake = age < 0.52 ? Math.exp(-age * 7.8) * Math.sin(age * 28.0) : 0;
+      var shake = age < 0.48 ? Math.exp(-age * 8.2) * Math.sin(age * 26.0) : 0;
       return { flash: flash, shake: shake, slamAge: age };
     }
 
@@ -1666,137 +1758,105 @@
       var midX = layout.midX;
       var rightW = w - midX;
       var arenaTop = layout.arenaTopPx;
+      var arenaBot = layout.arenaBotPx;
       var arenaH = layout.arenaH;
+      var horizonY = arenaTop + arenaH * 0.44;
+      var floorBotY = arenaBot;
 
-      // 1. Grimy surgical tile chambers on both halves
-      drawSurgicalTileGrid(hctx, 0, 0, midX, h, dpr, dark, false);
-      drawSurgicalTileGrid(hctx, midX, 0, rightW, h, dpr, dark, true);
-
-      // 2. Left pane: sluggish single oxidized amber/rust conduit
-      var pipeX0 = midX * 0.05;
-      var pipeW = midX * 0.90;
-      var pipeH = Math.max(14 * dpr, arenaH * 0.21);
-      var pipeY = arenaTop + arenaH * 0.50 - pipeH * 0.5 + motion.shake * 2.5 * dpr;
-
-      hctx.fillStyle = dark ? "rgba(0,0,0,0.48)" : "rgba(12,14,20,0.18)";
-      hctx.fillRect(pipeX0, pipeY + pipeH * 0.92, pipeW, pipeH * 0.36);
-
-      var ironGrad = hctx.createLinearGradient(0, pipeY, 0, pipeY + pipeH);
-      ironGrad.addColorStop(0, dark ? "#3b2819" : "#6b5540");
-      ironGrad.addColorStop(0.28, dark ? "#5c3d24" : "#8e6f4e");
-      ironGrad.addColorStop(0.55, dark ? "#231a14" : "#4b4139");
-      ironGrad.addColorStop(1, dark ? "#140f0c" : "#302a24");
-      roundRectPath(hctx, pipeX0, pipeY, pipeW, pipeH, 5 * dpr);
-      hctx.fillStyle = ironGrad;
-      hctx.fill();
-
-      // Collar flanges
-      var flangeXs = [0.16, 0.50, 0.84];
-      for (var fi = 0; fi < flangeXs.length; fi++) {
-        var fx = pipeX0 + pipeW * flangeXs[fi] - 4 * dpr;
-        hctx.fillStyle = dark ? "#2c221b" : "#51473f";
-        hctx.fillRect(fx, pipeY - 4 * dpr, 8 * dpr, pipeH + 8 * dpr);
-      }
-
-      // Sight-glass & amber sludge
-      var sH = pipeH * 0.52;
-      var sY = pipeY + (pipeH - sH) * 0.5;
-      var sX = pipeX0 + pipeW * 0.04;
-      var sW = pipeW * 0.92;
-      hctx.fillStyle = dark ? "#0d0c0a" : "#38342f";
-      hctx.fillRect(sX, sY, sW, sH);
-      var bFillW = sW * clamp(state.baseProgress, 0, 1);
-      if (bFillW > 0) {
-        var sGrad = hctx.createLinearGradient(sX, sY, sX + bFillW, sY);
-        sGrad.addColorStop(0, "#4f2709");
-        sGrad.addColorStop(0.75, "#b36b1e");
-        sGrad.addColorStop(1, dark ? "#e0a856" : "#d08e35");
-        hctx.fillStyle = sGrad;
-        hctx.fillRect(sX, sY, bFillW, sH);
-      }
-      if (state.baseBooting) {
-        var stallAlpha = reducedMotion ? 0.25 : 0.14 + 0.18 * (0.5 + 0.5 * Math.sin(tSec * 9.0));
-        hctx.fillStyle = "rgba(224,168,86," + stallAlpha.toFixed(3) + ")";
-        hctx.fillRect(sX, sY, sW, sH);
-      }
-      // Top glass sheen
-      hctx.fillStyle = "rgba(255,232,190,0.18)";
-      hctx.fillRect(sX, sY + sH * 0.1, sW, Math.max(1.5, sH * 0.16));
-
-      // 3. Right pane: pressurized N-lane arterial glass manifold tubes
-      var laneN = clamp(Math.round(state.lanes) || 8, 2, 16);
-      var padY = arenaH * 0.065;
-      var manifoldTop = arenaTop + padY + motion.shake * 3.0 * dpr;
-      var manifoldH = arenaH - padY * 2;
-      var tubeX0 = midX + rightW * 0.055;
-      var tubeW = rightW * 0.89;
-      var slotH = manifoldH / laneN;
-      var tubeH = Math.max(3 * dpr, slotH * clamp(0.60 + (laneN - 2) * 0.013, 0.58, 0.78));
-
-      // Steel headers
-      hctx.fillStyle = dark ? "#1c242b" : "#55616a";
-      hctx.fillRect(midX + rightW * 0.025, manifoldTop, rightW * 0.032, manifoldH);
-      hctx.fillRect(tubeX0 + tubeW, manifoldTop, rightW * 0.032, manifoldH);
-
-      for (var l = 0; l < laneN; l++) {
-        var cy = manifoldTop + (l + 0.5) * slotH;
-        var ty = cy - tubeH * 0.5;
-        var seed = (Math.sin(l * 12.9898 + 7.13) * 43758.5453) % 1;
-        if (seed < 0) seed += 1;
-        var stagger = (seed - 0.5) * 0.12 * Math.sin(clamp(state.fastProgress, 0, 1) * Math.PI);
-        var lead = clamp(state.fastProgress + stagger, 0, 1);
-
-        // Cavity
-        roundRectPath(hctx, tubeX0, ty, tubeW, tubeH, tubeH * 0.42);
-        hctx.fillStyle = dark ? "#0b1217" : "#c0cbd2";
-        hctx.fill();
-
-        // Arterial oxblood fill
-        if (state.fastProgress > 0.002 && lead > 0.005) {
-          var fw = Math.max(tubeH * 0.5, tubeW * lead);
-          hctx.save();
-          roundRectPath(hctx, tubeX0, ty, fw, tubeH, tubeH * 0.42);
-          hctx.clip();
-          var bGrad = hctx.createLinearGradient(0, ty, 0, ty + tubeH);
-          bGrad.addColorStop(0, "#1a0205");
-          bGrad.addColorStop(0.45, "#5c0812");
-          bGrad.addColorStop(0.85, "#a81126");
-          bGrad.addColorStop(1, "#2a0308");
-          hctx.fillStyle = bGrad;
-          hctx.fillRect(tubeX0, ty, fw, tubeH);
-
-          // Traveling arterial pulse glints
-          var pulsePhase = reducedMotion ? 0.52 : ((tSec * (1.25 + seed * 0.5) + l * 0.23) % 1);
-          var px = tubeX0 + fw * pulsePhase;
-          var pGrad = hctx.createRadialGradient(px, cy, 0, px, cy, Math.max(12 * dpr, tubeW * 0.16));
-          pGrad.addColorStop(0, "rgba(240,72,98,0.85)");
-          pGrad.addColorStop(1, "rgba(240,72,98,0)");
-          hctx.fillStyle = pGrad;
-          hctx.fillRect(tubeX0, ty, fw, tubeH);
-
-          // Bright meniscus tip while racing
-          if (state.fastProgress < 0.992) {
-            hctx.fillStyle = "#ff8a70";
-            hctx.fillRect(tubeX0 + fw - Math.max(2, 4 * dpr), ty, Math.max(2, 4 * dpr), tubeH);
-          }
-          hctx.restore();
+      // Clean studio background per pane
+      for (var pane = 0; pane < 2; pane++) {
+        var px0 = pane === 0 ? 0 : midX;
+        var pw = pane === 0 ? midX : rightW;
+        var isFast = pane === 1;
+        var bg = hctx.createLinearGradient(0, 0, 0, h);
+        if (dark) {
+          bg.addColorStop(0, "#05070d");
+          bg.addColorStop(0.55, isFast ? "#14060b" : "#120c06");
+          bg.addColorStop(1, "#06090f");
+        } else {
+          bg.addColorStop(0, "#eef1f6");
+          bg.addColorStop(0.55, isFast ? "#f3e6e9" : "#f1ece3");
+          bg.addColorStop(1, "#e2e7ef");
         }
+        hctx.fillStyle = bg;
+        hctx.fillRect(px0, 0, pw, h);
 
-        // Top borosilicate specular highlight
-        hctx.fillStyle = dark ? "rgba(255,235,214,0.22)" : "rgba(255,255,255,0.52)";
-        hctx.fillRect(tubeX0 + 2 * dpr, ty + tubeH * 0.16, tubeW - 4 * dpr, Math.max(1, tubeH * 0.18));
-      }
-
-      if (motion.flash > 0.01 && motion.flash < 0.99) {
-        var rcx = midX + rightW * 0.5;
-        var rcy = arenaTop + arenaH * 0.5;
-        var shockR = Math.min(rightW, arenaH) * (0.24 + motion.flash * 0.72);
+        // Perspective vanishing floor grid
+        hctx.save();
         hctx.beginPath();
-        hctx.arc(rcx, rcy, shockR, 0, Math.PI * 2);
+        hctx.rect(px0, horizonY, pw, floorBotY - horizonY);
+        hctx.clip();
         hctx.strokeStyle = dark
-          ? "rgba(240,72,98," + ((1 - motion.flash) * 0.65).toFixed(3) + ")"
-          : "rgba(196,24,52," + ((1 - motion.flash) * 0.42).toFixed(3) + ")";
-        hctx.lineWidth = Math.max(2, 2.8 * dpr);
+          ? (isFast ? "rgba(240,72,98,0.16)" : "rgba(224,168,86,0.14)")
+          : (isFast ? "rgba(184,20,46,0.14)" : "rgba(124,78,10,0.12)");
+        hctx.lineWidth = Math.max(1, 0.9 * dpr);
+        var cx = px0 + pw * 0.5 + pointerCur.x * 16 * dpr;
+        for (var gx = -5; gx <= 5; gx++) {
+          hctx.beginPath();
+          hctx.moveTo(cx + gx * (pw * 0.08), horizonY);
+          hctx.lineTo(cx + gx * (pw * 0.24), floorBotY);
+          hctx.stroke();
+        }
+        for (var gy = 1; gy <= 6; gy++) {
+          var fy = horizonY + Math.pow(gy / 6, 1.85) * (floorBotY - horizonY);
+          hctx.beginPath();
+          hctx.moveTo(px0, fy);
+          hctx.lineTo(px0 + pw, fy);
+          hctx.stroke();
+        }
+        hctx.restore();
+
+        // Layered 3D-projected waveform ribbons with soft floor reflection
+        var laneN = isFast ? clamp(Math.round(state.lanes) || 8, 2, 16) : 1;
+        var prog = clamp(isFast ? state.fastProgress : state.baseProgress, 0, 1);
+        for (var li = 0; li < laneN; li++) {
+          var dNorm = laneN > 1 ? li / (laneN - 1) : 1;
+          var baseY = horizonY + 12 * dpr + dNorm * (floorBotY - horizonY - 24 * dpr);
+          var spanW = pw * (0.64 + 0.28 * dNorm);
+          var sx0 = px0 + (pw - spanW) * 0.5;
+          var amp = isFast
+            ? (arenaH * (0.18 + 0.22 * dNorm) * (0.65 + 0.35 * (prog > 0 ? 1 : 0.6)))
+            : (state.baseBooting ? arenaH * 0.04 : arenaH * 0.14);
+
+          hctx.beginPath();
+          var steps = 40;
+          for (var si = 0; si <= steps; si++) {
+            var u = si / steps;
+            var env = Math.pow(Math.sin(u * Math.PI), 0.6);
+            var wave = isFast
+              ? (0.55 + 0.28 * Math.sin(u * 11 - tSec * 4.2 + li * 1.4) + 0.17 * Math.sin(u * 23 - tSec * 6.5 + li))
+              : (0.45 + 0.35 * Math.sin(u * 12 - tSec * 1.2));
+            var y = baseY - env * wave * amp * (prog > 0 ? (u <= prog + 0.04 ? 1 : 0.28) : 0.72);
+            var x = sx0 + u * spanW;
+            if (si === 0) hctx.moveTo(x, y); else hctx.lineTo(x, y);
+          }
+          hctx.strokeStyle = isFast
+            ? (dark ? "rgba(255,104,126," + (0.35 + 0.55 * dNorm).toFixed(2) + ")" : "rgba(184,20,46," + (0.30 + 0.50 * dNorm).toFixed(2) + ")")
+            : (dark ? "rgba(235,176,88,0.88)" : "rgba(124,78,10,0.82)");
+          hctx.lineWidth = Math.max(1.2, (1.1 + dNorm * 0.9) * dpr);
+          hctx.stroke();
+
+          // Filled translucent curtain + mirrored soft floor glow
+          hctx.lineTo(sx0 + spanW, baseY);
+          hctx.lineTo(sx0, baseY);
+          hctx.closePath();
+          var fillG = hctx.createLinearGradient(0, baseY - amp, 0, baseY);
+          if (isFast) {
+            fillG.addColorStop(0, "rgba(240,72,98," + (0.10 + 0.22 * dNorm).toFixed(2) + ")");
+            fillG.addColorStop(1, "rgba(24,2,7,0.02)");
+          } else {
+            fillG.addColorStop(0, "rgba(224,168,86,0.28)");
+            fillG.addColorStop(1, "rgba(224,168,86,0.02)");
+          }
+          hctx.fillStyle = fillG;
+          hctx.fill();
+        }
+      }
+      if (motion.flash > 0.01 && motion.flash < 0.99) {
+        hctx.beginPath();
+        hctx.ellipse(midX + rightW * 0.5, floorBotY - arenaH * 0.16, rightW * 0.45 * motion.flash, arenaH * 0.12 * motion.flash, 0, 0, Math.PI * 2);
+        hctx.strokeStyle = "rgba(240,72,98," + ((1 - motion.flash) * 0.55).toFixed(3) + ")";
+        hctx.lineWidth = Math.max(1.5, 2.2 * dpr);
         hctx.stroke();
       }
     }
@@ -1814,202 +1874,115 @@
       var compact = (w / dpr) < 480;
       var fontSm = "600 " + Math.round((compact ? 10 : 11.5) * dpr) + "px 'IBM Plex Mono', monospace";
       var fontMicro = "600 " + Math.round((compact ? 9 : 10) * dpr) + "px 'IBM Plex Mono', monospace";
-      var fontVal = "400 " + Math.round((compact ? 22 : 28) * dpr) + "px 'Anton', Impact, sans-serif";
-      var fontStamp = "400 " + Math.round((compact ? 20 : 25) * dpr) + "px 'Anton', Impact, sans-serif";
+      var fontVal = "700 " + Math.round((compact ? 22 : 28) * dpr) + "px 'Outfit', 'Anton', sans-serif";
+      var fontReticle = "700 " + Math.round((compact ? 26 : 36) * dpr) + "px 'Outfit', 'Anton', sans-serif";
 
       var arenaTop = layout.arenaTopPx;
       var arenaH = layout.arenaH;
       var py = layout.py;
-      var shakeY = motion.shake * 3.5 * dpr;
+      var shakeY = motion.shake * 3.0 * dpr;
 
-      // Subtle venous corner splatter inside right chamber (scales in with perfusion progress)
-      var splatterAlpha = (dark ? 0.14 : 0.08) * (0.45 + 0.55 * clamp(state.fastProgress, 0, 1));
-      var splatImg = getHorrorImage("splatter");
-      hctx.save();
-      hctx.beginPath();
-      hctx.rect(midX, 0, rightW, py);
-      hctx.clip();
-      if (splatImg) {
-        hctx.globalAlpha = splatterAlpha;
-        drawImageContain(hctx, splatImg, midX + rightW * 0.72, arenaTop + arenaH * 0.44, rightW * 0.95, arenaH * 1.15);
-      } else {
-        drawProceduralVenousSplatter(hctx, midX + rightW * 0.68, arenaTop + arenaH * 0.48, Math.min(rightW, arenaH) * 0.92, dark, splatterAlpha * 1.45);
-      }
-      hctx.restore();
-
-      // Left chamber: steaming raw branded meat/bloat icon dragging along the sluggish conduit
-      var meatImg = getHorrorImage("meatSlow");
-      var leftPipeX0 = midX * 0.05;
-      var leftPipeW = midX * 0.90;
-      var meatW = clamp(midX * (compact ? 0.34 : 0.25), 54 * dpr, 118 * dpr);
-      var meatH = meatW * 0.62;
-      var meatMinX = leftPipeX0 + meatW * 0.44;
-      var meatMaxX = leftPipeX0 + leftPipeW - meatW * 0.44;
-      var meatX = meatMinX + (meatMaxX - meatMinX) * clamp(state.baseProgress, 0, 1);
-      var meatBob = reducedMotion ? 0 : Math.sin(tSec * (state.baseBooting ? 2.2 : 4.2)) * 1.6 * dpr;
-      var meatY = arenaTop + arenaH * 0.49 + meatBob + shakeY * 0.35;
-
-      // Viscous trailing smear behind the meat icon on the conduit
-      if (state.baseProgress > 0.02) {
-        var trailGrad = hctx.createLinearGradient(leftPipeX0, meatY, meatX, meatY);
-        trailGrad.addColorStop(0, "rgba(62,18,12,0)");
-        trailGrad.addColorStop(1, dark ? "rgba(110,20,16,0.48)" : "rgba(110,20,16,0.28)");
-        hctx.fillStyle = trailGrad;
-        hctx.fillRect(leftPipeX0, meatY + meatH * 0.14, Math.max(0, meatX - leftPipeX0), meatH * 0.18);
-      }
-
-      // Procedural rising vapor wisps above the hot seared meat slab
-      hctx.save();
-      for (var wisp = 0; wisp < 4; wisp++) {
-        var wp = reducedMotion ? (0.28 + wisp * 0.18) : ((tSec * 0.42 + wisp * 0.25) % 1);
-        var wx = meatX + (wisp - 1.5) * meatW * 0.11 + Math.sin(wp * Math.PI * 2.2 + wisp * 1.6) * 6 * dpr;
-        var wy = meatY - meatH * 0.32 - wp * arenaH * 0.24;
-        var wr = (4 + wp * 9) * dpr;
-        var wa = Math.sin(wp * Math.PI) * (dark ? 0.26 : 0.18);
-        if (wa > 0.01) {
-          var wg = hctx.createRadialGradient(wx, wy, 0, wx, wy, wr);
-          wg.addColorStop(0, dark ? "rgba(232,226,214," + wa.toFixed(3) + ")" : "rgba(120,115,108," + wa.toFixed(3) + ")");
-          wg.addColorStop(1, "rgba(232,226,214,0)");
-          hctx.fillStyle = wg;
-          hctx.beginPath();
-          hctx.arc(wx, wy, wr, 0, Math.PI * 2);
-          hctx.fill();
-        }
-      }
-      hctx.restore();
-
-      // Meat sprite (or crisp procedural raw steak fallback)
-      hctx.save();
-      if (dark) {
-        hctx.shadowColor = "rgba(0,0,0,0.68)";
-        hctx.shadowBlur = 14 * dpr;
-        hctx.shadowOffsetY = 5 * dpr;
-      } else {
-        hctx.shadowColor = "rgba(12,14,20,0.28)";
-        hctx.shadowBlur = 10 * dpr;
-        hctx.shadowOffsetY = 3 * dpr;
-      }
-      if (meatImg) {
-        drawImageContain(hctx, meatImg, meatX, meatY, meatW, meatH);
-      } else {
-        drawProceduralMeatSlow(hctx, meatX, meatY, meatW, meatH, dark);
-      }
-      hctx.restore();
-
-      // Right chamber: Carved stone victory proof badge stamping onto dark venous pool
+      // Dynamic architectural speedup glass reticle (zero pasted rock, exact live ratio!)
       if (state.speedupLabel) {
-        var slamProgress = motion.slamAge < 0.26 ? clamp(motion.slamAge / 0.26, 0, 1) : 1;
+        var slamProgress = motion.slamAge < 0.24 ? clamp(motion.slamAge / 0.24, 0, 1) : 1;
         var slamEase = slamProgress < 1 ? (1 - Math.pow(1 - slamProgress, 3)) : 1;
-        var bounce = (motion.slamAge >= 0.26 && motion.slamAge < 0.48)
-          ? Math.sin((motion.slamAge - 0.26) / 0.22 * Math.PI) * 0.06
-          : 0;
-        var stampScale = (1.36 - 0.36 * slamEase) + bounce;
-        var dropOffset = (1 - slamEase) * -46 * dpr;
+        var scalePop = motion.slamAge < 0.36 ? (1.16 - 0.16 * slamEase) : 1;
 
-        var badgeCx = midX + rightW * 0.50;
-        var badgeW = clamp(rightW * (compact ? 0.52 : 0.40), 92 * dpr, 196 * dpr);
-        var badgeH = badgeW * 0.553;
-        var badgeCy = arenaTop + arenaH * 0.47 + shakeY;
+        var rx = midX + rightW * 0.50;
+        var ry = arenaTop + arenaH * 0.42 + shakeY;
+        var rw = clamp((compact ? 112 : 148) * dpr, 98 * dpr, 172 * dpr);
+        var rh = (compact ? 58 : 74) * dpr;
 
-        // Wet dark venous blood pool underneath contact base
-        var poolImg = getHorrorImage("bloodPool");
-        var poolAlpha = clamp((slamEase - 0.15) * 1.18, 0.25, dark ? 0.90 : 0.78);
-        var poolW = badgeW * 1.28;
-        var poolH = poolW * 0.431;
-        if (poolImg) {
-          hctx.save();
-          hctx.globalAlpha = poolAlpha;
-          drawImageContain(hctx, poolImg, badgeCx, badgeCy + badgeH * 0.30, poolW, poolH);
-          hctx.restore();
-        } else {
-          drawProceduralBloodPool(hctx, badgeCx, badgeCy + badgeH * 0.30, poolW, poolH, dark, poolAlpha);
-        }
-
-        // Carved stone block (`9.8x FASTER` engraved basalt)
-        var blockImg = getHorrorImage("blockFast");
         hctx.save();
-        hctx.translate(badgeCx, badgeCy + dropOffset);
-        hctx.scale(stampScale, stampScale);
-        hctx.shadowColor = dark ? "rgba(0,0,0,0.72)" : "rgba(12,14,20,0.34)";
-        hctx.shadowBlur = 18 * dpr;
-        hctx.shadowOffsetY = 8 * dpr;
-        if (blockImg) {
-          drawImageContain(hctx, blockImg, 0, 0, badgeW, badgeH);
-        } else {
-          drawProceduralStoneBlock(hctx, 0, 0, badgeW, badgeH, dark, state.speedupLabel);
-        }
-        hctx.restore();
-
-        // Crisp dynamic live speedup plate anchored below the block (never occludes stone engraving!)
-        var pillW = clamp((compact ? 68 : 84) * dpr, 58 * dpr, 108 * dpr);
-        var pillH = (compact ? 25 : 30) * dpr;
-        var pillY = Math.min(py - pillH - 6 * dpr, badgeCy + badgeH * 0.46 + dropOffset * 0.25);
-        hctx.save();
-        roundRectPath(hctx, badgeCx - pillW * 0.5, pillY, pillW, pillH, 4 * dpr);
-        hctx.fillStyle = dark ? "#e12642" : "#c41834";
+        hctx.translate(rx, ry);
+        hctx.scale(scalePop, scalePop);
+        roundRectPath(hctx, -rw * 0.5, -rh * 0.5, rw, rh, 6 * dpr);
+        hctx.fillStyle = dark ? "rgba(7,9,15,0.74)" : "rgba(250,251,253,0.88)";
         hctx.fill();
-        hctx.strokeStyle = dark ? "#070b0f" : "#ffffff";
-        hctx.lineWidth = Math.max(1.2, 1.5 * dpr);
+        hctx.strokeStyle = dark ? "rgba(240,72,98,0.42)" : "rgba(184,20,46,0.34)";
+        hctx.lineWidth = Math.max(1, 1.2 * dpr);
         hctx.stroke();
-        hctx.fillStyle = dark ? "#07090d" : "#f6f7f9";
-        hctx.font = fontStamp;
+
+        // Precision corner brackets
+        var bl = 9 * dpr;
+        hctx.strokeStyle = dark ? "#f04862" : "#b8142e";
+        hctx.lineWidth = Math.max(1.5, 2 * dpr);
+        hctx.beginPath();
+        hctx.moveTo(-rw * 0.5, -rh * 0.5 + bl); hctx.lineTo(-rw * 0.5, -rh * 0.5); hctx.lineTo(-rw * 0.5 + bl, -rh * 0.5);
+        hctx.moveTo(rw * 0.5 - bl, -rh * 0.5); hctx.lineTo(rw * 0.5, -rh * 0.5); hctx.lineTo(rw * 0.5, -rh * 0.5 + bl);
+        hctx.moveTo(-rw * 0.5, rh * 0.5 - bl); hctx.lineTo(-rw * 0.5, rh * 0.5); hctx.lineTo(-rw * 0.5 + bl, rh * 0.5);
+        hctx.moveTo(rw * 0.5 - bl, rh * 0.5); hctx.lineTo(rw * 0.5, rh * 0.5); hctx.lineTo(rw * 0.5, rh * 0.5 - bl);
+        hctx.stroke();
+
         hctx.textAlign = "center";
         hctx.textBaseline = "middle";
-        hctx.fillText(state.speedupLabel, badgeCx, pillY + pillH * 0.54);
+        hctx.fillStyle = dark ? "#f3f5f8" : "#0c1015";
+        hctx.font = fontReticle;
+        hctx.fillText(state.speedupLabel, 0, -5 * dpr);
+        hctx.fillStyle = dark ? "#ff7a92" : "#b8142e";
+        hctx.font = fontMicro;
+        hctx.fillText("SPEEDUP · " + state.lanes + "×", 0, rh * 0.28);
         hctx.restore();
       }
 
-      // Machined steel center divider rail
-      hctx.fillStyle = dark ? "rgba(5,7,10,0.9)" : "rgba(255,255,255,0.55)";
-      hctx.fillRect(midX - Math.max(1, dpr), 0, Math.max(2, 2 * dpr), py);
-      hctx.strokeStyle = dark ? "rgba(240,72,98,0.28)" : "rgba(12,14,20,0.18)";
-      hctx.lineWidth = Math.max(1, dpr);
-      hctx.beginPath();
-      hctx.moveTo(midX, 0);
-      hctx.lineTo(midX, h);
-      hctx.stroke();
+      // Razor-thin center divider rail
+      hctx.fillStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(12,16,21,0.12)";
+      hctx.fillRect(midX - 0.5 * dpr, 0, Math.max(1, dpr), py);
 
-      // Top header gradient scrim for crisp dark & light legibility
+      // Top header gradient scrim for crisp legibility
       var topGrad = hctx.createLinearGradient(0, 0, 0, layout.topZoneH + 14 * dpr);
-      topGrad.addColorStop(0, dark ? "rgba(5,8,11,0.90)" : "rgba(242,245,247,0.94)");
-      topGrad.addColorStop(0.75, dark ? "rgba(5,8,11,0.55)" : "rgba(242,245,247,0.65)");
-      topGrad.addColorStop(1, dark ? "rgba(5,8,11,0)" : "rgba(242,245,247,0)");
+      topGrad.addColorStop(0, dark ? "rgba(5,7,12,0.88)" : "rgba(240,243,248,0.92)");
+      topGrad.addColorStop(0.75, dark ? "rgba(5,7,12,0.48)" : "rgba(240,243,248,0.58)");
+      topGrad.addColorStop(1, dark ? "rgba(5,7,12,0)" : "rgba(240,243,248,0)");
       hctx.fillStyle = topGrad;
       hctx.fillRect(0, 0, w, layout.topZoneH + 14 * dpr);
 
-      // Top Left (LEGACY // BLOAT)
+      // Top Left (single-stream status dot + readout)
+      var dotR = 3.2 * dpr;
+      hctx.fillStyle = dark ? "#e5aa54" : "#8b570c";
+      hctx.beginPath();
+      hctx.arc(pad + dotR, pad + 6.5 * dpr, dotR, 0, Math.PI * 2);
+      hctx.fill();
+
       var baseTitle = compact ? "Legacy" : state.baseLabel;
       hctx.textAlign = "left";
       hctx.textBaseline = "alphabetic";
       hctx.font = fontSm;
-      hctx.fillStyle = dark ? "#d9a75f" : "#7c4e0a";
-      hctx.fillText(baseTitle + (state.baseBooting ? " · " + state.bootLabel : ""), pad, pad + 11 * dpr);
+      hctx.fillStyle = dark ? "#e5aa54" : "#7c4e0a";
+      hctx.fillText(baseTitle + (state.baseBooting ? " · " + state.bootLabel : ""), pad + dotR * 3.2, pad + 10.5 * dpr);
       hctx.font = fontVal;
       hctx.fillStyle = dark ? "#f3f5f8" : "#0c1015";
       hctx.fillText(Math.round(state.baseMs) + " ms", pad, pad + (compact ? 36 : 41) * dpr);
       if (!compact) {
         hctx.font = fontMicro;
-        hctx.fillStyle = dark ? "rgba(217,167,95,0.68)" : "rgba(124,78,10,0.72)";
-        hctx.fillText("LEGACY // 1× CONDUIT", pad, pad + 55 * dpr);
+        hctx.fillStyle = dark ? "rgba(229,170,84,0.68)" : "rgba(124,78,10,0.72)";
+        hctx.fillText("SINGLE-STREAM · 1×", pad, pad + 55 * dpr);
       }
 
-      // Top Right (BLOODSTREAM // Nx PERFUSION)
-      hctx.textAlign = "right";
+      // Top Right (Bloodstream status dot + readout)
+      var rightLabel = state.fastLabel + " · " + state.lanes + (compact ? "×" : " lanes");
       hctx.font = fontSm;
-      hctx.fillStyle = dark ? "#ff8a70" : "#b8142e";
-      hctx.fillText(state.fastLabel + " · " + state.lanes + (compact ? "x" : " lanes"), w - pad, pad + 11 * dpr);
+      var rlW = hctx.measureText(rightLabel).width;
+      hctx.fillStyle = dark ? "#f04862" : "#b8142e";
+      hctx.beginPath();
+      hctx.arc(w - pad - rlW - dotR * 3.2, pad + 6.5 * dpr, dotR, 0, Math.PI * 2);
+      hctx.fill();
+
+      hctx.textAlign = "right";
+      hctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+      hctx.fillText(rightLabel, w - pad, pad + 10.5 * dpr);
       hctx.font = fontVal;
       hctx.fillStyle = dark ? "#f04862" : "#b8142e";
       hctx.fillText(state.fastMs.toFixed(state.fastMs < 10 ? 1 : 0) + " ms", w - pad, pad + (compact ? 36 : 41) * dpr);
       if (!compact) {
         hctx.font = fontMicro;
-        hctx.fillStyle = dark ? "rgba(240,72,98,0.78)" : "rgba(184,20,46,0.76)";
-        hctx.fillText("PERFUSION // " + state.lanes + "× MANIFOLD", w - pad, pad + 55 * dpr);
+        hctx.fillStyle = dark ? "rgba(240,72,98,0.76)" : "rgba(184,20,46,0.76)";
+        hctx.fillText("PARALLEL WAVEFORM · " + state.lanes + "×", w - pad, pad + 55 * dpr);
       }
 
-      // Bottom telemetry oscilloscope & chunk matrix panel
+      // Bottom sleek oscilloscope strip
       var panelH = layout.panelH;
-      hctx.fillStyle = dark ? "rgba(6,9,13,0.90)" : "rgba(240,243,246,0.94)";
+      hctx.fillStyle = dark ? "rgba(5,7,11,0.90)" : "rgba(242,245,249,0.94)";
       hctx.fillRect(0, py, w, panelH);
       hctx.strokeStyle = dark ? "rgba(240,72,98,0.22)" : "rgba(12,16,21,0.12)";
       hctx.lineWidth = Math.max(1, dpr);
@@ -2018,8 +1991,20 @@
       hctx.lineTo(w, py);
       hctx.stroke();
 
-      var chartTop = py + 24 * dpr;
-      var chartH = Math.max(18 * dpr, panelH - 54 * dpr);
+      var chartTop = py + 23 * dpr;
+      var chartH = Math.max(18 * dpr, panelH - 44 * dpr);
+
+      // Subtle horizontal oscilloscope gridlines
+      hctx.strokeStyle = dark ? "rgba(255,255,255,0.05)" : "rgba(12,16,21,0.06)";
+      hctx.lineWidth = Math.max(0.75, 0.75 * dpr);
+      for (var glIdx = 0; glIdx < 3; glIdx++) {
+        var gyLine = chartTop + (chartH / 2) * glIdx;
+        hctx.beginPath();
+        hctx.moveTo(pad, gyLine);
+        hctx.lineTo(w - pad, gyLine);
+        hctx.stroke();
+      }
+
       var maxRate = Math.max(state.fastRate, state.baseRate, 100);
       for (var bi = 0; bi < state.fastHistory.length; bi++) {
         if (state.fastHistory[bi] > maxRate) maxRate = state.fastHistory[bi];
@@ -2028,13 +2013,17 @@
         if (state.baseHistory[bj] > maxRate) maxRate = state.baseHistory[bj];
       }
 
-      function plotSeries(arr, strokeCol, fillCol) {
+      function plotSeries(arr, strokeCol, fillCol, dotCol) {
         if (arr.length < 2) return;
+        var lastX = pad;
+        var lastY = chartTop + chartH;
         hctx.beginPath();
         for (var i = 0; i < arr.length; i++) {
           var x = (i / Math.max(arr.length - 1, 1)) * (w - pad * 2) + pad;
           var y = chartTop + chartH - clamp(arr[i] / maxRate, 0, 1) * chartH;
           if (i === 0) hctx.moveTo(x, y); else hctx.lineTo(x, y);
+          lastX = x;
+          lastY = y;
         }
         hctx.strokeStyle = strokeCol;
         hctx.lineWidth = Math.max(1.5, 1.8 * dpr);
@@ -2044,50 +2033,61 @@
         hctx.closePath();
         hctx.fillStyle = fillCol;
         hctx.fill();
+
+        // Active trace tip dot
+        hctx.fillStyle = dotCol;
+        hctx.beginPath();
+        hctx.arc(lastX, lastY, 2.8 * dpr, 0, Math.PI * 2);
+        hctx.fill();
       }
 
       plotSeries(
         state.baseHistory,
-        dark ? "rgba(224,168,86,0.85)" : "rgba(124,78,10,0.78)",
-        dark ? "rgba(224,168,86,0.13)" : "rgba(124,78,10,0.09)"
+        dark ? "rgba(229,170,84,0.88)" : "rgba(124,78,10,0.80)",
+        dark ? "rgba(229,170,84,0.12)" : "rgba(124,78,10,0.08)",
+        dark ? "#f5c470" : "#7c4e0a"
       );
       plotSeries(
         state.fastHistory,
         dark ? "#f04862" : "#b8142e",
-        dark ? "rgba(92,8,18,0.44)" : "rgba(184,20,46,0.15)"
+        dark ? "rgba(240,72,98,0.22)" : "rgba(184,20,46,0.14)",
+        dark ? "#ff8a9b" : "#b8142e"
       );
 
       hctx.textBaseline = "alphabetic";
       hctx.font = fontSm;
       hctx.textAlign = "left";
-      hctx.fillStyle = dark ? "#e0a856" : "#7c4e0a";
+      hctx.fillStyle = dark ? "#e5aa54" : "#7c4e0a";
       hctx.fillText(state.baseRate.toFixed(1) + " MiB/s", pad, py + 15 * dpr);
       hctx.textAlign = "right";
-      hctx.fillStyle = dark ? "#ff8a70" : "#b8142e";
+      hctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
       hctx.fillText(state.fastRate.toFixed(1) + " MiB/s", w - pad, py + 15 * dpr);
 
+      // Sleek 4px rounded micro-capsule segment progress rail
       var chunks = state.chunks;
       var n = chunks.length > 0 ? chunks.length : 16;
-      var gap = 4 * dpr;
+      var gap = 3 * dpr;
       var barW = w - pad * 2;
-      var cellW = Math.max(4 * dpr, (barW - gap * (n - 1)) / n);
-      var cy = h - 22 * dpr;
-      var ch = 12 * dpr;
+      var cellW = Math.max(3 * dpr, (barW - gap * (n - 1)) / n);
+      var cy = h - 12 * dpr;
+      var ch = 4 * dpr;
       for (var c = 0; c < n; c++) {
         var frac = chunks.length > 0 ? clamp(chunks[c], 0, 1) : 0;
         var cx = pad + c * (cellW + gap);
-        hctx.fillStyle = dark ? "rgba(255,255,255,0.07)" : "rgba(12,16,21,0.09)";
-        hctx.fillRect(cx, cy, cellW, ch);
+        roundRectPath(hctx, cx, cy, cellW, ch, ch * 0.5);
+        hctx.fillStyle = dark ? "rgba(255,255,255,0.09)" : "rgba(12,16,21,0.11)";
+        hctx.fill();
         if (frac > 0) {
+          roundRectPath(hctx, cx, cy, Math.max(ch, cellW * frac), ch, ch * 0.5);
           if (frac >= 1) {
-            hctx.fillStyle = dark ? "#6cc08b" : "#1d6f42";
+            hctx.fillStyle = dark ? "#58c788" : "#1d6f42";
           } else {
             var cg = hctx.createLinearGradient(cx, cy, cx + cellW * frac, cy);
-            cg.addColorStop(0, "#5c0812");
+            cg.addColorStop(0, "#7c0d1f");
             cg.addColorStop(1, dark ? "#f04862" : "#b8142e");
             hctx.fillStyle = cg;
           }
-          hctx.fillRect(cx, cy, cellW * frac, ch);
+          hctx.fill();
         }
       }
     }
@@ -2099,12 +2099,16 @@
         return backend === "WebGL2" || ((backend === "Canvas2D" || backend === "ContextLost") && Boolean(hctx));
       },
       wantsContinuous: function (now) {
-        return Boolean(tickCallback) || hasActiveFlash(now);
+        return !reducedMotion || Boolean(tickCallback) || hasActiveFlash(now);
       },
       onRender: function (now, dt, backend) {
         if (tickCallback && !reducedMotion) {
           tickCallback(now, dt);
         }
+
+        // Smooth pointer orbit damping
+        pointerCur.x += (pointerTarget.x - pointerCur.x) * 0.10;
+        pointerCur.y += (pointerTarget.y - pointerCur.y) * 0.10;
 
         var hsz = resizeCanvas(hudCanvas, 2);
         var layout = computeLayout(hsz.w, hsz.h, hsz.dpr);
@@ -2112,6 +2116,8 @@
         var dark = darkBool ? 1.0 : 0.0;
         var tSec = (now - startTime) * 0.001;
         var motion = computeVictoryMotion(now);
+        var fastNorm = clamp((state.fastRate || 0) / 500.0, 0.0, 1.0);
+        var baseNorm = clamp((state.baseRate || 0) / 140.0, 0.0, 1.0);
 
         if (backend === "WebGL2" && gl && prog && vao && !gl.isContextLost()) {
           var sz = resizeCanvas(glCanvas, 2);
@@ -2121,11 +2127,11 @@
           gl.useProgram(prog);
           gl.bindVertexArray(vao);
 
-          // Left: grimy tiled chamber + legacy sluggish rust conduit
+          // Left: 3D perspective studio + choked single amber waveform
           gl.viewport(0, 0, halfW, sz.h);
           gl.scissor(0, 0, halfW, sz.h);
           gl.uniform2f(uni.res, halfW, sz.h);
-          gl.uniform1f(uni.time, reducedMotion ? 1.2 : tSec);
+          gl.uniform1f(uni.time, reducedMotion ? 1.85 : tSec);
           gl.uniform1f(uni.progress, clamp(state.baseProgress, 0, 1));
           gl.uniform1f(uni.lanes, 1.0);
           gl.uniform1f(uni.isFast, 0.0);
@@ -2135,15 +2141,17 @@
           gl.uniform1f(uni.arenaBottom, glLayout.uArenaBottom);
           gl.uniform1f(uni.arenaTop, glLayout.uArenaTop);
           gl.uniform1f(uni.reduced, reducedMotion ? 1.0 : 0.0);
-          gl.uniform1f(uni.shake, motion.shake * 0.35);
+          gl.uniform1f(uni.shake, motion.shake * 0.3);
+          gl.uniform2f(uni.pointer, reducedMotion ? 0 : pointerCur.x, reducedMotion ? 0 : pointerCur.y);
+          gl.uniform1f(uni.rateNorm, state.phase === "Idle" ? 0.25 : baseNorm);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-          // Right: pressurized N-lane arterial glass manifold
+          // Right: 3D volumetric N-lane crimson arterial waveform wall + reflections
           var rightW = sz.w - halfW;
           gl.viewport(halfW, 0, rightW, sz.h);
           gl.scissor(halfW, 0, rightW, sz.h);
           gl.uniform2f(uni.res, rightW, sz.h);
-          gl.uniform1f(uni.time, reducedMotion ? 1.2 : tSec);
+          gl.uniform1f(uni.time, reducedMotion ? 1.85 : tSec);
           gl.uniform1f(uni.progress, clamp(state.fastProgress, 0, 1));
           gl.uniform1f(uni.lanes, state.lanes);
           gl.uniform1f(uni.isFast, 1.0);
@@ -2154,6 +2162,8 @@
           gl.uniform1f(uni.arenaTop, glLayout.uArenaTop);
           gl.uniform1f(uni.reduced, reducedMotion ? 1.0 : 0.0);
           gl.uniform1f(uni.shake, motion.shake);
+          gl.uniform2f(uni.pointer, reducedMotion ? 0 : pointerCur.x, reducedMotion ? 0 : pointerCur.y);
+          gl.uniform1f(uni.rateNorm, state.phase === "Idle" ? 0.45 : Math.max(0.32, fastNorm));
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.disable(gl.SCISSOR_TEST);
@@ -2214,6 +2224,8 @@
       destroy: function () {
         tickCallback = null;
         stopAssetListen();
+        hudCanvas.removeEventListener("pointermove", onPointerMove);
+        hudCanvas.removeEventListener("pointerleave", onPointerLeave);
         lifecycle.destroy();
         if (webglBound) {
           glCanvas.removeEventListener("webglcontextlost", onContextLost, false);
@@ -2505,52 +2517,114 @@
     var rawBadge = o.badgeText ? String(o.badgeText).trim() : "";
     var tagText = rawBadge && !/^\d+(\.\d+)?[x×]$/i.test(rawBadge) ? rawBadge : "";
 
-    // 1. Surgical tiled backdrop
-    drawSurgicalTileGrid(ctx, 0, 0, W, H, 1.5, dark, true);
-
-    // Subtle damp outer vignette frame
-    var outerVig = ctx.createRadialGradient(W * 0.5, H * 0.45, W * 0.15, W * 0.5, H * 0.5, W * 0.72);
+    // 1. Studio 3D waveform backdrop (obsidian dark / porcelain light)
+    var bgGrad = ctx.createLinearGradient(0, 0, 0, H);
     if (dark) {
-      outerVig.addColorStop(0, "rgba(0,0,0,0)");
-      outerVig.addColorStop(1, "rgba(2,4,6,0.68)");
+      bgGrad.addColorStop(0, "#05070e");
+      bgGrad.addColorStop(0.54, "#0d060b");
+      bgGrad.addColorStop(1, "#04060b");
     } else {
-      outerVig.addColorStop(0, "rgba(255,255,255,0.08)");
-      outerVig.addColorStop(1, "rgba(38,52,62,0.16)");
+      bgGrad.addColorStop(0, "#f2f4f8");
+      bgGrad.addColorStop(0.54, "#f4eaed");
+      bgGrad.addColorStop(1, "#e2e7ef");
     }
-    ctx.fillStyle = outerVig;
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle inner framed forensic slab
+    // Subtle atmospheric horizon glow behind waveforms
+    var glowR = ctx.createRadialGradient(W * 0.72, H * 0.56, 24, W * 0.72, H * 0.56, 460);
+    glowR.addColorStop(0, dark ? "rgba(240,72,98,0.22)" : "rgba(184,20,46,0.12)");
+    glowR.addColorStop(1, "rgba(240,72,98,0)");
+    ctx.fillStyle = glowR;
+    ctx.fillRect(0, 0, W, H);
+
+    var glowL = ctx.createRadialGradient(W * 0.28, H * 0.58, 24, W * 0.28, H * 0.58, 360);
+    glowL.addColorStop(0, dark ? "rgba(229,170,84,0.12)" : "rgba(124,78,10,0.08)");
+    glowL.addColorStop(1, "rgba(229,170,84,0)");
+    ctx.fillStyle = glowL;
+    ctx.fillRect(0, 0, W, H);
+
+    // Receding 3D perspective floor grid
+    var horY = 308;
+    var flBotY = 510;
+    ctx.save();
     roundRectPath(ctx, 28, 28, W - 56, H - 56, 12);
-    ctx.fillStyle = dark ? "rgba(8,12,16,0.66)" : "rgba(248,250,251,0.72)";
-    ctx.fill();
-    ctx.strokeStyle = dark ? "rgba(240,72,98,0.24)" : "rgba(18,28,36,0.16)";
+    ctx.clip();
+    ctx.strokeStyle = dark ? "rgba(240,72,98,0.14)" : "rgba(18,28,36,0.10)";
+    ctx.lineWidth = 1;
+    for (var pg = -9; pg <= 9; pg++) {
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 + pg * 42, horY);
+      ctx.lineTo(W * 0.5 + pg * 118, flBotY);
+      ctx.stroke();
+    }
+    for (var row = 1; row <= 6; row++) {
+      var ry = horY + Math.pow(row / 6, 1.85) * (flBotY - horY);
+      ctx.beginPath();
+      ctx.moveTo(28, ry);
+      ctx.lineTo(W - 28, ry);
+      ctx.stroke();
+    }
+
+    // 3D stacked waveform art: left sluggish amber vs right N-lane crimson peaks
+    function drawCardWave(x0, wSpan, baseY, amp, isFastCard, layerCount) {
+      for (var l = 0; l < layerCount; l++) {
+        var dn = layerCount > 1 ? l / (layerCount - 1) : 1;
+        var ly = baseY + (dn - 0.5) * 32;
+        var lw = wSpan * (0.86 + 0.14 * dn);
+        var lx0 = x0 + (wSpan - lw) * 0.5;
+        ctx.beginPath();
+        for (var s = 0; s <= 48; s++) {
+          var u = s / 48;
+          var env = Math.pow(Math.sin(u * Math.PI), 0.55);
+          var wv = isFastCard
+            ? (0.52 + 0.28 * Math.sin(u * 12 + l * 1.6) + 0.20 * Math.sin(u * 25 + l * 2.4))
+            : (0.42 + 0.34 * Math.sin(u * 10 + 0.8) + 0.22 * Math.sin(u * 21));
+          var y = ly - env * wv * amp * (isFastCard ? (0.58 + 0.42 * dn) : 0.42);
+          var x = lx0 + u * lw;
+          if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = isFastCard
+          ? (dark ? "rgba(255,108,132," + (0.28 + 0.62 * dn).toFixed(2) + ")" : "rgba(184,20,46," + (0.25 + 0.55 * dn).toFixed(2) + ")")
+          : (dark ? "rgba(229,170,84,0.82)" : "rgba(124,78,10,0.75)");
+        ctx.lineWidth = isFastCard ? (1.2 + dn * 1.3) : 2.2;
+        ctx.stroke();
+
+        ctx.lineTo(lx0 + lw, ly);
+        ctx.lineTo(lx0, ly);
+        ctx.closePath();
+        var wg = ctx.createLinearGradient(0, ly - amp, 0, ly);
+        if (isFastCard) {
+          wg.addColorStop(0, "rgba(240,72,98," + (0.08 + 0.16 * dn).toFixed(2) + ")");
+          wg.addColorStop(1, "rgba(240,72,98,0.01)");
+        } else {
+          wg.addColorStop(0, "rgba(229,170,84,0.22)");
+          wg.addColorStop(1, "rgba(229,170,84,0.01)");
+        }
+        ctx.fillStyle = wg;
+        ctx.fill();
+      }
+    }
+
+    drawCardWave(66, 470, 382, 118, false, 1);
+    drawCardWave(606, 526, 382, 144, true, Math.min(lanes, 10));
+    ctx.restore();
+
+    // Inner precision frame + top crimson accent bar
+    roundRectPath(ctx, 28, 28, W - 56, H - 56, 12);
+    ctx.strokeStyle = dark ? "rgba(240,72,98,0.28)" : "rgba(18,28,36,0.16)";
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 2. Official top crimson accent bar
     var accentGrad = ctx.createLinearGradient(28, 28, W - 28, 28);
     accentGrad.addColorStop(0, "#5c0812");
     accentGrad.addColorStop(0.35, "#e12642");
     accentGrad.addColorStop(0.75, "#f04862");
     accentGrad.addColorStop(1, "#ff8a70");
     ctx.fillStyle = accentGrad;
-    ctx.fillRect(28, 28, W - 56, 7);
+    ctx.fillRect(28, 28, W - 56, 6);
 
-    // 3. Restrained venous splatter (clipped cleanly to card frame)
-    ctx.save();
-    roundRectPath(ctx, 28, 28, W - 56, H - 56, 12);
-    ctx.clip();
-    var splatImg = getHorrorImage("splatter");
-    if (splatImg) {
-      ctx.globalAlpha = dark ? 0.15 : 0.065;
-      drawImageContain(ctx, splatImg, W - 210, 128, 560, 360);
-    } else {
-      drawProceduralVenousSplatter(ctx, W - 215, 130, 380, dark, dark ? 0.22 : 0.10);
-    }
-    ctx.restore();
-
-    // 4. Header typography
+    // 2. Header typography
     var ink = dark ? "#f3f5f8" : "#0c1015";
     var muted = dark ? "#98a4b0" : "#4b5563";
     ctx.textAlign = "left";
@@ -2558,146 +2632,101 @@
     ctx.fillStyle = muted;
     ctx.font = "600 15px 'IBM Plex Mono', monospace";
     var eyebrowText = copy.eyebrow;
-    ctx.fillText(eyebrowText, 68, 84);
+    ctx.fillText(eyebrowText, 68, 86);
     if (tagText) {
       var eyeW = ctx.measureText(eyebrowText).width;
-      var tagFont = "700 12px 'IBM Plex Mono', monospace";
-      ctx.font = tagFont;
+      ctx.font = "700 12px 'IBM Plex Mono', monospace";
       var tagPadX = 9;
       var tagW = ctx.measureText(tagText).width + tagPadX * 2;
       var tagX = Math.min(820 - tagW, 68 + eyeW + 14);
       if (tagX > 68 + eyeW + 6) {
-        roundRectPath(ctx, tagX, 68, tagW, 22, 4);
+        roundRectPath(ctx, tagX, 70, tagW, 22, 4);
         ctx.fillStyle = dark ? "rgba(240,72,98,0.16)" : "rgba(184,20,46,0.10)";
         ctx.fill();
         ctx.strokeStyle = dark ? "rgba(240,72,98,0.48)" : "rgba(184,20,46,0.38)";
         ctx.lineWidth = 1.25;
         ctx.stroke();
-        ctx.fillStyle = dark ? "#ff8a70" : "#b8142e";
+        ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
         ctx.textBaseline = "middle";
-        ctx.fillText(tagText, tagX + tagPadX, 79.5);
+        ctx.fillText(tagText, tagX + tagPadX, 81.5);
         ctx.textBaseline = "alphabetic";
       }
     }
 
     ctx.fillStyle = ink;
     ctx.font = "700 54px 'Outfit', 'Anton', Impact, sans-serif";
-    ctx.fillText("BLOODSTREAM", 68, 146);
+    ctx.fillText("BLOODSTREAM", 68, 148);
 
     ctx.fillStyle = dark ? "#f04862" : "#b8142e";
     ctx.font = "600 20px 'IBM Plex Mono', monospace";
-    ctx.fillText("DOWNLOAD ENGINE · " + workloadLabel + " · " + lanes + " " + copy.lanes, 68, 182);
+    ctx.fillText("DOWNLOAD ENGINE · " + workloadLabel + " · " + lanes + " " + copy.lanes, 68, 184);
 
-    // 5. Right-side blood pool + carved stone weight proof stamp
-    var poolImg = getHorrorImage("bloodPool");
-    if (poolImg) {
-      ctx.save();
-      ctx.globalAlpha = dark ? 0.88 : 0.72;
-      drawImageContain(ctx, poolImg, 976, 198, 326, 140);
-      ctx.restore();
-    } else {
-      drawProceduralBloodPool(ctx, 976, 198, 316, 134, dark, dark ? 0.86 : 0.72);
-    }
-
-    var blockImg = getHorrorImage("blockFast");
-    ctx.save();
-    ctx.translate(976, 138);
-    ctx.rotate(-0.025);
-    ctx.shadowColor = dark ? "rgba(0,0,0,0.72)" : "rgba(12,16,21,0.32)";
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 10;
-    if (blockImg) {
-      drawImageContain(ctx, blockImg, 0, 0, 248, 136);
-    } else {
-      drawProceduralStoneBlock(ctx, 0, 0, 244, 132, dark, ratioText);
-    }
-    ctx.restore();
-
-    // Crisp live speedup ratio stamp pill anchored cleanly under stone (provenance tag lives in header)
-    var pillLabel = ratioText + (langKey === "en" ? "" : "  " + copy.faster);
-    var pillW = langKey === "en" ? 168 : 228;
-    roundRectPath(ctx, 976 - pillW * 0.5, 202, pillW, 46, 7);
-    ctx.fillStyle = dark ? "#e12642" : "#b8142e";
+    // 3. Right-side dynamic speedup glass reticle (zero mismatched rock sprite!)
+    var retX = 996;
+    var retY = 148;
+    var retW = langKey === "en" ? 236 : 268;
+    var retH = 128;
+    roundRectPath(ctx, retX - retW * 0.5, retY - retH * 0.5, retW, retH, 8);
+    ctx.fillStyle = dark ? "rgba(7,9,15,0.78)" : "rgba(252,253,255,0.88)";
     ctx.fill();
-    ctx.strokeStyle = dark ? "#070b0f" : "#ffffff";
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = dark ? "rgba(240,72,98,0.45)" : "rgba(184,20,46,0.38)";
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    ctx.fillStyle = dark ? "#070b0f" : "#f7f8fa";
+
+    var cb = 14;
+    ctx.strokeStyle = dark ? "#f04862" : "#b8142e";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(retX - retW * 0.5, retY - retH * 0.5 + cb); ctx.lineTo(retX - retW * 0.5, retY - retH * 0.5); ctx.lineTo(retX - retW * 0.5 + cb, retY - retH * 0.5);
+    ctx.moveTo(retX + retW * 0.5 - cb, retY - retH * 0.5); ctx.lineTo(retX + retW * 0.5, retY - retH * 0.5); ctx.lineTo(retX + retW * 0.5, retY - retH * 0.5 + cb);
+    ctx.moveTo(retX - retW * 0.5, retY + retH * 0.5 - cb); ctx.lineTo(retX - retW * 0.5, retY + retH * 0.5); ctx.lineTo(retX - retW * 0.5 + cb, retY + retH * 0.5);
+    ctx.moveTo(retX + retW * 0.5 - cb, retY + retH * 0.5); ctx.lineTo(retX + retW * 0.5, retY + retH * 0.5); ctx.lineTo(retX + retW * 0.5, retY + retH * 0.5 - cb);
+    ctx.stroke();
+
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "400 28px 'Anton', Impact, sans-serif";
-    ctx.fillText(pillLabel, 976, 227);
+    ctx.fillStyle = ink;
+    ctx.font = "700 62px 'Outfit', 'Anton', sans-serif";
+    ctx.fillText(ratioText, retX, retY - 12);
+    ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+    ctx.font = "600 16px 'IBM Plex Mono', monospace";
+    ctx.fillText(copy.faster + " · " + lanes + "×", retX, retY + 34);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
 
-    // 6. Horizontal Bloodstream vs Legacy bar race
+    // 4. Compact comparison labels directly under the 3D waveform peaks
+    ctx.fillStyle = dark ? "#e5aa54" : "#7c4e0a";
+    ctx.font = "600 18px 'IBM Plex Mono', monospace";
+    ctx.fillText(copy.legacyLabel + " · " + baseRate.toFixed(1) + " MiB/s", 68, 434);
+    ctx.textAlign = "right";
+    ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+    ctx.fillText(copy.fastLabel + " (" + lanes + "×) · " + fastRate.toFixed(1) + " MiB/s", W - 68, 434);
+    ctx.textAlign = "left";
+
+    // 5. Sleek horizontal comparison bars
     var barX = 68;
     var barW = W - 136;
     var maxRate = Math.max(fastRate, baseRate, 1);
 
-    // Bloodstream pressurized oxblood bar
-    var fastY = 328;
-    ctx.fillStyle = ink;
-    ctx.font = "600 22px 'IBM Plex Mono', monospace";
-    ctx.fillText(copy.fastLabel + " (" + lanes + "×)", barX, fastY - 14);
-    ctx.textAlign = "right";
-    ctx.fillStyle = dark ? "#ff8a70" : "#b8142e";
-    ctx.fillText(fastRate.toFixed(1) + " MiB/s  ·  " + fastMs.toFixed(fastMs < 10 ? 1 : 0) + " ms", barX + barW, fastY - 14);
-    ctx.textAlign = "left";
-
-    roundRectPath(ctx, barX, fastY, barW, 42, 8);
-    ctx.fillStyle = dark ? "#10181f" : "#dce3e8";
+    roundRectPath(ctx, barX, 448, barW, 10, 5);
+    ctx.fillStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(12,16,21,0.10)";
     ctx.fill();
-    ctx.strokeStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(12,16,21,0.12)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    var fastBarW = Math.max(48, barW * clamp(fastRate / maxRate, 0, 1));
-    roundRectPath(ctx, barX, fastY, fastBarW, 42, 8);
-    var fastGrad = ctx.createLinearGradient(barX, fastY, barX + fastBarW, fastY);
-    fastGrad.addColorStop(0, "#1a0205");
-    fastGrad.addColorStop(0.22, "#5c0812");
-    fastGrad.addColorStop(0.72, "#e12642");
-    fastGrad.addColorStop(1, "#ff8a70");
+    var fastBarW = Math.max(24, barW * clamp(fastRate / maxRate, 0, 1));
+    roundRectPath(ctx, barX, 448, fastBarW, 10, 5);
+    var fastGrad = ctx.createLinearGradient(barX, 448, barX + fastBarW, 448);
+    fastGrad.addColorStop(0, "#7c0d1f");
+    fastGrad.addColorStop(0.6, "#f04862");
+    fastGrad.addColorStop(1, "#ff99a8");
     ctx.fillStyle = fastGrad;
     ctx.fill();
-    // Borosilicate glass top specular sheen
-    ctx.fillStyle = "rgba(255,240,224,0.28)";
-    ctx.fillRect(barX + 8, fastY + 6, Math.max(0, fastBarW - 16), 7);
 
-    // Legacy sluggish amber/rust bar + raw branded meat specimen icon
-    var baseY = 418;
-    ctx.fillStyle = dark ? "#d9a75f" : "#7c4e0a";
-    ctx.font = "600 20px 'IBM Plex Mono', monospace";
-    ctx.fillText(copy.legacyLabel, barX, baseY - 14);
-    ctx.textAlign = "right";
-    ctx.fillText(baseRate.toFixed(1) + " MiB/s  ·  " + Math.round(baseMs) + " ms", barX + barW, baseY - 14);
-    ctx.textAlign = "left";
-
-    roundRectPath(ctx, barX, baseY, barW, 30, 7);
-    ctx.fillStyle = dark ? "#10181f" : "#dce3e8";
+    var baseBarW = Math.max(18, barW * clamp(baseRate / maxRate, 0, 1));
+    roundRectPath(ctx, barX, 466, baseBarW, 8, 4);
+    ctx.fillStyle = dark ? "#e5aa54" : "#8b570c";
     ctx.fill();
 
-    var baseBarW = Math.max(32, barW * clamp(baseRate / maxRate, 0, 1));
-    roundRectPath(ctx, barX, baseY, baseBarW, 30, 7);
-    var baseGrad = ctx.createLinearGradient(barX, baseY, barX + baseBarW, baseY);
-    baseGrad.addColorStop(0, "#3b2109");
-    baseGrad.addColorStop(1, dark ? "#c98532" : "#915b12");
-    ctx.fillStyle = baseGrad;
-    ctx.fill();
-
-    // Miniature meat specimen mounted beside/at the head of the sluggish Legacy bar
-    var meatImg = getHorrorImage("meatSlow");
-    var meatCx = Math.min(barX + barW - 44, barX + baseBarW + 46);
-    var meatCy = baseY + 14;
-    if (meatImg) {
-      drawImageContain(ctx, meatImg, meatCx, meatCy, 84, 52);
-    } else {
-      drawProceduralMeatSlow(ctx, meatCx, meatCy, 76, 46, dark);
-    }
-
-    // 7. Compact metric strip
-    var stripY = 478;
+    // 6. Compact metric strip + footer stamp
+    var stripY = 496;
     ctx.fillStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(12,16,21,0.12)";
     ctx.fillRect(barX, stripY, barW, 1.5);
 
@@ -2707,17 +2736,16 @@
       { k: copy.metricLegacy, v: Math.round(baseMs) + " ms", accent: false }
     ];
     for (var sc = 0; sc < statsCols.length; sc++) {
-      var sx = barX + sc * 260;
+      var sx = barX + sc * 255;
       ctx.fillStyle = muted;
       ctx.font = "600 13px 'IBM Plex Mono', monospace";
       ctx.fillText(statsCols[sc].k, sx, stripY + 30);
       ctx.fillStyle = statsCols[sc].accent ? (dark ? "#f04862" : "#b8142e") : ink;
-      ctx.font = "400 28px 'Anton', Impact, sans-serif";
-      ctx.fillText(statsCols[sc].v, sx, stripY + 60);
+      ctx.font = "700 30px 'Outfit', 'Anton', sans-serif";
+      ctx.fillText(statsCols[sc].v, sx, stripY + 64);
     }
 
-    // 8. Footer stamp: bdle.stream
-    ctx.fillStyle = dark ? "#f3f5f8" : "#0c1015";
+    ctx.fillStyle = ink;
     ctx.font = "700 20px 'IBM Plex Mono', monospace";
     ctx.textAlign = "right";
     ctx.fillText("bdle.stream", barX + barW, stripY + 46);

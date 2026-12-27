@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Open-protocol parallelle download engine (bdle) om de programmeertaal Blood (v0.0.22) te testen en demonstreren.</strong>
+  <strong>9.8× snellere parallelle downloads · 1.5 ms koude start · 100% lokaal, nul cloud — één 9.6 MiB native binary geschreven in Blood (v0.0.22).</strong>
 </p>
 
 <p align="center">
@@ -27,9 +27,9 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.12<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.13<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
-  <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
+  <a href="https://bdle.stream/#lab">Snelheidstest</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
   <a href="https://bdle.stream/app/">Web App</a> ·
   <a href="ext/README.md">Extensie</a> ·
@@ -48,7 +48,7 @@
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="Bekijk de Bloodstream 4-Act Forensische Trailer (54s) met audio in NL, EN en ZH" src="docs/assets/presentation-poster-nl.webp" width="960">
+    <img alt="Bekijk de Bloodstream 1-minuut productdemo (54s) met audio in NL, EN en ZH" src="docs/assets/presentation-poster-nl.webp" width="960">
   </a>
 </p>
 

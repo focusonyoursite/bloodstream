@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.12<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.13<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.13 (2026-12-27)
+- **Wat:** De `Live Snelheidsvergelijking` (`#lab`) en de `1200×630` PNG-bewijskaart in `site/webgl-scenes.js` (+ viewport-hoogte in `site/home.css`) omgebouwd naar een 3D WebGL2 volumetrische waveform-arena, en de introzin, `#lab`-linktekst en trailer-alt-tekst in `README.md`, `README.nl.md` en `README.zh.md` aangescherpt.
+- **Waarom:** De vorige tegelwand met geplakte steak/steen-sprites oogde vlak/gedateerd en toonde een hardcoded `9.8× FASTER`-steen tijdens een `5.9×` HLS-run, terwijl de README-introtekst nog de Blood-showcase vooropzette in plaats van de gemeten USP's.
+- **Hoe:** `TUNNEL_FS` herschreven naar een echte 3D-perspectiefcamera met muis-parallax, `fwidth`-geantialiasde reflecterende vloer, realtime vloerreflecties, 1 geknepen amber golf links vs. `2–16` gestapelde karmozijnen golfvlakken rechts, plus een strak glasretikel met exacte live versnelling (`5.9×`, `13.1×`, enz.) en 4px micro-capsule oscilloscoop (incl. bijpassende Canvas2D-fallback en `renderHorrorProofCard` met ruime marges). `.bs-split-viewport` verruimd naar `clamp(320px, 41vw, 460px)` (`330px` mobiel), en in alle drie de README's de USP-lead (`9.8×`, `1.5 ms`, `100% lokaal`, `9.6 MiB`), `Speed Test`/`Snelheidstest`/`速度测试`-link en 1-minuut demo-omschrijving gelijkgetrokken.
 
 ### v0.1.12 (2026-12-27)
 - **Wat:** De homepage (`site/index.html`, `site/home.css`, `site/home.js`, `site/i18n-home.js`, `site/webgl-scenes.js`), de gelokaliseerde demovideo's (`site/assets/media/bloodstream-presentation-{en,nl,zh}.mp4` + `poster-{en,nl,zh}.webp`), de WebGL2 Splitscreen Lab, en de GitHub-homepages (`README.md`, `README.nl.md`, `README.zh.md`, `docs/assets/`) vernieuwd.

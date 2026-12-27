@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Open-protocol parallel download engine (bdle) showcasing the Blood programming language (v0.0.22).</strong>
+  <strong>9.8× faster parallel downloads · 1.5 ms cold start · 100% local, zero cloud — single 9.6 MiB native binary written in Blood (v0.0.22).</strong>
 </p>
 
 <p align="center">
@@ -27,9 +27,9 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.12<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.13<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
-  <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
+  <a href="https://bdle.stream/#lab">Speed Test</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
   <a href="https://bdle.stream/app/">Web App</a> ·
   <a href="ext/README.md">Extension</a> ·
@@ -48,7 +48,7 @@
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="Watch the Bloodstream 4-Act Forensic Trailer (56s) with EN, NL, and ZH audio" src="docs/assets/presentation-poster-en.webp" width="960">
+    <img alt="Watch the Bloodstream 1-minute product demo (56s) with EN, NL, and ZH audio" src="docs/assets/presentation-poster-en.webp" width="960">
   </a>
 </p>
 

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>用于测试与展示 Blood 编程语言 (v0.0.22) 的开放协议并行下载引擎 (Bloodstream Download Engine / bdle)。</strong>
+  <strong>9.8× 极速并行下载 · 1.5 ms 瞬时冷启动 · 100% 本地零云端 — 基于 Blood (v0.0.22) 编译的 9.6 MiB 单体原生二进制。</strong>
 </p>
 
 <p align="center">
@@ -27,9 +27,9 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.12<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.13<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
-  <a href="https://bdle.stream/#lab">分屏实验室</a> ·
+  <a href="https://bdle.stream/#lab">速度测试</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
   <a href="https://bdle.stream/app/">Web 应用</a> ·
   <a href="ext/README.md">浏览器扩展</a> ·
@@ -48,7 +48,7 @@
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="观看 Bloodstream 4 幕法医级演示短片（59s），支持中/英/荷三语音轨" src="docs/assets/presentation-poster-zh.webp" width="960">
+    <img alt="观看 Bloodstream 1 分钟产品演示视频（59s），支持中/英/荷三语音轨" src="docs/assets/presentation-poster-zh.webp" width="960">
   </a>
 </p>
 
