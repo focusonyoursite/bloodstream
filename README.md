@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.11<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.12<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -42,8 +42,14 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-en-dark.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-en-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-en-dark.webp">
-    <img alt="Bloodstream overgrown forensic extraction diorama with floating step callouts: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
+    <img alt="Bloodstream overgrown forensic extraction diorama with floating step callouts, Aybo robot dog, and autopsied plush bear on the grimy concrete floor: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
   </picture>
+</p>
+
+<p align="center">
+  <a href="https://bdle.stream/#hero-cinema">
+    <img alt="Watch the Bloodstream 4-Act Forensic Trailer (56s) with EN, NL, and ZH audio" src="docs/assets/presentation-poster-en.webp" width="960">
+  </a>
 </p>
 
 <p align="center">

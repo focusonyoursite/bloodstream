@@ -885,6 +885,62 @@
 
     if (cardBtn) {
       cardBtn.addEventListener("click", function () {
+        var themeIsDark = (document.documentElement.getAttribute("data-theme") || "dark") !== "light";
+        var lang = currentLang();
+        var badgeText = latestBench.live ? "LIVE LOOPBACK" : "BLOOD v0.0.22";
+        if (webgl && typeof webgl.renderHorrorProofCard === "function") {
+          var canvas = document.createElement("canvas");
+          canvas.width = 1200;
+          canvas.height = 630;
+          Promise.resolve(webgl.renderHorrorProofCard(canvas, {
+            ratio: latestBench.ratio,
+            workloadLabel: latestBench.workload,
+            lanes: latestBench.lanes,
+            fastRate: latestBench.fastRate,
+            baseRate: latestBench.baseRate,
+            fastMs: latestBench.fastMs,
+            baseMs: latestBench.baseMs,
+            themeIsDark: themeIsDark,
+            lang: lang,
+            badgeText: badgeText
+          })).then(function () {
+            return new Promise(function (resolve, reject) {
+              canvas.toBlob(function (blob) {
+                if (!blob) {
+                  reject(new Error("blob failed"));
+                  return;
+                }
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement("a");
+                a.href = url;
+                a.download = "bdle-benchmark-" + latestBench.ratio.toFixed(1) + "x.png";
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+                if (window.BloodstreamCommunity && window.BloodstreamCommunity.trackEvent) {
+                  window.BloodstreamCommunity.trackEvent("bdle_card_export", {
+                    ratio: latestBench.ratio.toFixed(1),
+                    lanes: latestBench.lanes,
+                    style: "horror"
+                  });
+                }
+                if (window.BloodstreamCommunity && window.BloodstreamCommunity.showToast) {
+                  var readyMsg = lang === "nl"
+                    ? "Bewijskaart gedownload"
+                    : (lang === "zh" ? "性能图卡已下载" : "Proof card downloaded");
+                  window.BloodstreamCommunity.showToast(readyMsg);
+                }
+                resolve(true);
+              }, "image/png");
+            });
+          }).catch(function () {
+            if (window.BloodstreamCommunity && window.BloodstreamCommunity.downloadBenchCard) {
+              window.BloodstreamCommunity.downloadBenchCard(latestBench);
+            }
+          });
+          return;
+        }
         if (window.BloodstreamCommunity && window.BloodstreamCommunity.downloadBenchCard) {
           window.BloodstreamCommunity.downloadBenchCard(latestBench);
         }
@@ -1120,14 +1176,480 @@
     return { refresh: function () { select(current, false); } };
   }
 
+  /* =========================================================================
+   * Hero Demo Video Deck (unobstructed frame, bottom deck controls, EN/NL/ZH)
+   * ========================================================================= */
+  var CINEMA_DEFAULT_DUR = { en: "0:56", nl: "0:54", zh: "0:59" };
+
+  function formatClock(sec) {
+    var s = Math.max(0, Math.round(Number(sec) || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  function initHeroCinema() {
+    var stage = document.getElementById("hero-cinema");
+    var video = document.getElementById("hero-cinema-video");
+    var source = document.getElementById("hero-cinema-source");
+    var playBtn = document.getElementById("hero-cinema-play");
+    var playLabel = document.getElementById("hero-cinema-play-label");
+    var toggleBtn = document.getElementById("hero-cinema-toggle");
+    var durEl = document.getElementById("hero-cinema-duration");
+    var muteBtn = document.getElementById("hero-cinema-mute");
+    if (!stage || !video) return null;
+
+    var activeLang = "";
+
+    function syncPlayState() {
+      var playing = !video.paused && !video.ended;
+      stage.setAttribute("data-playing", playing ? "true" : "false");
+      if (playLabel) {
+        playLabel.textContent = playing ? t("cinema.pause") : t("cinema.play");
+      }
+    }
+
+    function syncTime() {
+      var dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      var cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      var durStr = dur > 0 ? formatClock(dur) : (CINEMA_DEFAULT_DUR[activeLang || "en"] || "0:56");
+      if (durEl) {
+        durEl.textContent = (!video.paused && cur > 0)
+          ? (formatClock(cur) + " / " + durStr)
+          : durStr;
+      }
+    }
+
+    function applyLocale(lang) {
+      var norm = (lang === "nl" || lang === "zh") ? lang : "en";
+      if (norm === activeLang) return;
+      var wasPlaying = !video.paused && !video.ended;
+      var prevTime = activeLang ? (video.currentTime || 0) : 0;
+      activeLang = norm;
+
+      var posterUrl = "./assets/media/poster-" + norm + ".webp";
+      var videoUrl = "./assets/media/bloodstream-presentation-" + norm + ".mp4";
+      video.setAttribute("poster", posterUrl);
+      if (source) source.setAttribute("src", videoUrl);
+      video.setAttribute("src", videoUrl);
+      if (durEl) durEl.textContent = CINEMA_DEFAULT_DUR[norm] || "0:56";
+
+      video.load();
+      if (prevTime > 0 || wasPlaying) {
+        var onMeta = function () {
+          video.removeEventListener("loadedmetadata", onMeta);
+          if (prevTime > 0 && Number.isFinite(video.duration)) {
+            video.currentTime = Math.min(prevTime, Math.max(0, video.duration - 0.25));
+          }
+          if (wasPlaying) {
+            var p = video.play();
+            if (p && typeof p.catch === "function") p.catch(function () {});
+          }
+        };
+        video.addEventListener("loadedmetadata", onMeta);
+      }
+      syncPlayState();
+    }
+
+    function togglePlay() {
+      if (video.paused || video.ended) {
+        var p = video.play();
+        if (p && typeof p.catch === "function") p.catch(function () {});
+      } else {
+        video.pause();
+      }
+    }
+
+    if (playBtn) playBtn.addEventListener("click", togglePlay);
+    if (toggleBtn) toggleBtn.addEventListener("click", togglePlay);
+    video.addEventListener("click", togglePlay);
+    video.addEventListener("play", syncPlayState);
+    video.addEventListener("pause", syncPlayState);
+    video.addEventListener("ended", function () {
+      syncPlayState();
+      syncTime();
+    });
+    video.addEventListener("loadedmetadata", syncTime);
+    video.addEventListener("timeupdate", syncTime);
+
+    if (muteBtn) {
+      muteBtn.addEventListener("click", function () {
+        video.muted = !video.muted;
+        muteBtn.setAttribute("aria-pressed", video.muted ? "true" : "false");
+      });
+    }
+
+    applyLocale(currentLang());
+    return {
+      syncLocale: function () {
+        applyLocale(currentLang());
+        syncPlayState();
+      }
+    };
+  }
+
+  /* =========================================================================
+   * Localized Diorama Showcase (lang x theme x reduced-motion)
+   * ========================================================================= */
+  function initDioramaShowcase() {
+    var img = document.getElementById("diorama-img");
+    var badge = document.getElementById("diorama-meta-badge");
+    if (!img) return null;
+
+    var rmQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+    function refresh() {
+      var lang = currentLang();
+      var normLang = (lang === "nl" || lang === "zh") ? lang : "en";
+      var theme = (document.documentElement.getAttribute("data-theme") || "dark") === "light" ? "light" : "dark";
+      var isReduced = Boolean(rmQuery && rmQuery.matches);
+      var prefix = isReduced ? "hero-stream-static-" : "hero-stream-";
+      var targetSrc = "./assets/media/" + prefix + normLang + "-" + theme + ".webp";
+      if (img.getAttribute("src") !== targetSrc) {
+        img.setAttribute("src", targetSrc);
+      }
+      if (badge) {
+        var langLabel = normLang === "zh" ? "中文" : normLang.toUpperCase();
+        var themeLabel = theme.toUpperCase();
+        var motionLabel = isReduced ? "STATIC" : "ANIMATED";
+        badge.textContent = "960×540 · " + langLabel + " · " + themeLabel + " · " + motionLabel;
+      }
+    }
+
+    refresh();
+    if (ui && typeof ui.onThemeChange === "function") {
+      ui.onThemeChange(refresh);
+    }
+    if (rmQuery) {
+      if (typeof rmQuery.addEventListener === "function") {
+        rmQuery.addEventListener("change", refresh);
+      } else if (typeof rmQuery.addListener === "function") {
+        rmQuery.addListener(refresh);
+      }
+    }
+    return { refresh: refresh };
+  }
+
+  /* =========================================================================
+   * Scroll-linked arterial rail, heavy proof slam, dividers & relic parallax
+   * ========================================================================= */
+  function initScrollChoreography() {
+    var rmQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    var root = document.documentElement;
+    var proofTrio = document.getElementById("proof-trio");
+    var dividers = Array.prototype.slice.call(document.querySelectorAll(".bs-artery-divider"));
+    var parallaxNodes = Array.prototype.slice.call(document.querySelectorAll("[data-parallax]"));
+    var ayboLedge = document.querySelector(".bs-relic-aybo");
+
+    var ticking = false;
+    function updateScroll() {
+      ticking = false;
+      var maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      var p = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+      root.style.setProperty("--bs-scroll-p", p.toFixed(4));
+
+      if (!(rmQuery && rmQuery.matches)) {
+        var vh = window.innerHeight || 800;
+        for (var i = 0; i < parallaxNodes.length; i++) {
+          var node = parallaxNodes[i];
+          var rect = node.getBoundingClientRect();
+          var center = (rect.top + rect.height * 0.5) / vh;
+          var offset = Math.max(-18, Math.min(18, (0.5 - center) * 28));
+          node.style.setProperty("--bs-parallax-y", offset.toFixed(1) + "px");
+        }
+      }
+    }
+
+    function scheduleScroll() {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(updateScroll);
+      }
+    }
+
+    updateScroll();
+    window.addEventListener("scroll", scheduleScroll, { passive: true });
+    window.addEventListener("resize", scheduleScroll, { passive: true });
+
+    if (typeof IntersectionObserver !== "undefined") {
+      if (proofTrio) {
+        if (rmQuery && rmQuery.matches) {
+          proofTrio.classList.add("is-dropped");
+        } else {
+          var proofObs = new IntersectionObserver(function (entries) {
+            for (var i = 0; i < entries.length; i++) {
+              if (entries[i].isIntersecting) {
+                proofTrio.classList.add("is-dropped");
+                proofObs.disconnect();
+                break;
+              }
+            }
+          }, { threshold: 0.22 });
+          proofObs.observe(proofTrio);
+        }
+      }
+
+      if (dividers.length > 0) {
+        var divObs = new IntersectionObserver(function (entries) {
+          for (var i = 0; i < entries.length; i++) {
+            entries[i].target.classList.toggle("is-live", entries[i].isIntersecting);
+          }
+        }, { threshold: 0.05 });
+        dividers.forEach(function (d) { divObs.observe(d); });
+      }
+
+      if (ayboLedge) {
+        var ayboObs = new IntersectionObserver(function (entries) {
+          for (var i = 0; i < entries.length; i++) {
+            ayboLedge.classList.toggle("is-seen", entries[i].isIntersecting);
+          }
+        }, { threshold: 0.1 });
+        ayboObs.observe(ayboLedge);
+      }
+    } else if (proofTrio) {
+      proofTrio.classList.add("is-dropped");
+    }
+  }
+
+  function initHeroUspRotator(heroScene) {
+    var stage = document.getElementById("hero-usp");
+    if (!stage) return null;
+
+    var kickerEl = document.getElementById("hero-usp-kicker");
+    var headlineEl = document.getElementById("hero-usp-headline");
+    var proofEl = document.getElementById("hero-usp-proof");
+    var tablist = stage.querySelector('[role="tablist"]');
+    var rails = Array.prototype.slice.call(stage.querySelectorAll(".bs-usp-rail"));
+    if (!kickerEl || !headlineEl || !proofEl || rails.length === 0) return null;
+
+    var COUNT = rails.length;
+    var INTERVAL_MS = 4200;
+    var DECODE_MS = 160;
+    var GLYPHS = "0123456789ABCDEF/#×";
+    var rmQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+    var idx = 0;
+    var timerId = 0;
+    var startedAt = 0;
+    var remainingMs = INTERVAL_MS;
+    var hovered = false;
+    var focused = false;
+    var decodeRaf = 0;
+
+    stage.style.setProperty("--bs-usp-ms", INTERVAL_MS + "ms");
+
+    function isReduced() {
+      return !!(rmQuery && rmQuery.matches);
+    }
+
+    function isPaused() {
+      return hovered || focused || document.hidden;
+    }
+
+    function clearTimer() {
+      if (timerId) {
+        window.clearTimeout(timerId);
+        timerId = 0;
+      }
+    }
+
+    function cancelDecode() {
+      if (decodeRaf) {
+        window.cancelAnimationFrame(decodeRaf);
+        decodeRaf = 0;
+      }
+    }
+
+    function decodeKicker(targetText) {
+      cancelDecode();
+      if (isReduced()) {
+        kickerEl.textContent = targetText;
+        return;
+      }
+      var chars = Array.from(targetText);
+      var t0 = window.performance ? window.performance.now() : Date.now();
+      function frame(now) {
+        var elapsed = Math.max(0, now - t0);
+        var p = Math.min(1, elapsed / DECODE_MS);
+        var settled = Math.floor(p * chars.length);
+        var step = Math.floor(elapsed / 20);
+        var out = "";
+        for (var i = 0; i < chars.length; i++) {
+          var ch = chars[i];
+          if (i < settled || ch === " " || ch === "/" || ch === "·") {
+            out += ch;
+          } else {
+            out += GLYPHS[(i * 7 + step) % GLYPHS.length];
+          }
+        }
+        kickerEl.textContent = out;
+        if (p < 1) {
+          decodeRaf = window.requestAnimationFrame(frame);
+        } else {
+          kickerEl.textContent = targetText;
+          decodeRaf = 0;
+        }
+      }
+      decodeRaf = window.requestAnimationFrame(frame);
+    }
+
+    function updateText(animateDecode) {
+      var kText = t("hero.usp." + idx + ".kicker");
+      if (animateDecode) {
+        decodeKicker(kText);
+      } else {
+        cancelDecode();
+        kickerEl.textContent = kText;
+      }
+      headlineEl.textContent = t("hero.usp." + idx + ".headline");
+      proofEl.textContent = t("hero.usp." + idx + ".proof");
+    }
+
+    function updateRails(restartAnim) {
+      for (var i = 0; i < rails.length; i++) {
+        var active = i === idx;
+        rails[i].setAttribute("aria-selected", active ? "true" : "false");
+        rails[i].setAttribute("tabindex", active ? "0" : "-1");
+        if (active && restartAnim) {
+          rails[i].classList.remove("is-active");
+          void rails[i].offsetWidth;
+          rails[i].classList.add("is-active");
+        } else {
+          rails[i].classList.toggle("is-active", active);
+        }
+      }
+    }
+
+    function triggerFx() {
+      if (isReduced()) return;
+      stage.classList.remove("is-scanning", "is-stamping");
+      void stage.offsetWidth;
+      stage.classList.add("is-scanning", "is-stamping");
+    }
+
+    function scheduleNext(ms) {
+      clearTimer();
+      if (isReduced() || isPaused()) return;
+      remainingMs = Math.max(0, ms);
+      startedAt = window.performance ? window.performance.now() : Date.now();
+      timerId = window.setTimeout(function () {
+        timerId = 0;
+        goTo((idx + 1) % COUNT, false);
+      }, remainingMs);
+    }
+
+    function syncPauseState() {
+      var paused = isPaused();
+      stage.classList.toggle("is-paused", paused);
+      if (isReduced()) {
+        clearTimer();
+        return;
+      }
+      if (paused) {
+        if (timerId) {
+          var now = window.performance ? window.performance.now() : Date.now();
+          remainingMs = Math.max(120, remainingMs - (now - startedAt));
+          clearTimer();
+        }
+      } else if (!timerId) {
+        scheduleNext(remainingMs);
+      }
+    }
+
+    function goTo(nextIdx, fromUser) {
+      idx = ((nextIdx % COUNT) + COUNT) % COUNT;
+      stage.setAttribute("data-active", String(idx));
+      remainingMs = INTERVAL_MS;
+      updateText(!isReduced());
+      updateRails(true);
+      triggerFx();
+      if (fromUser && heroScene && heroScene.triggerPulse) {
+        heroScene.triggerPulse();
+      }
+      scheduleNext(INTERVAL_MS);
+    }
+
+    rails.forEach(function (rail) {
+      rail.addEventListener("click", function () {
+        var target = parseInt(rail.getAttribute("data-usp-idx"), 10);
+        if (!isNaN(target)) goTo(target, true);
+      });
+    });
+
+    if (tablist) {
+      tablist.addEventListener("keydown", function (ev) {
+        if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+        ev.preventDefault();
+        var delta = ev.key === "ArrowRight" ? 1 : -1;
+        var next = (idx + delta + COUNT) % COUNT;
+        goTo(next, true);
+        if (rails[next]) rails[next].focus();
+      });
+    }
+
+    stage.addEventListener("mouseenter", function () {
+      hovered = true;
+      syncPauseState();
+    });
+    stage.addEventListener("mouseleave", function () {
+      hovered = false;
+      syncPauseState();
+    });
+    stage.addEventListener("focusin", function () {
+      focused = true;
+      syncPauseState();
+    });
+    stage.addEventListener("focusout", function (ev) {
+      if (!ev.relatedTarget || !stage.contains(ev.relatedTarget)) {
+        focused = false;
+        syncPauseState();
+      }
+    });
+    document.addEventListener("visibilitychange", syncPauseState);
+
+    if (rmQuery) {
+      var onRmChange = function () {
+        if (isReduced()) {
+          clearTimer();
+          cancelDecode();
+          stage.classList.remove("is-scanning", "is-stamping");
+          updateText(false);
+        } else {
+          remainingMs = INTERVAL_MS;
+          updateRails(true);
+          syncPauseState();
+        }
+      };
+      if (typeof rmQuery.addEventListener === "function") {
+        rmQuery.addEventListener("change", onRmChange);
+      } else if (typeof rmQuery.addListener === "function") {
+        rmQuery.addListener(onRmChange);
+      }
+    }
+
+    updateText(false);
+    updateRails(false);
+    syncPauseState();
+
+    return {
+      refresh: function () {
+        updateText(false);
+      }
+    };
+  }
+
   function init() {
     initInkDefs();
     var heroScene = webgl ? webgl.createHeroScene(document.getElementById("hero-canvas")) : null;
     bindCopyButtons(heroScene);
+    var usp = initHeroUspRotator(heroScene);
+    var cinema = initHeroCinema();
+    var diorama = initDioramaShowcase();
     var lab = initSplitscreenLab();
     initEstimator();
     var pipe = initPipeline();
     var surf = initSurfaces();
+    initScrollChoreography();
 
     window.addEventListener("bs-like-pulse", function () {
       if (heroScene && heroScene.triggerPulse) heroScene.triggerPulse();
@@ -1140,7 +1662,14 @@
     function applyI18n() {
       if (ui) ui.translateDom(dict);
       document.title = t("page.title");
+      var altNodes = document.querySelectorAll("[data-i18n-alt]");
+      for (var i = 0; i < altNodes.length; i++) {
+        altNodes[i].setAttribute("alt", t(altNodes[i].getAttribute("data-i18n-alt")));
+      }
       renderAllCopyButtons();
+      if (usp) usp.refresh();
+      if (cinema) cinema.syncLocale();
+      if (diorama) diorama.refresh();
       if (lab) lab.syncLabels();
       if (pipe) pipe.refresh();
       if (surf) surf.refresh();

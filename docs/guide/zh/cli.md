@@ -28,7 +28,7 @@ bloodstream serve [--host 127.0.0.1] [--port 7474] [--web-dir site] [--out-dir D
 | 参数 | 说明 |
 |---|---|
 | `-h`, `--help` | 显示帮助并退出 |
-| `--version` | 输出版本（<!-- @bdle:version -->`0.1.11`<!-- /@bdle:version -->）并退出 |
+| `--version` | 输出版本（<!-- @bdle:version -->`0.1.12`<!-- /@bdle:version -->）并退出 |
 | `-q`, `--quiet` | 静默模式，抑制普通提示 |
 | `-v`, `--verbose` | 在 stderr 输出详细路由与调试日志 |
 | `--no-progress` | 关闭 ANSI 回车进度条 |

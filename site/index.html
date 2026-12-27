@@ -45,6 +45,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png">
   <link rel="preload" href="./assets/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/fonts/anton-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/outfit-700.woff2" as="font" type="font/woff2" crossorigin>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -77,7 +78,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.11",
+        "softwareVersion": "0.1.12",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -153,7 +154,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.11) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.12) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -208,15 +209,22 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js?v=0.1.11"></script>
-  <script defer src="./assets/community.js?v=0.1.11"></script>
-  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.11">
-  <link rel="stylesheet" href="./home.css?v=0.1.11">
+  <script src="./assets/theme-lang.js?v=0.1.12"></script>
+  <script defer src="./assets/community.js?v=0.1.12"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.12">
+  <link rel="stylesheet" href="./home.css?v=0.1.12">
 </head>
 
 <body>
   <div id="bs-svg-defs"></div>
   <div class="bs-ink-grain" aria-hidden="true"></div>
+  <div class="bs-artery-rail" aria-hidden="true">
+    <span class="bs-artery-fill"></span>
+    <span class="bs-artery-head">
+      <span class="bs-artery-drip bs-artery-drip-1"></span>
+      <span class="bs-artery-drip bs-artery-drip-2"></span>
+    </span>
+  </div>
 
   <header class="bs-header">
     <div class="bs-header-inner">
@@ -227,7 +235,7 @@
       </a>
 
       <nav class="bs-nav" data-i18n-aria="nav.aria" aria-label="Primary navigation">
-        <a href="#lab" data-i18n="nav.lab">Lab</a>
+        <a href="#lab" data-i18n="nav.lab">Speed Test</a>
         <a href="#bench" data-i18n="nav.benchmarks">Benchmarks</a>
         <a href="#pipeline" data-i18n="nav.pipeline">Pipeline</a>
         <a href="./docs/" data-i18n="nav.docs">Docs</a>
@@ -271,16 +279,42 @@
     <!-- Full-bleed WebGL2 Hero (y = 0, no KPI footer strip) -->
     <section class="bs-hero">
       <canvas id="hero-canvas" class="bs-hero-canvas" aria-hidden="true"></canvas>
+      <img class="bs-hero-splatter bs-hero-splatter-tl" src="./assets/horror/blood-splatter-screen.webp" alt="" aria-hidden="true" width="960" height="540" decoding="async">
       <div class="bs-hero-vignette" aria-hidden="true"></div>
 
       <div class="bs-hero-center">
-        <h1 class="bs-hero-title">
+        <h1 class="bs-hero-title bs-hero-brand-stack">
           <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-dark.svg" alt="" data-theme-only="dark" width="592" height="146" fetchpriority="high">
-          <img class="bs-hero-lockup" src="./assets/brand/bloodstream-lockup-light.svg" alt="" data-theme-only="light" width="592" height="146" fetchpriority="high">
+          <img class="bs-hero-mark" src="./assets/brand/mark.svg" alt="" data-theme-only="dark" width="128" height="128" fetchpriority="high">
+          <img class="bs-hero-mark" src="./assets/brand/mark-light.svg" alt="" data-theme-only="light" width="128" height="128" fetchpriority="high">
+          <span class="bs-hero-wordmark" aria-hidden="true">BLOODSTREAM</span>
+          <span class="bs-hero-subtitle" aria-hidden="true">DOWNLOAD ENGINE</span>
         </h1>
         <hr class="bs-hero-rule" aria-hidden="true">
-        <p class="bs-hero-lead"><span data-i18n="hero.lead.pre">Open-protocol parallel </span><strong class="bs-hero-term" data-i18n="hero.lead.term">download engine</strong><span data-i18n="hero.lead.post"> showcasing the Blood programming language.</span></p>
+        <div class="bs-usp-stage" id="hero-usp" data-active="0" role="region" data-i18n-aria="hero.usp.aria" aria-label="Bloodstream key advantages">
+          <span class="bs-usp-tick bs-usp-tick-tl" aria-hidden="true"></span>
+          <span class="bs-usp-tick bs-usp-tick-br" aria-hidden="true"></span>
+          <div class="bs-usp-scan" id="hero-usp-scan" aria-hidden="true"></div>
+          <div class="bs-usp-viewport" aria-live="off">
+            <span class="bs-usp-kicker" id="hero-usp-kicker">01 // PARALLEL BYTE-RANGE</span>
+            <p class="bs-usp-headline" id="hero-usp-headline">9.8× FASTER DOWNLOADS</p>
+            <p class="bs-usp-proof" id="hero-usp-proof">497.4 MiB/s across 8 lanes · vs 50.6 MiB/s single-stream</p>
+          </div>
+          <div class="bs-usp-rails" role="tablist" data-i18n-aria="hero.usp.tabsAria" aria-label="Select capability highlight">
+            <button type="button" class="bs-usp-rail is-active" role="tab" aria-selected="true" data-usp-idx="0" data-i18n-aria="hero.usp.0.label" aria-label="9.8x faster downloads">
+              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+            </button>
+            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="1" data-i18n-aria="hero.usp.1.label" aria-label="1.5 ms cold start">
+              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+            </button>
+            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="2" data-i18n-aria="hero.usp.2.label" aria-label="5.9x parallel HLS and AES-128">
+              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+            </button>
+            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="3" data-i18n-aria="hero.usp.3.label" aria-label="Zero cloud, zero telemetry">
+              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+            </button>
+          </div>
+        </div>
 
         <div class="bs-cli-bar">
           <code class="bs-cli-cmd" id="hero-cli-text"><span class="bs-cli-prompt" aria-hidden="true">$</span>bloodstream -N 8 https://stream.example.org/hls/master.m3u8</code>
@@ -290,7 +324,8 @@
         </div>
 
         <div class="bs-hero-actions">
-          <a class="bs-btn" href="#lab" data-i18n="hero.cta">Launch Splitscreen Lab</a>
+          <a class="bs-btn" href="#lab" data-i18n="hero.cta">Test Download Speed</a>
+          <a class="bs-btn bs-btn-ghost" href="#hero-cinema" data-i18n="hero.watchCta">Watch 1-Min Demo</a>
         </div>
 
         <div class="bs-social-strip" role="group" data-i18n-aria="social.aria" aria-label="Community actions">
@@ -323,13 +358,73 @@
           </button>
         </div>
       </div>
+
+      <!-- 4-Act Forensic Cinema Stage -->
+      <div id="hero-cinema" class="bs-cinema-stage" data-playing="false">
+        <div class="bs-cinema-frame">
+          <span class="bs-cinema-tick bs-cinema-tick-tl" aria-hidden="true"></span>
+          <span class="bs-cinema-tick bs-cinema-tick-tr" aria-hidden="true"></span>
+          <span class="bs-cinema-tick bs-cinema-tick-bl" aria-hidden="true"></span>
+          <span class="bs-cinema-tick bs-cinema-tick-br" aria-hidden="true"></span>
+
+          <video id="hero-cinema-video" class="bs-cinema-video" playsinline preload="metadata"
+            poster="./assets/media/poster-en.webp" width="1280" height="720"
+            data-i18n-aria="cinema.aria" aria-label="Bloodstream 1-minute product demo video">
+            <source id="hero-cinema-source" src="./assets/media/bloodstream-presentation-en.mp4" type="video/mp4">
+          </video>
+        </div>
+
+        <div class="bs-cinema-deck" id="hero-cinema-overlay">
+          <div class="bs-cinema-deck-info">
+            <img class="bs-cinema-mark" src="./assets/brand/mark.svg" alt="" width="24" height="24" aria-hidden="true">
+            <span class="bs-cinema-headline" data-i18n="cinema.headline">DOWNLOAD ANYTHING · BLOODY FAST</span>
+          </div>
+          <div class="bs-cinema-cta-group">
+            <span class="bs-cinema-duration" id="hero-cinema-duration">0:56</span>
+            <button type="button" class="bs-cinema-ctl" id="hero-cinema-toggle"
+              data-i18n-aria="cinema.toggleAria" aria-label="Play or pause">
+              <svg class="bs-ico-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+              <svg class="bs-ico-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+            </button>
+            <button type="button" class="bs-cinema-ctl" id="hero-cinema-mute" aria-pressed="false"
+              data-i18n-aria="cinema.muteAria" aria-label="Mute or unmute audio">
+              <svg class="bs-ico-vol" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <svg class="bs-ico-muted" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+            <button type="button" id="hero-cinema-play" class="bs-cinema-play-btn"
+              data-i18n-aria="cinema.playAria" aria-label="Play demo video">
+              <svg class="bs-ico-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+              <svg class="bs-ico-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+              <span id="hero-cinema-play-label" data-i18n="cinema.play">Play demo</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <div class="bs-wrap">
       <!-- Interactive Splitscreen Media Lab (100% Client-Side + Optional Local Daemon Loopback) -->
       <section id="lab" class="bs-band">
         <div class="bs-rail">
-          <h2 data-i18n="lab.title">Splitscreen Lab</h2>
+          <h2 data-i18n="lab.title">Live Speed Comparison</h2>
           <p data-i18n="lab.desc">Drop a local file or pick a workload to race single-stream baseline against Bloodstream parallel lanes. Files stay on your device and are never uploaded.</p>
         </div>
 
@@ -386,8 +481,72 @@
         </div>
       </section>
 
+      <!-- Autopsy Chamber Diorama & Heavy Proof Trio -->
+      <div class="bs-artery-divider" aria-hidden="true"><span class="bs-artery-divider-pulse"></span></div>
+      <section id="diorama" class="bs-band bs-band-no-rule">
+        <div class="bs-rail">
+          <h2 data-i18n="diorama.title">How Bloodstream Works</h2>
+          <p data-i18n="diorama.desc">One bloated page or manifest goes in; 8 parallel native lanes strip the overhead and write one clean local file.</p>
+          <div class="bs-diorama-meta-badge" id="diorama-meta-badge">960×540 · EN · DARK</div>
+        </div>
+
+        <div class="bs-stage">
+          <figure class="bs-diorama-frame">
+            <img id="diorama-img" class="bs-diorama-img" src="./assets/media/hero-stream-en-dark.webp"
+              width="960" height="540" loading="lazy" decoding="async"
+              data-i18n-alt="diorama.alt" alt="Bloodstream 8-lane forensic perfusion diorama with Aybo and autopsied plush bear">
+            <figcaption class="bs-diorama-cap">
+              <span class="bs-diorama-cap-text" data-i18n="diorama.caption">Switches live with EN / NL / 中文, Dark / Light theme, and prefers-reduced-motion.</span>
+              <a class="bs-diorama-link" href="#hero-cinema" data-i18n="diorama.watch">Watch 1-Min Demo ↑</a>
+            </figcaption>
+          </figure>
+
+          <div class="bs-proof-trio" id="proof-trio" data-i18n-aria="proof.aria" aria-label="Heavy proof benchmarks">
+            <article class="bs-proof-card" data-proof-idx="0">
+              <div class="bs-proof-stage">
+                <img class="bs-proof-pool" src="./assets/horror/blood-pool-1.webp" alt="" aria-hidden="true" width="320" height="138" loading="lazy">
+                <img class="bs-proof-meat" src="./assets/horror/meat-1-slow.webp" alt="" aria-hidden="true" width="300" height="186" loading="lazy">
+                <img class="bs-proof-block" src="./assets/horror/block-1-fast.webp" alt="9.8x faster stone block" width="320" height="177" loading="lazy">
+              </div>
+              <div class="bs-proof-meta">
+                <strong class="bs-proof-stat">9.8×</strong>
+                <span class="bs-proof-label" data-i18n="proof.w1.title">497.4 MiB/s Range</span>
+                <span class="bs-proof-sub" data-i18n="proof.w1.sub">vs 50.6 MiB/s single-stream</span>
+              </div>
+            </article>
+
+            <article class="bs-proof-card" data-proof-idx="1">
+              <div class="bs-proof-stage">
+                <img class="bs-proof-pool" src="./assets/horror/blood-pool-2.webp" alt="" aria-hidden="true" width="320" height="155" loading="lazy">
+                <img class="bs-proof-meat" src="./assets/horror/meat-2-bloat.webp" alt="" aria-hidden="true" width="300" height="178" loading="lazy">
+                <img class="bs-proof-block" src="./assets/horror/block-2-boot.webp" alt="1.5 ms cold boot oak block" width="320" height="213" loading="lazy">
+              </div>
+              <div class="bs-proof-meta">
+                <strong class="bs-proof-stat">1.5 ms</strong>
+                <span class="bs-proof-label" data-i18n="proof.w2.title">144× faster boot</span>
+                <span class="bs-proof-sub" data-i18n="proof.w2.sub">vs 216.0 ms Python CLI</span>
+              </div>
+            </article>
+
+            <article class="bs-proof-card" data-proof-idx="2">
+              <div class="bs-proof-stage">
+                <img class="bs-proof-pool" src="./assets/horror/blood-pool-3.webp" alt="" aria-hidden="true" width="320" height="132" loading="lazy">
+                <img class="bs-proof-meat" src="./assets/horror/meat-3-leaks.webp" alt="" aria-hidden="true" width="300" height="197" loading="lazy">
+                <img class="bs-proof-block" src="./assets/horror/block-3-local.webp" alt="100% local cast-iron block" width="320" height="225" loading="lazy">
+              </div>
+              <div class="bs-proof-meta">
+                <strong class="bs-proof-stat">100%</strong>
+                <span class="bs-proof-label" data-i18n="proof.w3.title">Local &amp; zero cloud</span>
+                <span class="bs-proof-sub" data-i18n="proof.w3.sub">Strict DRM refusal · 9.6 MiB</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <!-- Measured Benchmarks & Transfer Estimator -->
-      <section id="bench" class="bs-band">
+      <div class="bs-artery-divider" aria-hidden="true"><span class="bs-artery-divider-pulse"></span></div>
+      <section id="bench" class="bs-band bs-band-no-rule">
         <div class="bs-rail">
           <h2 data-i18n="bench.title">Measured Speed</h2>
           <p data-i18n="bench.desc">Median of 10 local loopback runs comparing native Blood execution against neutral HTTP and CLI baselines.</p>
@@ -554,10 +713,18 @@
       </section>
 
       <!-- Supported Media & Local Plugin Boundary -->
-      <section id="media" class="bs-band">
+      <div class="bs-artery-divider" aria-hidden="true"><span class="bs-artery-divider-pulse"></span></div>
+      <section id="media" class="bs-band bs-band-no-rule">
         <div class="bs-rail">
           <h2 data-i18n="media.title">Supported Media</h2>
           <p data-i18n="media.desc">Open web standards work out of the box. Proprietary platforms stay outside the core binary and can be wired locally via --plugin.</p>
+          <div class="bs-relic-ledge bs-relic-bear" data-parallax="bear" aria-hidden="true">
+            <div class="bs-relic-figure">
+              <img class="bs-relic-pool" src="./assets/horror/blood-pool-2.webp" alt="" width="320" height="155" loading="lazy">
+              <img class="bs-relic-img" src="./assets/horror/bear-iso.webp" alt="" width="480" height="317" loading="lazy">
+            </div>
+            <span class="bs-relic-tag" data-i18n="relic.bear">SPECIMEN 02 · BLOAT EXTRACTED</span>
+          </div>
         </div>
 
         <div class="bs-stage">
@@ -773,7 +940,8 @@
       </section>
 
       <!-- Open-Protocol Pipeline & Blood Source -->
-      <section id="pipeline" class="bs-band">
+      <div class="bs-artery-divider" aria-hidden="true"><span class="bs-artery-divider-pulse"></span></div>
+      <section id="pipeline" class="bs-band bs-band-no-rule">
         <div class="bs-rail">
           <h2 data-i18n="pipe.title">Open-Protocol Pipeline</h2>
           <p data-i18n="pipe.desc">Standard web media protocols only, plus a neutral local executable plugin hook with zero remote code loading.</p>
@@ -805,10 +973,19 @@
       </section>
 
       <!-- Every Surface -->
-      <section id="surfaces" class="bs-band">
+      <div class="bs-artery-divider" aria-hidden="true"><span class="bs-artery-divider-pulse"></span></div>
+      <section id="surfaces" class="bs-band bs-band-no-rule">
         <div class="bs-rail">
           <h2 data-i18n="surf.title">Every Surface</h2>
           <p data-i18n="surf.desc">Static website with zero server downloads. Run the native binary locally for CLI scripts, Web App control, or MV3 extension dispatch.</p>
+          <div class="bs-relic-ledge bs-relic-aybo" data-parallax="aybo" aria-hidden="true">
+            <div class="bs-relic-figure">
+              <img class="bs-relic-pool" src="./assets/horror/blood-pool-3.webp" alt="" width="320" height="132" loading="lazy">
+              <img class="bs-relic-img" src="./assets/horror/aybo-iso.webp" alt="" width="480" height="274" loading="lazy">
+              <span class="bs-aybo-led"></span>
+            </div>
+            <span class="bs-relic-tag" data-i18n="relic.aybo">SPECIMEN 01 · LEGACY RUNTIME</span>
+          </div>
         </div>
 
         <div class="bs-stage">
@@ -884,7 +1061,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.11</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.12</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -957,9 +1134,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js?v=0.1.11"></script>
-  <script src="./i18n-home.js?v=0.1.11"></script>
-  <script src="./home.js?v=0.1.11"></script>
+  <script src="./webgl-scenes.js?v=0.1.12"></script>
+  <script src="./i18n-home.js?v=0.1.12"></script>
+  <script src="./home.js?v=0.1.12"></script>
 </body>
 
 </html>

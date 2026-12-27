@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.11<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.12<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.12 (2026-12-27)
+- **Wat:** De homepage (`site/index.html`, `site/home.css`, `site/home.js`, `site/i18n-home.js`, `site/webgl-scenes.js`), de gelokaliseerde demovideo's (`site/assets/media/bloodstream-presentation-{en,nl,zh}.mp4` + `poster-{en,nl,zh}.webp`), de WebGL2 Splitscreen Lab, en de GitHub-homepages (`README.md`, `README.nl.md`, `README.zh.md`, `docs/assets/`) vernieuwd.
+- **Waarom:** De horizontale hero-lockup trok de visuele balans scheef en de oude ondertitel promootte Blood in plaats van de concrete USPs. Het videoframe had storende overlay-knoppen, taalpill en overbodige tekst, terwijl de outro nog `DOWNLOAD MANAGER` toonde zonder eind-disclaimer. Daarnaast verdienden de homepage, Splitscreen Lab en GitHub-README's dezelfde actuele Aybo+Bear-diorama's en forensische stijl.
+- **Hoe:** Het B-beeldmerk groter en exact gecentreerd boven `BLOODSTREAM` / `DOWNLOAD ENGINE` geplaatst (`Outfit 700` lokaal gehost in `site/assets/fonts/outfit-700.woff2`); de Blood-promo vervangen door een pure-code EN/NL/ZH USP-rotator (`9.8×`, `1.5 ms`, `5.9× HLS + AES-128`, `0% cloud`, met scan-sweep, stempelanimatie en `prefers-reduced-motion`); alle overlay-controls, taalpill en subregel uit de videospeler verwijderd ten gunste van een strak deck met Bloodstream-icoon, play/pauze- en mute/unmute-iconen naast de knop; labels aangescherpt (`Speed Test` / `Snelheidstest`, `Watch 1-Min Demo` / `Bekijk demo (1 min)`, `How Bloodstream Works` / `Zo werkt Bloodstream`); de 3 demovideo's opnieuw gerenderd met `DOWNLOAD ENGINE` en een subtiele gelokaliseerde 2-regelige eind-disclaimer; `docs/assets/hero-stream*.webp` + `presentation-poster-{en,nl,zh}.webp` vernieuwd met de Aybo+Bear-diorama's; de WebGL2 Splitscreen Lab uitgebreid met nieuwe graphics + `1200×630` PNG-bewijskaartexport; en `site/vercel.json` cache-headers aangevuld zonder de strikte CSP te verzwakken.
 
 ### v0.1.11 (2026-12-27)
 - **Wat:** De gelokaliseerde GitHub README-visuals in `docs/assets/` visueel verfijnd (`hero-stream-{en,nl,zh}-{dark,light}.webp` en `usp-weights-{en,nl,zh}-{dark,light}.svg`) en de JSON-LD-structuur op `site/index.html` uitgebreid van `"@type": "SoftwareApplication"` naar `["SoftwareApplication", "SoftwareSourceCode"]`.

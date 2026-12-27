@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.11<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.12<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">分屏实验室</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -42,8 +42,14 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-zh-dark.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-zh-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-zh-dark.webp">
-    <img alt="Bloodstream 暗黑法医提取微缩场景（含悬浮步骤指引）：臃肿网页在液压机下被压扁剥离，经 8 路并行猩红管道高速传输，从出料管洁净输出独立视频卡片" src="docs/assets/hero-stream-zh-light.webp" width="960">
+    <img alt="Bloodstream 暗黑法医提取微缩场景（含悬浮步骤指引、混凝土脏地面上的 Aybo 机械犬与解剖毛绒熊）：臃肿网页在液压机下被压扁剥离，经 8 路并行猩红管道高速传输，从出料管洁净输出独立视频卡片" src="docs/assets/hero-stream-zh-light.webp" width="960">
   </picture>
+</p>
+
+<p align="center">
+  <a href="https://bdle.stream/#hero-cinema">
+    <img alt="观看 Bloodstream 4 幕法医级演示短片（59s），支持中/英/荷三语音轨" src="docs/assets/presentation-poster-zh.webp" width="960">
+  </a>
 </p>
 
 <p align="center">
