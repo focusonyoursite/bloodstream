@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.7<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.8<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.8 (2026-12-27)
+- **Wat:** De statische isometrische hero-SVG (`hero-stream-{dark,light}.svg`) in `README.md`, `README.nl.md`, `README.zh.md` en `docs/assets/` vervangen door een geanimeerd forensisch horror-extractiediorama als WebP (`hero-stream-{dark,light}.webp`, `11.3s`, `960×540`) met statische `prefers-reduced-motion`-fallbacks (`hero-stream-static-{dark,light}.webp`). Daarnaast het losse CAD-architectuurdiagram uit de drie top-level README's gehaald (blijft behouden in `docs/guide/*/architecture.md`) en `docs/README.md` + `docs/design-spec.md` bijgewerkt.
+- **Waarom:** De vorige SVG-hero voelde te steriel en nietszeggend. De nieuwe 4-aktes animatie laat visueel zien wat `bdle` doet: zware web-bloat wordt uitgeperst tot karmozijnen vloeistof, met hoge druk door 8 parallelle buizen gejaagd en als schone solo-video uitgestoten — volledig in een strakke donkere lab-horrorstijl zonder visuele ruis.
+- **Hoe:** Camera-locked isometrische keyframes gegenereerd en geanimeerd, gecomposited met 4-aktes `IBM Plex Mono` HUD-overlays en exact `BS`-merk, opgeschoond met een `#0d1117` void-mask (met behoud van stoomwolken) en geëxporteerd via `libwebp_anim`/`libwebp` (`2.74 MiB` animatie, `57–59 KiB` statische fallback). In alle drie de README's gekoppeld via GitHub-geverifieerde `<picture>` media-queries (`prefers-reduced-motion: reduce` + `prefers-color-scheme: dark`).
 
 ### v0.1.7 (2026-12-26)
 - **Wat:** De oude platte GitHub-diagrammen vervangen door twee chirurgische isometrische `anatomy-asset` machines (`hero-stream` en `architecture`, dark & light), `bench-compare-*.svg` verwijderd, `site/api/stars.js` uitgebreid met een live SVG Star-badge (`?format=svg`), en de drie README's (`README*.md`) in `bdle.stream`-stijl vernieuwd (inclusief `Supported Media` en `138/138` tests).

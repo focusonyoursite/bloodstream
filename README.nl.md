@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <!-- @bdle:version -->`v0.1.7`<!-- /@bdle:version --> ·
+  <!-- @bdle:version -->`v0.1.8`<!-- /@bdle:version --> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -39,8 +39,10 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-stream-light.svg">
-    <img alt="Bloodstream Bio-Perfusion Extraction Rig: 8 parallelle karmozijnen cilinders als 8 HTTP-verbindingen, ECG-oscilloscoop, drukmeter, kraan en trage reduced-motion-veilige druppel" src="docs/assets/hero-stream-dark.svg" width="100%">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
+    <img alt="Bloodstream forensisch extractie-diorama: zwaar webpagina-blok wordt onder een hydraulische pers geperst, door 8 parallelle bloedrode buizen gejaagd en als schone solo-video uitgeworpen" src="docs/assets/hero-stream-light.webp" width="960">
   </picture>
 </p>
 
@@ -130,12 +132,7 @@ Meer info: [ext/README.md](ext/README.md) · [docs/guide/nl/extension.md](docs/g
 
 ## Architectuur
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
-    <img alt="Isometrische 5-bay Bloodstream Modulaire Lab-Conduit: Surfaces Console, Protocol Router Valve met lokale --plugin-cartridge, Hybride Transport, 8-vial Perfusion Core en FFmpeg Collector Press" src="docs/assets/architecture-dark.svg" width="100%">
-  </picture>
-</p>
+Pijplijn-diagram en laagdetails: [docs/guide/nl/architecture.md](docs/guide/nl/architecture.md).
 
 | Module | Verantwoordelijkheid |
 |---|---|

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <!-- @bdle:version -->`v0.1.7`<!-- /@bdle:version --> ·
+  <!-- @bdle:version -->`v0.1.8`<!-- /@bdle:version --> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">分屏实验室</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -39,8 +39,10 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-stream-light.svg">
-    <img alt="Bloodstream 等轴测生物灌注提取装置：8 路并行猩红液柱代表 8 条 HTTP 连接、ECG 示波器、压力表、阀门与低动态安全的缓慢液滴" src="docs/assets/hero-stream-dark.svg" width="100%">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
+    <img alt="Bloodstream 暗黑法医提取微缩场景：沉重网页在液压机下被压扁提取，经 8 路并行猩红管道高速传输，最终输出纯净独立视频卡片" src="docs/assets/hero-stream-light.webp" width="960">
   </picture>
 </p>
 
@@ -130,12 +132,7 @@ blood build bloodstream.main -o ./bloodstream
 
 ## 架构总览
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
-    <img alt="等轴测 5 单元 Bloodstream 模块化实验导轨台：入口控制台、带本地 --plugin 卡槽的协议路由阀、双腔混合传输、8 管灌注核心与 FFmpeg 汇集压机" src="docs/assets/architecture-dark.svg" width="100%">
-  </picture>
-</p>
+架构流程图与分层说明见 [docs/guide/zh/architecture.md](docs/guide/zh/architecture.md)。
 
 | 模块 | 职责 |
 |---|---|

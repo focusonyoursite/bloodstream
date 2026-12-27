@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <!-- @bdle:version -->`v0.1.7`<!-- /@bdle:version --> ·
+  <!-- @bdle:version -->`v0.1.8`<!-- /@bdle:version --> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -39,8 +39,10 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-stream-light.svg">
-    <img alt="Bloodstream Bio-Perfusion Extraction Rig: 8 parallel arterial crimson fluid cylinders representing 8 HTTP connections, ECG oscilloscope, pressure gauge, override valve, and slow reduced-motion-safe overflow droplet" src="docs/assets/hero-stream-dark.svg" width="100%">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-dark.webp">
+    <img alt="Bloodstream forensic extraction diorama: heavy bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected as a clean standalone video card" src="docs/assets/hero-stream-light.webp" width="960">
   </picture>
 </p>
 
@@ -130,12 +132,7 @@ Full details: [ext/README.md](ext/README.md) · [docs/guide/en/extension.md](doc
 
 ## Architecture
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
-    <img alt="Isometric 5-bay Bloodstream Modular Lab Conduit Bench: Surfaces Console, Protocol Router Valve with local --plugin cartridge, Hybrid Transport twin vessels, 8-vial crimson Perfusion Core, and FFmpeg Collector Press" src="docs/assets/architecture-dark.svg" width="100%">
-  </picture>
-</p>
+Pipeline diagram and layer details: [docs/guide/en/architecture.md](docs/guide/en/architecture.md).
 
 | Member | Purpose |
 |---|---|
