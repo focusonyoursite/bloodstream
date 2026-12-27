@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <!-- @bdle:version -->`v0.1.8`<!-- /@bdle:version --> ·
+  <code><!-- @bdle:version -->v0.1.9<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Splitscreen Lab</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -46,11 +46,14 @@
   </picture>
 </p>
 
-> [!IMPORTANT]
-> **Taalshowcase & juridische melding:** Bloodstream Download Engine (`bdle`, [bdle.stream](https://bdle.stream)) is een onafhankelijke open-source showcase om de programmeertaal **Blood** (`v0.0.22`) te testen en te benchmarken. Het project is niet gelieerd aan Anomaly of `blood-lang.org`. Bloodstream ondersteunt uitsluitend open webprotocollen met strikte DRM-weigering en zonder platformspecifieke extractors. De statische website haalt geen externe media op, proxiet niets en slaat niets op. Gebruikers zijn zelf verantwoordelijk voor naleving van auteursrecht en gebruiksvoorwaarden. Zie [NOTICE](NOTICE).
-
-> [!WARNING]
-> **Blood `v0.0.22` is vroege pre-alpha.** De ingebouwde TLS 1.3- en cryptografiestack is niet geaudit. Voor TLS 1.2-hosts, proxies of strikte certificaatcontroles schakelt Bloodstream automatisch of expliciet via `--http-backend curl` terug op `/usr/bin/curl`.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-static-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/usp-problem-solution-static-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-dark.webp">
+    <img alt="Bloodstream probleem-naar-oplossing USP's: 144x snellere opstart (1.5 ms vs 216.0 ms), 9.8x snellere parallelle Range (497.4 MiB/s), zero cloud met open protocollen en strikte DRM-weigering, en 1 binary voor CLI, daemon, PWA en MV3-extensie" src="docs/assets/usp-problem-solution-light.webp" width="960">
+  </picture>
+</p>
 
 ## Ondersteunde Media
 
@@ -152,6 +155,10 @@ Bekijk het overzicht in [docs/README.md](docs/README.md): [Aan de slag](docs/gui
 ## Veiligheid & Licentie
 
 `bloodstream serve` bindt standaard aan `127.0.0.1`, beperkt CORS tot loopback- en browserextensie-origins, beperkt `output_template` tot vlakke bestandsnamen, blokkeert private/loopback-doel-IP's zonder `--allow-private-ips` en weigert path traversal op statische routes. Zie [SECURITY.md](SECURITY.md), [LICENSE](LICENSE) en [NOTICE](NOTICE).
+
+<p><sub><strong>Taalshowcase &amp; juridische melding:</strong> Bloodstream Download Engine (<code>bdle</code>, <a href="https://bdle.stream">bdle.stream</a>) is een onafhankelijke open-source showcase om de programmeertaal <strong>Blood</strong> (<code>v0.0.22</code>) te testen en te benchmarken. Het project is niet gelieerd aan Anomaly of <code>blood-lang.org</code>. Bloodstream ondersteunt uitsluitend open webprotocollen met strikte DRM-weigering en zonder platformspecifieke extractors. De statische website haalt geen externe media op, proxiet niets en slaat niets op. Gebruikers zijn zelf verantwoordelijk voor naleving van auteursrecht en gebruiksvoorwaarden. Zie <a href="NOTICE">NOTICE</a>.</sub></p>
+
+<p><sub><strong>Pre-alpha TLS-waarschuwing:</strong> Blood <code>v0.0.22</code> is vroege pre-alpha. De ingebouwde TLS 1.3- en cryptografiestack is niet geaudit. Voor TLS 1.2-hosts, proxies of strikte certificaatcontroles schakelt Bloodstream automatisch of expliciet via <code>--http-backend curl</code> terug op <code>/usr/bin/curl</code>.</sub></p>
 
 <p align="center">
   <a href="https://github.com/focusonyoursite/bloodstream/stargazers">

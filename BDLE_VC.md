@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.8<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.9<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.9 (2026-12-27)
+- **Wat:** De twee opvallende notices (`IMPORTANT` en `WARNING`) onder de hero in `README.md`, `README.nl.md` en `README.zh.md` verplaatst naar compacter `<sub>`-lettertype onderaan onder `Security & License`. Op de vrijgekomen plek direct onder de hero een geanimeerde `PROBLEM → SOLUTION` USP-console geplaatst (`docs/assets/usp-problem-solution-{dark,light}.webp`, `960×320`, `13.2s`) met statische `2×2` `prefers-reduced-motion`-fallbacks (`usp-problem-solution-static-{dark,light}.webp`, `960×360`). Daarnaast de versietag in `<p align="center">` gefixt van letterlijke backticks naar `<code>v0.1.9</code>`.
+- **Waarom:** De juridische en pre-alpha TLS-waarschuwingen namen de eerste viewport direct onder de hero in beslag terwijl bezoekers daar eerst de kernwaarde willen zien. De nieuwe animatie zet de vier bewezen USP's (`144×` opstart, `9.8×` Range / `5.9×` HLS, `ZERO CLOUD`, `4 SURFACES`) direct onder het horror-diorama in dezelfde donkere lab-stijl; de meldingen blijven volledig behouden maar rustig onderaan.
+- **Hoe:** Deterministische 4-cases HTML/SVG-console (`IBM Plex Mono`, exact `BS`-merk, ECG-lijn, micro-druppel op de klep) gerenderd via Playwright (`211` frames) en gecodeerd via `libwebp_anim`/`libwebp` (`891/866 KiB` animatie, `24–25 KiB` statische matrix); in alle drie de README's gekoppeld met GitHub-geverifieerde `<picture>` media-queries (`prefers-reduced-motion` + `prefers-color-scheme`) en HTML-veilige `<sub>`/`<code>`/`<a>`-tags.
 
 ### v0.1.8 (2026-12-27)
 - **Wat:** De statische isometrische hero-SVG (`hero-stream-{dark,light}.svg`) in `README.md`, `README.nl.md`, `README.zh.md` en `docs/assets/` vervangen door een geanimeerd forensisch horror-extractiediorama als WebP (`hero-stream-{dark,light}.webp`, `11.3s`, `960×540`) met statische `prefers-reduced-motion`-fallbacks (`hero-stream-static-{dark,light}.webp`). Daarnaast het losse CAD-architectuurdiagram uit de drie top-level README's gehaald (blijft behouden in `docs/guide/*/architecture.md`) en `docs/README.md` + `docs/design-spec.md` bijgewerkt.

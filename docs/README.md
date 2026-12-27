@@ -35,5 +35,6 @@ Vector assets under [assets/](assets/) ship in paired dark and light themes for 
 - `assets/bloodstream-lockup-dark.svg` / `assets/bloodstream-lockup-light.svg`: primary pure-vector lockup (`Outfit 700` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`; hero, `.bs-brand`, footer, README, extension, OG-card)
 - `assets/bloodstream-dark.svg` / `assets/bloodstream-light.svg`: compact lockup without subtitle (`Outfit 700`)
 - `assets/hero-stream-dark.webp` / `assets/hero-stream-light.webp` (`assets/hero-stream-static-{dark,light}.webp` for `prefers-reduced-motion: reduce`): animated 4-act forensic extraction diorama hero (web bloat crushed under hydraulic press → 8 parallel arterial tubes → solo video card ejected)
+- `assets/usp-problem-solution-dark.webp` / `assets/usp-problem-solution-light.webp` (`assets/usp-problem-solution-static-{dark,light}.webp` for `prefers-reduced-motion: reduce`): animated 4-case forensic `PROBLEM → SOLUTION` USP console (`960x320`, `13.2s`) and static `2x2` matrix (`960x360`)
 - `assets/architecture-dark.svg` / `assets/architecture-light.svg`: isometric 5-bay modular lab conduit bench architecture flow (used in `docs/guide/*/architecture.md`)
 - `assets/mark.svg` / `assets/mark-light.svg` / `assets/mark-mono.svg` / `assets/favicon.svg` / `assets/og-card.png`: standalone emblems, favicon, and social card

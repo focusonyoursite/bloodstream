@@ -7,7 +7,7 @@
 - **Repository:** https://github.com/focusonyoursite/bloodstream
 - **Copyright:** © 2026 AI Hoort Erbij
 - **License:** MIT (`https://github.com/focusonyoursite/bloodstream/blob/master/LICENSE`)
-- **Version:** `0.1.8`
+- **Version:** `0.1.9`
 - **Language:** Blood `v0.0.22` (pure Blood workspace: 20,248 LOC across 53 `.blood` files, 9.6 MiB native binary, 137/137 tests passing)
 - **Protocols:** HTTP Byte-Range with resume, HLS M3U8 with built-in FIPS-197 AES-128-CBC decryption, DASH MPD via `pkg/xml`, HTML5/OpenGraph/JSON-LD discovery, and optional local executable plugin hook (`--plugin PATH`, JSON stdout; rejects remote URLs and DRM)
 - **Security & Legal:** Strict DRM refusal (even by exact format ID). The static website at `https://bdle.stream` performs zero server-side downloads, uploads, or external CDNs; local files dropped into the Splitscreen Lab are analyzed purely in-browser via File API and WebCrypto SHA-256. The local daemon (`bloodstream serve`) binds to `127.0.0.1:7474` by default with loopback-only CORS, flat `output_template` confinement, and SSRF protection against private/loopback target IPs.

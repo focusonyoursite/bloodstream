@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <!-- @bdle:version -->`v0.1.8`<!-- /@bdle:version --> ·
+  <code><!-- @bdle:version -->v0.1.9<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">分屏实验室</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -46,11 +46,14 @@
   </picture>
 </p>
 
-> [!IMPORTANT]
-> **语言展示与合规声明：** Bloodstream Download Engine (`bdle`, [bdle.stream](https://bdle.stream)) 是一个独立的开源工程展示项目，旨在测试和评估 **Blood** 编程语言（`v0.0.22`）的实际性能。本项目与 Anomaly 或 `blood-lang.org` 无关。核心引擎仅实现开放 Web 协议，严格拒绝 DRM 流且不包含任何第三方平台解析器。静态网站不会抓取、中继或存储外部媒体。用户需自行遵守版权法与服务条款。详见 [NOTICE](NOTICE)。
-
-> [!WARNING]
-> **Blood `v0.0.22` 仍处于早期 pre-alpha 阶段。** 其内置 TLS 1.3 与加密实现尚未经过安全审计。遇到 TLS 1.2 站点、代理或严格证书校验时，Bloodstream 会自动或通过 `--http-backend curl` 回退到 `/usr/bin/curl`。
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-static-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/usp-problem-solution-static-light.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usp-problem-solution-dark.webp">
+    <img alt="Bloodstream 问题与方案核心优势：启动快 144 倍（1.5 ms vs 216.0 ms）、并行 Range 快 9.8 倍（497.4 MiB/s）、零云端仅开放协议并严格拒绝 DRM、单一二进制驱动 CLI / 守护进程 / PWA / MV3 扩展" src="docs/assets/usp-problem-solution-light.webp" width="960">
+  </picture>
+</p>
 
 ## 支持的媒体类型
 
@@ -152,6 +155,10 @@ blood build bloodstream.main -o ./bloodstream
 ## 安全与许可
 
 `bloodstream serve` 默认仅监听 `127.0.0.1`，将 CORS 限制为回环与浏览器扩展来源，将 `output_template` 限制为扁平文件名，默认阻止内网/回环目标（可通过 `--allow-private-ips` 开启），并拒绝静态路径穿越请求。详见 [SECURITY.md](SECURITY.md)、[LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+
+<p><sub><strong>语言展示与合规声明：</strong> Bloodstream Download Engine（<code>bdle</code>，<a href="https://bdle.stream">bdle.stream</a>）是一个独立的开源工程展示项目，旨在测试和评估 <strong>Blood</strong> 编程语言（<code>v0.0.22</code>）的实际性能。本项目与 Anomaly 或 <code>blood-lang.org</code> 无关。核心引擎仅实现开放 Web 协议，严格拒绝 DRM 流且不包含任何第三方平台解析器。静态网站不会抓取、中继或存储外部媒体。用户需自行遵守版权法与服务条款。详见 <a href="NOTICE">NOTICE</a>。</sub></p>
+
+<p><sub><strong>Pre-alpha TLS 警告：</strong> Blood <code>v0.0.22</code> 仍处于早期 pre-alpha 阶段。其内置 TLS 1.3 与加密实现尚未经过安全审计。遇到 TLS 1.2 站点、代理或严格证书校验时，Bloodstream 会自动或通过 <code>--http-backend curl</code> 回退到 <code>/usr/bin/curl</code>。</sub></p>
 
 <p align="center">
   <a href="https://github.com/focusonyoursite/bloodstream/stargazers">
