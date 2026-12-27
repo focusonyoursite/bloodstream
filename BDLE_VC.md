@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.10<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.11<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.11 (2026-12-27)
+- **Wat:** De gelokaliseerde GitHub README-visuals in `docs/assets/` visueel verfijnd (`hero-stream-{en,nl,zh}-{dark,light}.webp` en `usp-weights-{en,nl,zh}-{dark,light}.svg`) en de JSON-LD-structuur op `site/index.html` uitgebreid van `"@type": "SoftwareApplication"` naar `["SoftwareApplication", "SoftwareSourceCode"]`.
+- **Waarom:** De dubbele rode voortgangsbalken (onder de hero en boven de 3-gewichtenkaart) en knipperende rode kaartkaders gaven onrust; de gewichten oogden nog te glanzend/zwevend op het blad, het vectorbloed oogde te fel, en de legenda + wand-streepjes waren relieken uit een eerdere opzet. Daarnaast rapporteerde Schema.org Validator twee waarschuwingen op `programmingLanguage` en `codeRepository` bij uitsluitend `SoftwareApplication`.
+- **Hoe:** Alle 9 gewicht-sprites mat en ruw verweerd zonder rim-highlights met donkere underside Contact-AO, gegrond op exact gemeten perspectivische Contact-AO + Cast Ground Shadow polygonen; de oude vector-bloedblob vervangen door donkere fotorealistische veneuze bloedpoelen met 2–3 ultradunne sijpelsporen; voortgangsbalken, rode kaders, schokgolven, ondergloed, legenda en kalibratie-streepjes verwijderd (`219–225 KiB` per SVG, ≤ `3.10 MiB` per WebP); en `"SoftwareSourceCode"` toegevoegd aan `@type` in `site/index.html`.
 
 ### v0.1.10 (2026-12-27)
 - **Wat:** De GitHub-homepages (`README.md`, `README.nl.md`, `README.zh.md`) en `docs/assets/` uitgebreid naar volledig gelokaliseerde visuals voor Engels, Nederlands en Vereenvoudigd Chinees (`dark`, `light` en `prefers-reduced-motion`). Het overwoekerde forensische extractie-diorama (`hero-stream-{en,nl,zh}-{dark,light}.webp`, `960×540`, `13.1s` + statische fallbacks) vervangt de oude EN-only hero, en pure-code geanimeerde SVG-benchmarkbewijzen (`usp-weights-{en,nl,zh}-{dark,light}.svg`, `960×415`, met ingebouwde `prefers-reduced-motion`) vervangen de oude `usp-problem-solution-*.webp`-console. De 8 verouderde ongelokaliseerde bestanden zijn opgeruimd en `docs/README.md` + `docs/design-spec.md` zijn bijgewerkt.
