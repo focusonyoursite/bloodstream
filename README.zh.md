@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.15<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.16<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">速度测试</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -38,17 +38,17 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-zh-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-zh-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-zh-dark.webp">
-    <img alt="Bloodstream 暗黑提取微缩场景（含悬浮步骤指引、混凝土脏地面上仰卧报废并渗出机油的 Aybo 机械犬与瘫软渗血的毛绒熊）：臃肿网页在液压机下被压扁剥离，经 8 路并行猩红管道高速传输，从出料管洁净输出独立视频卡片" src="docs/assets/hero-stream-zh-light.webp" width="960">
-  </picture>
+  <a href="https://bdle.stream/#hero-cinema">
+    <img alt="观看 Bloodstream 工作原理 (59s) · Available in EN/NL/ZH" src="docs/assets/presentation-poster-zh.webp" width="960">
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://bdle.stream/#hero-cinema">
-    <img alt="观看 Bloodstream 工作原理 (59s) · Available in EN/NL/ZH" src="docs/assets/presentation-poster-zh.webp" width="960">
+  <a href="https://bdle.stream/?lang=zh">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/cta-visit-zh-light.svg">
+      <img alt="访问 bdle.stream" src="docs/assets/cta-visit-zh-dark.svg" height="48">
+    </picture>
   </a>
 </p>
 

@@ -34,8 +34,8 @@ Vector assets under [assets/](assets/) ship in paired dark and light themes for 
 
 - `assets/bloodstream-lockup-dark.svg` / `assets/bloodstream-lockup-light.svg`: primary pure-vector lockup (`Outfit 700` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`; hero, `.bs-brand`, footer, README, extension, OG-card)
 - `assets/bloodstream-dark.svg` / `assets/bloodstream-light.svg`: compact lockup without subtitle (`Outfit 700`)
-- `assets/hero-stream-{en,nl,zh}-{dark,light}.webp` (`assets/hero-stream-static-{en,nl,zh}-{dark,light}.webp` for `prefers-reduced-motion: reduce`): localized animated extraction diorama hero (`13.1s`, `960x540`, overgrown tiled chamber, dead Aybo robot dog with subtle oil seep, limp plush bear with subtle red blood pool, forceps & grimy concrete floor foreground, floating step callouts, chute-pipe ejection)
 - `assets/presentation-poster-{en,nl,zh}.webp`: localized clickable `960x540` video posters linking to `https://bdle.stream/#hero-cinema` (EN `56s`, NL `54s`, ZH `59s`; `Available in EN/NL/ZH`)
+- `assets/cta-visit-{en,nl,zh}-{dark,light}.svg`: localized pure-vector `"Visit [emblem] bdle.stream"` README CTA buttons linking directly to `bdle.stream` (embedded `Outfit 500`, zero scripts/external URLs)
 - `assets/usp-weights-{en,nl,zh}-{dark,light}.svg`: localized pure-code animated SVG benchmark proofs (`960x415`, 3 heavy weights crushing branded `SLOW`/`BLOAT`/`LEAKS` slabs + `1 BINARY · 4 SURFACES` strip, built-in `prefers-reduced-motion: reduce`)
 - `assets/architecture-dark.svg` / `assets/architecture-light.svg`: isometric 5-bay modular lab conduit bench architecture flow (used in `docs/guide/*/architecture.md`)
 - `assets/mark.svg` / `assets/mark-light.svg` / `assets/mark-mono.svg` / `assets/favicon.svg` / `assets/og-card.png`: standalone emblems, favicon, and social card

@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.15<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.16<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.16 (2026-12-28)
+- **Wat:** Het dubbele diorama-GIF/WebP (`docs/assets/hero-stream-*.webp`) verwijderd uit `README.md`, `README.nl.md` en `README.zh.md` en direct onder de videoposter vervangen door 6 gelokaliseerde pure-vector SVG-knoppen (`docs/assets/cta-visit-{en,nl,zh}-{dark,light}.svg`: `Visit/Bezoek/访问 [B] bdle.stream →`), met bijgewerkte `docs/README.md` en `docs/design-spec.md`.
+- **Waarom:** Het diorama zit al in de introductievideo, dus de losse WebP-animatie erboven was dubbelop; een strakke `bdle.stream`-knop met het officiële beeldmerk direct onder de video geeft de GitHub-homepage een heldere, rustige call-to-action.
+- **Hoe:** Alle 12 dubbele `docs/assets/hero-stream-*.webp` verwijderd (de 12 kopieën in `site/assets/media/` blijven behouden voor `#diorama` op de website); 6 GitHub/Camo-veilige SVG's (`height="48"`, ~`20.5 KiB`, embedded `Outfit 500`, officieel enkel-`<path>` B-embleem, pijl-bay en donkere/lichte variant) gegenereerd en als klikbare `<picture>`-links naar `https://bdle.stream` (`?lang=nl` / `?lang=zh`) toegevoegd.
 
 ### v0.1.15 (2026-12-28)
 - **Wat:** Projectbrede migratie van het zware `Anton`-displayfont naar lokaal gehost `Outfit 500/700`, opschoning van typische AI-formuleringen (`—`, ` // `, `4-Act`/`Forensic`/`Autopsy`-jargon) in `site/`, `ext/`, `README*.md`, `docs/`, GEO-output en video-assets, vernieuwde videoposters (`Available in EN/NL/ZH`), en hergenereerde dode/slappe `aybo-iso`- en `bear-iso`-props inclusief subtiele motorolie en bloedsporen in alle 12 diorama's en 3 demovideo's.

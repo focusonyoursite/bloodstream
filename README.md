@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.15<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.16<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Speed Test</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -38,17 +38,17 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-en-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-en-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-en-dark.webp">
-    <img alt="Bloodstream overgrown extraction diorama with floating step callouts, dead Aybo robot dog with subtle oil seep, and limp plush bear with subtle red blood pool on the grimy concrete floor: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
-  </picture>
+  <a href="https://bdle.stream/#hero-cinema">
+    <img alt="See how Bloodstream works (56s). Available in EN/NL/ZH" src="docs/assets/presentation-poster-en.webp" width="960">
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://bdle.stream/#hero-cinema">
-    <img alt="See how Bloodstream works (56s). Available in EN/NL/ZH" src="docs/assets/presentation-poster-en.webp" width="960">
+  <a href="https://bdle.stream">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/cta-visit-en-light.svg">
+      <img alt="Visit bdle.stream" src="docs/assets/cta-visit-en-dark.svg" height="48">
+    </picture>
   </a>
 </p>
 
