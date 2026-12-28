@@ -26,7 +26,7 @@ API 安全限制：
 返回服务存活状态与引擎信息（`200 OK`）：
 
 ```json
-{"status":"ok","version":"0.1.20","engine":"blood","port":7474}
+{"status":"ok","version":"0.1.21","engine":"blood","port":7474}
 ```
 
 ### `POST /api/inspect`

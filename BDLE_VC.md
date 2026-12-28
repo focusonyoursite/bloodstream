@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.20<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.21<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.21 (2026-12-28)
+- **Wat:** De hero-begroeiing in `site/index.html` en `site/home.css` opnieuw opgebouwd met 6 unieke, bloed-gevoede (oxblood/arterieel-karmozijn) botanische WebP-assets met echte native RGBA-transparantie (`site/assets/horror/hero-flora-*.webp`), asymmetrische verdeling met open framestukken, `cqw`-schaling boven `.bs-cinema-deck` en twee subtiele CSS-bloeddruppels (`.bs-flora-drip`).
+- **Waarom:** De vorige uit witte JPG's geknipte groene sprites toonden korrelige randen bij inzoomen, vormden door twee brede bovenstrips een onnatuurlijke snijlijn, weken te ver af van het bloedthema en konden bij zoom richting de deck-bar schuiven.
+- **Hoe:** Zes nieuwe PNG-sprites met native `background: "transparent"` alfakanaal gegenereerd via `gemini-nano-banana-3` (hoeken `[0, 0, 0, 0]`, `bright_neutral_pct` <= 0.006%), randen gedecontamineerd, gegradeerd naar obsidiaan-olijf + arterieel karmozijn en lossless-alpha geëxporteerd (`quality=92, alpha_quality=100`); alle 9 oude `site/assets/horror/flora-*.webp`-bestanden verwijderd; `.bs-cinema-flora` voorzien van `container-type: inline-size` en `bottom: 58px` (mobiel `108px`) met subtiele `.bs-flora-drip`-animaties (uitgeschakeld bij `prefers-reduced-motion`); en geverifieerd via Playwright en 2×-DPI close-up (`1440×900` dark/light/playing, `1280×720`, `960×600`, `390×844`, `bannerOv=0.0`, `deckOv=0.0`, `alpha<250=0`, 0 console/page errors, 0 overflow).
 
 ### v0.1.20 (2026-12-28)
 - **Wat:** De gespiegelde hero-begroeiing en de twee losse eilandjes boven `#hero-cinema` vervangen door 9 unieke, niet-gespiegelde botanische WebP-sprites (`site/assets/horror/flora-*.webp`) in `site/index.html` en `site/home.css`, inclusief natuurlijke aansluiting langs de bovenrand en rijkere asymmetrische linker- en rechterbegroeiing.

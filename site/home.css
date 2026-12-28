@@ -197,8 +197,8 @@ html[data-theme="light"] .bs-hero-splatter {
 .bs-hero-banner {
   position: relative;
   z-index: 3;
-  width: min(1000px, calc(100vw - 48px), calc((100svh - var(--header-h) - 256px) * 16 / 9));
-  margin: 0 0 40px;
+  width: min(1000px, calc(100vw - 48px), calc((100svh - var(--header-h) - 250px) * 16 / 9));
+  margin: 0 0 34px;
   line-height: 0;
 }
 
@@ -414,7 +414,7 @@ html[data-theme="light"] .bs-hero-splatter {
 .bs-cinema-wrap {
   position: relative;
   z-index: 2;
-  width: min(1000px, calc(100vw - 48px), calc((100svh - var(--header-h) - 256px) * 16 / 9));
+  width: min(1000px, calc(100vw - 48px), calc((100svh - var(--header-h) - 250px) * 16 / 9));
   overflow: visible;
 }
 
@@ -436,13 +436,17 @@ html[data-theme="light"] .bs-cinema-stage {
   box-shadow: 0 24px 60px rgba(12, 14, 20, 0.18);
 }
 
-/* Asymmetric non-mirrored botanical overgrowth always visible above video/curtain */
+/* Blood-fed asymmetric native-RGBA flora always visible above video/curtain and above deck bar */
 .bs-cinema-flora {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 58px;
   z-index: 8;
   pointer-events: none;
   overflow: visible;
+  container-type: inline-size;
 }
 
 .bs-flora {
@@ -454,139 +458,134 @@ html[data-theme="light"] .bs-cinema-stage {
 }
 
 html[data-theme="light"] .bs-flora {
-  filter: drop-shadow(0 4px 7px rgba(10, 14, 10, 0.34));
+  filter: drop-shadow(0 4px 8px rgba(24, 6, 10, 0.30));
 }
 
-.bs-flora-moss-l {
-  top: clamp(-30px, -2.5vw, -20px);
-  left: -1.5%;
-  width: 53.5%;
+.bs-flora-tl {
+  top: -3.0cqw;
+  left: -2.4cqw;
+  width: 39cqw;
   height: auto;
-  z-index: 3;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.72));
-}
-
-.bs-flora-moss-r {
-  top: clamp(-56px, -4.6vw, -36px);
-  right: -1.5%;
-  width: 53.5%;
-  height: auto;
-  z-index: 3;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.72));
-}
-
-.bs-flora-drop-l {
-  top: -4px;
-  left: 14.5%;
-  height: clamp(64px, 8.8vw, 106px);
-  width: auto;
-  z-index: 2;
-  transform-origin: top center;
-  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.68));
-  will-change: transform;
-  animation: bs-flora-sway-a 7.3s ease-in-out -1.1s infinite;
-}
-
-.bs-flora-drop-r {
-  top: -4px;
-  right: 11.5%;
-  height: clamp(70px, 9.6vw, 118px);
-  width: auto;
-  z-index: 2;
-  transform-origin: top center;
-  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.68));
-  will-change: transform;
-  animation: bs-flora-sway-b 8.4s ease-in-out -3.5s infinite;
-}
-
-.bs-flora-corner-l {
-  top: -22px;
-  left: -34px;
-  height: clamp(174px, 24.5vw, 310px);
-  width: auto;
   z-index: 4;
-  transform-origin: 28% 8%;
-  filter: drop-shadow(0 6px 11px rgba(0, 0, 0, 0.75));
-  will-change: transform;
-  animation: bs-flora-sway-c 9.1s ease-in-out -0.6s infinite;
+  filter: drop-shadow(0 6px 12px rgba(8, 2, 4, 0.82));
 }
 
-.bs-flora-vine-l {
-  top: -2px;
-  left: 18px;
-  height: clamp(128px, 18vw, 224px);
-  width: auto;
+.bs-flora-tl-tendril {
+  top: -0.4cqw;
+  left: 10.6cqw;
+  width: 9.2cqw;
+  height: auto;
   z-index: 2;
   transform-origin: top center;
-  filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.7));
+  filter: drop-shadow(0 5px 9px rgba(8, 2, 4, 0.78));
   will-change: transform;
-  animation: bs-flora-sway-d 6.7s ease-in-out -2.4s infinite;
+  animation: bs-flora-sway-a 7.8s ease-in-out -1.3s infinite;
 }
 
-.bs-flora-side-l {
-  top: 43%;
-  left: -14px;
-  height: clamp(110px, 15vw, 188px);
-  width: auto;
+.bs-flora-top-mid {
+  top: -2.6cqw;
+  left: 54.5cqw;
+  width: 22.5cqw;
+  height: auto;
+  z-index: 3;
+  filter: drop-shadow(0 5px 9px rgba(8, 2, 4, 0.78));
+}
+
+.bs-flora-tr {
+  top: -2.6cqw;
+  right: -2.0cqw;
+  width: 23.5cqw;
+  max-height: 66%;
+  object-fit: contain;
+  object-position: top right;
+  height: auto;
+  z-index: 4;
+  transform-origin: 78% 10%;
+  filter: drop-shadow(0 6px 12px rgba(8, 2, 4, 0.82));
+  will-change: transform;
+  animation: bs-flora-sway-b 8.6s ease-in-out -2.4s infinite;
+}
+
+.bs-flora-left-low {
+  top: 47%;
+  left: -1.4cqw;
+  width: 5.4cqw;
+  max-height: 38%;
+  object-fit: contain;
+  object-position: left top;
+  height: auto;
   z-index: 2;
   transform-origin: left top;
-  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.68));
+  filter: drop-shadow(0 5px 9px rgba(8, 2, 4, 0.76));
   will-change: transform;
-  animation: bs-flora-sway-e 8.9s ease-in-out -4.2s infinite;
+  animation: bs-flora-sway-c 9.2s ease-in-out -4.1s infinite;
 }
 
-.bs-flora-vine-r {
-  top: -12px;
-  right: -22px;
-  height: clamp(166px, 24vw, 298px);
-  width: auto;
-  z-index: 4;
-  transform-origin: 72% 6%;
-  filter: drop-shadow(0 6px 11px rgba(0, 0, 0, 0.75));
-  will-change: transform;
-  animation: bs-flora-sway-b 7.8s ease-in-out -1.9s infinite;
-}
-
-.bs-flora-side-r {
-  top: 28%;
-  right: -22px;
-  height: clamp(142px, 20vw, 248px);
-  width: auto;
+.bs-flora-right-mid {
+  top: 39%;
+  right: -1.8cqw;
+  width: 12.2cqw;
+  max-height: 44%;
+  object-fit: contain;
+  object-position: right top;
+  height: auto;
   z-index: 2;
   transform-origin: right top;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 5px 10px rgba(8, 2, 4, 0.78));
   will-change: transform;
-  animation: bs-flora-sway-f 9.6s ease-in-out -5.1s infinite;
+  animation: bs-flora-sway-d 9.8s ease-in-out -5.3s infinite;
+}
+
+/* Subtle slow arterial blood-dew droplets from overhanging root tips */
+.bs-flora-drip {
+  position: absolute;
+  width: 3px;
+  height: 8px;
+  border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+  background: linear-gradient(180deg, rgba(138, 12, 22, 0.35), #cc1422 72%, #ff6b6b 94%);
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.bs-flora-drip-l {
+  left: 4.8cqw;
+  top: 16.5cqw;
+  animation: bs-flora-drip-fall 7.6s ease-in -1.2s infinite;
+}
+
+.bs-flora-drip-r {
+  right: 3.4cqw;
+  top: 22.0cqw;
+  animation: bs-flora-drip-fall 11.4s ease-in -4.8s infinite;
 }
 
 @keyframes bs-flora-sway-a {
-  0%, 100% { transform: rotate(-1.5deg); }
-  50% { transform: rotate(1.7deg); }
-}
-
-@keyframes bs-flora-sway-b {
-  0%, 100% { transform: rotate(1.8deg); }
-  50% { transform: rotate(-1.6deg); }
-}
-
-@keyframes bs-flora-sway-c {
-  0%, 100% { transform: rotate(-1.1deg); }
-  50% { transform: rotate(1.2deg); }
-}
-
-@keyframes bs-flora-sway-d {
-  0%, 100% { transform: rotate(1.9deg); }
-  50% { transform: rotate(-2.1deg); }
-}
-
-@keyframes bs-flora-sway-e {
   0%, 100% { transform: rotate(-1.3deg); }
   50% { transform: rotate(1.5deg); }
 }
 
-@keyframes bs-flora-sway-f {
+@keyframes bs-flora-sway-b {
+  0%, 100% { transform: rotate(1.4deg); }
+  50% { transform: rotate(-1.2deg); }
+}
+
+@keyframes bs-flora-sway-c {
+  0%, 100% { transform: rotate(-1.1deg); }
+  50% { transform: rotate(1.3deg); }
+}
+
+@keyframes bs-flora-sway-d {
   0%, 100% { transform: rotate(1.2deg); }
-  50% { transform: rotate(-1.4deg); }
+  50% { transform: rotate(-1.3deg); }
+}
+
+@keyframes bs-flora-drip-fall {
+  0%, 62% { transform: translateY(0) scaleY(0.55); opacity: 0; }
+  70% { transform: translateY(0) scaleY(1); opacity: 0.9; }
+  92% { transform: translateY(28px) scaleY(1.25); opacity: 0.72; }
+  100% { transform: translateY(34px) scaleY(0.8); opacity: 0; }
 }
 
 .bs-cinema-frame {
@@ -2192,15 +2191,13 @@ html[data-theme="light"] .bs-proof-card {
   .bs-cinema-stage {
     width: 100%;
   }
-  .bs-flora-moss-l { top: -14px; left: -1.5%; width: 53%; }
-  .bs-flora-moss-r { top: -22px; right: -1.5%; width: 53%; }
-  .bs-flora-drop-l { top: -2px; left: 12%; height: 44px; }
-  .bs-flora-drop-r { top: -2px; right: 11%; height: 46px; }
-  .bs-flora-corner-l { top: -10px; left: -6px; height: 118px; }
-  .bs-flora-vine-l { top: -2px; left: 10px; height: 84px; }
-  .bs-flora-side-l { top: 42%; left: -6px; height: 76px; }
-  .bs-flora-vine-r { top: -6px; right: -6px; height: 112px; }
-  .bs-flora-side-r { top: 29%; right: -6px; height: 94px; }
+  .bs-cinema-flora {
+    bottom: 108px;
+  }
+  .bs-flora-tl { top: -2.8cqw; left: -1.6cqw; width: 39cqw; }
+  .bs-flora-tr { top: -2.4cqw; right: -1.4cqw; width: 23.5cqw; }
+  .bs-flora-left-low { left: -1.0cqw; }
+  .bs-flora-right-mid { right: -1.2cqw; }
   .bs-btn-watch {
     width: 100%;
     justify-content: center;
@@ -2341,6 +2338,7 @@ html[data-theme="light"] .bs-proof-card {
   .bs-artery-divider-pulse,
   .bs-hero-scroll-chevron,
   .bs-flora,
+  .bs-flora-drip,
   .bs-aybo-led,
   .bs-usp-headline,
   .bs-usp-proof,
