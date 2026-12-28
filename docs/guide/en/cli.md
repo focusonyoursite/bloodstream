@@ -28,7 +28,7 @@ Use `--` to stop option parsing when a URL begins with `-`. Short boolean flags 
 | Flag | Description |
 |---|---|
 | `-h`, `--help` | Show help message and exit |
-| `--version` | Print version (<!-- @bdle:version -->`0.1.19`<!-- /@bdle:version -->) and exit |
+| `--version` | Print version (<!-- @bdle:version -->`0.1.20`<!-- /@bdle:version -->) and exit |
 | `-q`, `--quiet` | Suppress informational output |
 | `-v`, `--verbose` | Enable verbose routing/debug logging on stderr |
 | `--no-progress` | Disable carriage-returned ANSI progress bar |

@@ -4,7 +4,7 @@ Canonical URL: https://bdle.stream/
 Repository: https://github.com/focusonyoursite/bloodstream
 Copyright: © 2026 AI Hoort Erbij (MIT License)
 Toolchain: Blood v0.0.22 (early pre-alpha), Clang 21.1.8 (16+ supported), lld
-Version: 0.1.19
+Version: 0.1.20
 
 Bloodstream Download Engine (bdle) is an independent, open-source engineering showcase and benchmark for the Blood programming language (v0.0.22). It is not affiliated with or endorsed by Anomaly or blood-lang.org.
 
@@ -87,7 +87,7 @@ Other workspace directories:
 
 CORS is restricted to loopback (`127.0.0.1`, `localhost`) and browser extension origins (`chrome-extension://`, `moz-extension://`); untrusted cross-origin mutating requests fail with `403 origin_forbidden`. Private/loopback target IPs are blocked with `400 private_host_blocked` unless `--allow-private-ips` is set.
 
-- `GET /api/health` -> {"status":"ok","version":"0.1.19","engine":"blood","port":7474}
+- `GET /api/health` -> {"status":"ok","version":"0.1.20","engine":"blood","port":7474}
 - `POST /api/inspect` -> body `{"url":"https://..."}` -> model.MediaInfo JSON
 - `POST /api/download` -> body `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` -> 202 {"job_id":"job-1","status":"running"}
 - `GET /api/jobs` -> {"jobs":[...]}

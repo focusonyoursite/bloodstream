@@ -78,7 +78,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.19",
+        "softwareVersion": "0.1.20",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -154,7 +154,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.19) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.20) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -209,10 +209,10 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js?v=0.1.19"></script>
-  <script defer src="./assets/community.js?v=0.1.19"></script>
-  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.19">
-  <link rel="stylesheet" href="./home.css?v=0.1.19">
+  <script src="./assets/theme-lang.js?v=0.1.20"></script>
+  <script defer src="./assets/community.js?v=0.1.20"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.20">
+  <link rel="stylesheet" href="./home.css?v=0.1.20">
 </head>
 
 <body>
@@ -423,14 +423,15 @@
       </div>
 
         <div class="bs-cinema-flora" aria-hidden="true">
-          <img class="bs-flora-moss bs-flora-moss-l" src="./assets/horror/flora-moss-strip.webp" alt="" width="960" height="192" decoding="async">
-          <img class="bs-flora-moss bs-flora-moss-r" src="./assets/horror/flora-moss-strip.webp" alt="" width="960" height="192" decoding="async">
-          <img class="bs-flora-cluster bs-flora-cluster-l" src="./assets/horror/flora-carnivorous.webp" alt="" width="280" height="167" decoding="async">
-          <img class="bs-flora-cluster bs-flora-cluster-r" src="./assets/horror/flora-carnivorous.webp" alt="" width="280" height="167" decoding="async">
-          <img class="bs-flora-vine bs-flora-vine-l1" src="./assets/horror/flora-vine-left.webp" alt="" width="142" height="460" decoding="async">
-          <img class="bs-flora-vine bs-flora-vine-l2" src="./assets/horror/flora-vine-right.webp" alt="" width="198" height="460" decoding="async">
-          <img class="bs-flora-vine bs-flora-vine-r1" src="./assets/horror/flora-vine-left.webp" alt="" width="142" height="460" decoding="async">
-          <img class="bs-flora-vine bs-flora-vine-r2" src="./assets/horror/flora-vine-right.webp" alt="" width="198" height="460" decoding="async">
+          <img class="bs-flora bs-flora-moss-l" src="./assets/horror/flora-moss-left.webp" alt="" width="760" height="156" decoding="async">
+          <img class="bs-flora bs-flora-moss-r" src="./assets/horror/flora-moss-right.webp" alt="" width="780" height="172" decoding="async">
+          <img class="bs-flora bs-flora-drop-l" src="./assets/horror/flora-drop-left.webp" alt="" width="152" height="240" decoding="async">
+          <img class="bs-flora bs-flora-drop-r" src="./assets/horror/flora-drop-right.webp" alt="" width="109" height="260" decoding="async">
+          <img class="bs-flora bs-flora-corner-l" src="./assets/horror/flora-corner-left.webp" alt="" width="268" height="480" decoding="async">
+          <img class="bs-flora bs-flora-vine-l" src="./assets/horror/flora-vine-left.webp" alt="" width="145" height="460" decoding="async">
+          <img class="bs-flora bs-flora-side-l" src="./assets/horror/flora-side-left.webp" alt="" width="91" height="360" decoding="async">
+          <img class="bs-flora bs-flora-vine-r" src="./assets/horror/flora-vine-right.webp" alt="" width="208" height="480" decoding="async">
+          <img class="bs-flora bs-flora-side-r" src="./assets/horror/flora-side-right.webp" alt="" width="201" height="440" decoding="async">
         </div>
       </div>
 
@@ -1088,7 +1089,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.19</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.20</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -1161,9 +1162,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js?v=0.1.19"></script>
-  <script src="./i18n-home.js?v=0.1.19"></script>
-  <script src="./home.js?v=0.1.19"></script>
+  <script src="./webgl-scenes.js?v=0.1.20"></script>
+  <script src="./i18n-home.js?v=0.1.20"></script>
+  <script src="./home.js?v=0.1.20"></script>
 </body>
 
 </html>

@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.19<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.20<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.20 (2026-12-28)
+- **Wat:** De gespiegelde hero-begroeiing en de twee losse eilandjes boven `#hero-cinema` vervangen door 9 unieke, niet-gespiegelde botanische WebP-sprites (`site/assets/horror/flora-*.webp`) in `site/index.html` en `site/home.css`, inclusief natuurlijke aansluiting langs de bovenrand en rijkere asymmetrische linker- en rechterbegroeiing.
+- **Waarom:** De vorige opzet gebruikte dezelfde 4 assets links en rechts gespiegeld met `scaleX(-1)`, en de twee ronde `flora-carnivorous.webp`-eilandjes oogden onnatuurlijk op de dunne frame-rand.
+- **Hoe:** Zes nieuwe donkere botanische specimens gegenereerd op effen witte achtergrond, samen met de drie bestaande assets (`moss-coping-strip`, `thorny-vine-left`, `thorny-vine-right`) optisch uitgeknipt, ontkleurd zonder lichte halo's, uniform gegradeerd en geëxporteerd naar 9 unieke WebP's (`flora-moss-left`, `flora-moss-right`, `flora-drop-left`, `flora-drop-right`, `flora-corner-left`, `flora-vine-left`, `flora-side-left`, `flora-vine-right`, `flora-side-right`); obsolete `flora-carnivorous.webp` en `flora-moss-strip.webp` verwijderd; `site/home.css` voorzien van niet-gespiegelde positionering (`z-index: 8`, `pointer-events: none`), eigen sway-animaties (uitgeschakeld bij `prefers-reduced-motion`), 40 px marge onder de `BLOODSTREAM`-banner en mobile-clamping; en geverifieerd via Playwright (`1440×900` dark/light/playing, `1280×720`, `390×844`, `alpha<250=0`, 0 console/page errors, 0 overflow).
 
 ### v0.1.19 (2026-12-28)
 - **Wat:** De hele Bloodstream-huisstijl (`site/`, `ext/`, `docs/`, PNG/ICO-iconen, 12 diorama-WebP's, 3 presentatie-MP4's en posters) omgezet van donkerroze naar echt arterieel bloedrood (`#cc1422` dark / `#a60e1a` light, met WCAG AA `--accent-text: #f24040` en witte knoptekst `#f8f9fb`); en de homepage-hero vernieuwd met een grote gelijke-hoogte `B` + `BLOODSTREAM` banner boven het theater (zonder ondertitel), een permanente overwoekerde flora-laag (`z-index: 8`), een kaderloos USP-blok met één subtiele progress-lijn, één prominente video-CTA (`See how it works`), verwijderde `<hr>`, een grotere scroll-indicator met **Speed Test**- & **Benchmarks**-chips, en de Chromium VideoLayer `filter: brightness(1)` fix.
