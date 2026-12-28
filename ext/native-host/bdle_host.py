@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-HOST_VERSION = "0.1.18"  # @bdle:version
+HOST_VERSION = "0.1.19"  # @bdle:version
 MAX_MESSAGE_BYTES = 65536
 PORT_SCAN_START = 7474
 PORT_SCAN_END = 7489

@@ -278,7 +278,7 @@
 }
 
 .docs-badge-plugin {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
@@ -579,7 +579,7 @@
 }
 
 .docs-fmt-table tr.is-selected-primary td:first-child {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -856,7 +856,7 @@
 }
 
 .docs-bench-label span {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 700;
   white-space: nowrap;
 }

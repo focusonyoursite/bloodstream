@@ -20,9 +20,9 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `--fg` | `#f3f5f8` | Primary ink text |
 | `--fg-muted` | `#9ea5b3` | Secondary prose and labels (WCAG AA on `#07080b`) |
 | `--fg-dim` | `#868fa0` | Comments and tertiary markers (WCAG AA >= 5.4:1) |
-| `--accent` | `#f04862` | Bloodstream crimson primary accent (WCAG AA >= 4.9:1) |
-| `--accent-2` | `#ff6b4a` | Ember secondary accent |
-| `--accent-hover` | `#ff617a` | Hover and active crimson |
+| `--accent` | `#cc1422` | Bloodstream crimson primary accent (WCAG AA >= 4.9:1) |
+| `--accent-2` | `#8a0c16` | Ember secondary accent |
+| `--accent-hover` | `#e01c2b` | Hover and active crimson |
 | `--accent-soft` | `rgba(240, 72, 98, 0.14)` | Selected row / highlight wash |
 | `--accent-ink` | `#07080b` | Text on solid crimson stamp fill |
 | `--lit` | `#e5c687` | Warm gold string/number literals |
@@ -41,7 +41,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `--fg` | `#0c0e14` | Primary deep ink text |
 | `--fg-muted` | `#4d5463` | Secondary prose (WCAG AA >= 4.5:1) |
 | `--fg-dim` | `#565e6f` | Comments and tertiary markers (WCAG AA >= 5.5:1) |
-| `--accent` | `#c41834` | Deep crimson accent (WCAG AA >= 5.0:1 on light surfaces) |
+| `--accent` | `#a60e1a` | Deep crimson accent (WCAG AA >= 5.0:1 on light surfaces) |
 | `--accent-2` | `#b33c1e` | Warm ember secondary accent (WCAG AA >= 4.9:1) |
 | `--accent-hover` | `#a6112a` | Hover and active crimson |
 | `--accent-soft` | `rgba(196, 24, 52, 0.10)` | Highlight wash |
@@ -52,7 +52,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 
 ## 3. Typography (2-Font System + CJK Fallback)
 
-- **Two-Tier Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with vectorized **Outfit `700`** `BLOODSTREAM` (`#F3F5F8` dark / `#0C0E14` light, `6.00 u` tracking, clamped `79.92` cap height) and pure vector **Barlow `700`** `DOWNLOAD ENGINE` (`scale=0.560`, `wordMult=1.95`, `rowGap=22 u`, flush `dx=0` to `BLOODSTREAM`, crimson `#F04862` dark / `#C41834` light, zero `<text>` elements, tight lockup `viewBox="80 232 1184 292"`).
+- **Two-Tier Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with vectorized **Outfit `700`** `BLOODSTREAM` (`#F3F5F8` dark / `#0C0E14` light, `6.00 u` tracking, clamped `79.92` cap height) and pure vector **Barlow `700`** `DOWNLOAD ENGINE` (`scale=0.560`, `wordMult=1.95`, `rowGap=22 u`, flush `dx=0` to `BLOODSTREAM`, crimson `#CC1422` dark / `#A60E1A` light, zero `<text>` elements, tight lockup `viewBox="80 232 1184 292"`).
   - **Primary lockup (`bloodstream-lockup-{dark,light}.svg`):** emblem + `BLOODSTREAM` + flush crimson `DOWNLOAD ENGINE`. Used across homepage hero, `.bs-brand` navbars (`34px` desktop / `22px` mobile), footer (`34px`), README headers, MV3 extension popup/options (`26px` / `30px`), and `og-card.png`.
   - **Compact lockup (`bloodstream-{dark,light}.svg`):** emblem + `Outfit 700` `BLOODSTREAM` without subtitle, retained for constrained single-line embeds.
 - `--font-display`: `'Outfit', system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif` (weight `500` for display headings and benchmark numerals, `700` for hero lockup; tight tracking `-0.015em` to `-0.02em`, line-height `1.02-1.08`, uppercase).
@@ -100,14 +100,14 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/webgl-scenes.js` | Homepage WebGL2 hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
 | `site/assets/brand/bloodstream-lockup-dark.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, dark bg; hero, `.bs-brand`, footer, README, ext, OG-card) |
 | `site/assets/brand/bloodstream-lockup-light.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, light bg; hero, `.bs-brand`, footer, README, ext) |
-| `site/assets/brand/bloodstream-dark.svg` | Compact flat vector lockup without subtitle (`#F04862` mark + `#F3F5F8` `Outfit 700` `BLOODSTREAM`, dark bg) |
-| `site/assets/brand/bloodstream-light.svg` | Compact flat vector lockup without subtitle (`#C41834` mark + `#0C0E14` `Outfit 700` `BLOODSTREAM`, light bg) |
-| `site/assets/brand/mark.svg` | Standalone single-line `B -> S -> B-start` emblem (`#F04862`, `viewBox="18 18 92 92"`) |
-| `site/assets/brand/mark-light.svg` | Standalone emblem (`#C41834`, light bg) |
+| `site/assets/brand/bloodstream-dark.svg` | Compact flat vector lockup without subtitle (`#CC1422` mark + `#F3F5F8` `Outfit 700` `BLOODSTREAM`, dark bg) |
+| `site/assets/brand/bloodstream-light.svg` | Compact flat vector lockup without subtitle (`#A60E1A` mark + `#0C0E14` `Outfit 700` `BLOODSTREAM`, light bg) |
+| `site/assets/brand/mark.svg` | Standalone single-line `B -> S -> B-start` emblem (`#CC1422`, `viewBox="18 18 92 92"`) |
+| `site/assets/brand/mark-light.svg` | Standalone emblem (`#A60E1A`, light bg) |
 | `site/assets/brand/mark-mono.svg` | Standalone monochrome emblem (`currentColor`) |
 | `site/assets/brand/ai-hoort-erbij.svg` | Maker copyright logo (`AI Hoort Erbij`, referenced via `<img>` to isolate its scoped `:root` variables) |
 | `site/favicon.ico` | Multi-size favicon (`16x16`, `32x32`, `48x48`) |
-| `site/assets/icons/favicon.svg` | Vector squircle favicon (`#07080B` + `#F04862`) |
+| `site/assets/icons/favicon.svg` | Vector squircle favicon (`#07080B` + `#CC1422`) |
 | `site/assets/icons/icon-{16,32,48,128,180,192,512}.png` | Rasterized app/PWA/extension icon set |
 | `site/assets/icons/icon-maskable-512.png` | Maskable PWA icon (`RGB`, inside `80%` safe zone) |
 | `site/assets/icons/og-card.png` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
@@ -124,7 +124,7 @@ Default bind: `http://127.0.0.1:7474`. CORS is strictly limited to loopback (`12
 
 | Method & Path | Request Body | Response JSON |
 |---|---|---|
-| `GET /api/health` | none | `{"status":"ok","version":"0.1.18","engine":"blood","port":7474}` |
+| `GET /api/health` | none | `{"status":"ok","version":"0.1.19","engine":"blood","port":7474}` |
 | `POST /api/inspect` | `{"url":"https://..."}` | `model.MediaInfo` JSON |
 | `POST /api/download` | `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` | `{"job_id":"job-1","status":"running"}` |
 | `GET /api/jobs` | none | `{"jobs":[{"id":"...","url":"...","status":"running\|done\|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}` |

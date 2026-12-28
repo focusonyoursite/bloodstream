@@ -453,7 +453,7 @@
     ctx.fill();
 
     // Wet tungsten rim specular glints
-    ctx.strokeStyle = dark ? "rgba(240,72,98,0.42)" : "rgba(255,138,112,0.38)";
+    ctx.strokeStyle = dark ? "rgba(204,20,34,0.42)" : "rgba(255,138,112,0.38)";
     ctx.lineWidth = Math.max(1, h * 0.045);
     ctx.beginPath();
     ctx.ellipse(cx - rx * 0.18, cy - ry * 0.24, rx * 0.34, ry * 0.16, -0.18, 0.2, 2.3);
@@ -605,7 +605,7 @@
     ctx.stroke();
 
     if (labelText) {
-      ctx.fillStyle = "#f04862";
+      ctx.fillStyle = "#cc1422";
       ctx.font = "500 " + Math.max(10, Math.round(h * 0.30)) + "px 'Outfit', sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -684,7 +684,7 @@
     // Soft vertical seepage & tungsten overhead cone
     var cone = ctx.createRadialGradient(x + w * 0.5, y + h * 0.04, 0, x + w * 0.5, y + h * 0.25, Math.max(w, h) * 0.78);
     if (dark) {
-      cone.addColorStop(0, isFast ? "rgba(240,72,98,0.11)" : "rgba(244,205,140,0.10)");
+      cone.addColorStop(0, isFast ? "rgba(204,20,34,0.11)" : "rgba(244,205,140,0.10)");
       cone.addColorStop(0.55, isFast ? "rgba(92,8,18,0.08)" : "rgba(140,95,42,0.05)");
       cone.addColorStop(1, "rgba(0,0,0,0.46)");
     } else {
@@ -775,7 +775,7 @@
       vec3 oxblood = vec3(0.361, 0.031, 0.071);
       vec3 crimson = vec3(0.882, 0.149, 0.259);
       vec3 tungsten = vec3(0.953, 0.800, 0.561);
-      vec3 ember = vec3(1.000, 0.420, 0.290);
+      vec3 ember = vec3(0.76, 0.08, 0.12);
       float veins = smoothstep(0.30, 0.78, f);
       vec3 col = mix(bg, slateTeal, veins * 0.62);
       col = mix(col, oxblood, smoothstep(0.42, 0.85, f) * (0.48 + core * 0.35));
@@ -865,7 +865,7 @@
     float glow = pow(1.0 - d * 2.0, 2.0);
     if (u_dark > 0.5) {
       vec3 c1 = vec3(0.450, 0.047, 0.094);
-      vec3 c2 = vec3(0.941, 0.282, 0.384);
+      vec3 c2 = vec3(0.80, 0.08, 0.13);
       vec3 c3 = vec3(0.965, 0.820, 0.588);
       vec3 col = v_heat < 0.55 ? mix(c1, c2, v_heat / 0.55) : mix(c2, c3, (v_heat - 0.55) / 0.45);
       fragColor = vec4(col * (0.95 + 0.48 * glow), glow * v_alpha * 0.84);
@@ -1078,9 +1078,9 @@
 
       gl.enable(gl.BLEND);
       if (dark > 0.5) {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE);
       } else {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       }
       gl.useProgram(partProg);
       gl.bindVertexArray(partVao);
@@ -1136,7 +1136,7 @@
         ctx2d.beginPath();
         ctx2d.moveTo(cx + Math.cos(a0) * w * 0.55, cy + Math.sin(a0) * h * 0.55);
         ctx2d.quadraticCurveTo(cx + Math.cos(a0 + 0.8) * w * 0.18, cy + Math.sin(a0 + 0.8) * h * 0.18, cx, cy);
-        ctx2d.strokeStyle = dark ? "rgba(240,72,98,0.22)" : "rgba(140,18,36,0.15)";
+        ctx2d.strokeStyle = dark ? "rgba(204,20,34,0.22)" : "rgba(140,18,36,0.15)";
         ctx2d.lineWidth = Math.max(1, sz.dpr);
         ctx2d.stroke();
       }
@@ -1146,7 +1146,7 @@
         ctx2d.arc(cx, cy, pulse * Math.max(w, h) * 0.55, 0, Math.PI * 2);
         ctx2d.strokeStyle = dark
           ? "rgba(243,204,143," + ((1 - pulse) * 0.42).toFixed(3) + ")"
-          : "rgba(196,24,52," + ((1 - pulse) * 0.25).toFixed(3) + ")";
+          : "rgba(166,14,26," + ((1 - pulse) * 0.25).toFixed(3) + ")";
         ctx2d.lineWidth = Math.max(1.5, 2 * sz.dpr);
         ctx2d.stroke();
       }
@@ -1159,7 +1159,7 @@
         var px = cx + Math.cos(ang) * rad * 1.15;
         var py = cy + Math.sin(ang) * rad * 0.72;
         ctx2d.fillStyle = dark
-          ? (s > 0.65 ? "rgba(243,204,143," + (Math.sin(s * Math.PI) * 0.82) + ")" : "rgba(240,72,98," + (Math.sin(s * Math.PI) * 0.78) + ")")
+          ? (s > 0.65 ? "rgba(243,204,143," + (Math.sin(s * Math.PI) * 0.82) + ")" : "rgba(204,20,34," + (Math.sin(s * Math.PI) * 0.78) + ")")
           : "rgba(165,20,42," + (Math.sin(s * Math.PI) * 0.46) + ")";
         ctx2d.beginPath();
         ctx2d.arc(px, py, (1.5 + s * 2.2) * sz.dpr, 0, Math.PI * 2);
@@ -1247,7 +1247,7 @@
    *    Left:  grimy tiled chamber + sluggish rust/amber conduit + steaming raw
    *           branded meat icon (./assets/horror/meat-1-slow.webp + fallback).
    *    Right: pressurized N-lane arterial glass manifold tubes glowing wet
-   *           venous oxblood (#1a0205 -> #5c0812 -> #f04862 meniscus glints)
+   *           venous oxblood (#1a0205 -> #5c0812 -> #cc1422 meniscus glints)
    *           + carved stone victory proof badge & dark venous pool stamp.
    *    Single-clock SceneLifecycle coordinates simulation & rendering.
    * ========================================================================= */
@@ -1390,7 +1390,7 @@
       // Volumetric body gradient
       vec3 bodyLow = dark > 0.5 ? vec3(0.14, 0.012, 0.030) : vec3(0.68, 0.12, 0.22);
       vec3 bodyHigh = dark > 0.5 ? vec3(0.86, 0.11, 0.24) : vec3(0.84, 0.10, 0.24);
-      vec3 ridgeCol = dark > 0.5 ? vec3(1.00, 0.44, 0.54) : vec3(0.76, 0.06, 0.20);
+      vec3 ridgeCol = dark > 0.5 ? vec3(0.88, 0.14, 0.20) : vec3(0.76, 0.06, 0.20);
       vec3 sparkCol = dark > 0.5 ? vec3(1.00, 0.88, 0.82) : vec3(1.00, 0.52, 0.58);
 
       float bodyMask = smoothstep(h + 0.008, h - 0.016, yRel);
@@ -1512,7 +1512,7 @@
           float fr = length(fp.xz - vec2(0.0, -0.8));
           float ringR = u_doneFlash * 6.2;
           float ring = exp(-pow(abs(fr - ringR), 2.0) * 14.0) * (1.0 - u_doneFlash);
-          fCol += vec3(0.96, 0.28, 0.39) * ring * (u_dark > 0.5 ? 0.95 : 0.55) * fog;
+          fCol += vec3(0.82, 0.09, 0.14) * ring * (u_dark > 0.5 ? 0.95 : 0.55) * fog;
         }
 
         // Fast planar floor reflection pass (up to 6 nearest lanes on right, primary on left)
@@ -1787,7 +1787,7 @@
         hctx.rect(px0, horizonY, pw, floorBotY - horizonY);
         hctx.clip();
         hctx.strokeStyle = dark
-          ? (isFast ? "rgba(240,72,98,0.16)" : "rgba(224,168,86,0.14)")
+          ? (isFast ? "rgba(204,20,34,0.16)" : "rgba(224,168,86,0.14)")
           : (isFast ? "rgba(184,20,46,0.14)" : "rgba(124,78,10,0.12)");
         hctx.lineWidth = Math.max(1, 0.9 * dpr);
         var cx = px0 + pw * 0.5 + pointerCur.x * 16 * dpr;
@@ -1842,7 +1842,7 @@
           hctx.closePath();
           var fillG = hctx.createLinearGradient(0, baseY - amp, 0, baseY);
           if (isFast) {
-            fillG.addColorStop(0, "rgba(240,72,98," + (0.10 + 0.22 * dNorm).toFixed(2) + ")");
+            fillG.addColorStop(0, "rgba(204,20,34," + (0.10 + 0.22 * dNorm).toFixed(2) + ")");
             fillG.addColorStop(1, "rgba(24,2,7,0.02)");
           } else {
             fillG.addColorStop(0, "rgba(224,168,86,0.28)");
@@ -1855,7 +1855,7 @@
       if (motion.flash > 0.01 && motion.flash < 0.99) {
         hctx.beginPath();
         hctx.ellipse(midX + rightW * 0.5, floorBotY - arenaH * 0.16, rightW * 0.45 * motion.flash, arenaH * 0.12 * motion.flash, 0, 0, Math.PI * 2);
-        hctx.strokeStyle = "rgba(240,72,98," + ((1 - motion.flash) * 0.55).toFixed(3) + ")";
+        hctx.strokeStyle = "rgba(204,20,34," + ((1 - motion.flash) * 0.55).toFixed(3) + ")";
         hctx.lineWidth = Math.max(1.5, 2.2 * dpr);
         hctx.stroke();
       }
@@ -1899,13 +1899,13 @@
         roundRectPath(hctx, -rw * 0.5, -rh * 0.5, rw, rh, 6 * dpr);
         hctx.fillStyle = dark ? "rgba(7,9,15,0.74)" : "rgba(250,251,253,0.88)";
         hctx.fill();
-        hctx.strokeStyle = dark ? "rgba(240,72,98,0.42)" : "rgba(184,20,46,0.34)";
+        hctx.strokeStyle = dark ? "rgba(204,20,34,0.42)" : "rgba(184,20,46,0.34)";
         hctx.lineWidth = Math.max(1, 1.2 * dpr);
         hctx.stroke();
 
         // Precision corner brackets
         var bl = 9 * dpr;
-        hctx.strokeStyle = dark ? "#f04862" : "#b8142e";
+        hctx.strokeStyle = dark ? "#cc1422" : "#a60e1a";
         hctx.lineWidth = Math.max(1.5, 2 * dpr);
         hctx.beginPath();
         hctx.moveTo(-rw * 0.5, -rh * 0.5 + bl); hctx.lineTo(-rw * 0.5, -rh * 0.5); hctx.lineTo(-rw * 0.5 + bl, -rh * 0.5);
@@ -1919,7 +1919,7 @@
         hctx.fillStyle = dark ? "#f3f5f8" : "#0c1015";
         hctx.font = fontReticle;
         hctx.fillText(state.speedupLabel, 0, -5 * dpr);
-        hctx.fillStyle = dark ? "#ff7a92" : "#b8142e";
+        hctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
         hctx.font = fontMicro;
         hctx.fillText("SPEEDUP · " + state.lanes + "×", 0, rh * 0.28);
         hctx.restore();
@@ -1963,20 +1963,20 @@
       var rightLabel = state.fastLabel + " · " + state.lanes + (compact ? "×" : " lanes");
       hctx.font = fontSm;
       var rlW = hctx.measureText(rightLabel).width;
-      hctx.fillStyle = dark ? "#f04862" : "#b8142e";
+      hctx.fillStyle = dark ? "#cc1422" : "#a60e1a";
       hctx.beginPath();
       hctx.arc(w - pad - rlW - dotR * 3.2, pad + 6.5 * dpr, dotR, 0, Math.PI * 2);
       hctx.fill();
 
       hctx.textAlign = "right";
-      hctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+      hctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
       hctx.fillText(rightLabel, w - pad, pad + 10.5 * dpr);
       hctx.font = fontVal;
-      hctx.fillStyle = dark ? "#f04862" : "#b8142e";
+      hctx.fillStyle = dark ? "#cc1422" : "#a60e1a";
       hctx.fillText(state.fastMs.toFixed(state.fastMs < 10 ? 1 : 0) + " ms", w - pad, pad + (compact ? 36 : 41) * dpr);
       if (!compact) {
         hctx.font = fontMicro;
-        hctx.fillStyle = dark ? "rgba(240,72,98,0.76)" : "rgba(184,20,46,0.76)";
+        hctx.fillStyle = dark ? "rgba(204,20,34,0.76)" : "rgba(184,20,46,0.76)";
         hctx.fillText("PARALLEL WAVEFORM · " + state.lanes + "×", w - pad, pad + 55 * dpr);
       }
 
@@ -1984,7 +1984,7 @@
       var panelH = layout.panelH;
       hctx.fillStyle = dark ? "rgba(5,7,11,0.90)" : "rgba(242,245,249,0.94)";
       hctx.fillRect(0, py, w, panelH);
-      hctx.strokeStyle = dark ? "rgba(240,72,98,0.22)" : "rgba(12,16,21,0.12)";
+      hctx.strokeStyle = dark ? "rgba(204,20,34,0.22)" : "rgba(12,16,21,0.12)";
       hctx.lineWidth = Math.max(1, dpr);
       hctx.beginPath();
       hctx.moveTo(0, py);
@@ -2049,9 +2049,9 @@
       );
       plotSeries(
         state.fastHistory,
-        dark ? "#f04862" : "#b8142e",
-        dark ? "rgba(240,72,98,0.22)" : "rgba(184,20,46,0.14)",
-        dark ? "#ff8a9b" : "#b8142e"
+        dark ? "#cc1422" : "#a60e1a",
+        dark ? "rgba(204,20,34,0.22)" : "rgba(184,20,46,0.14)",
+        dark ? "#e62e3a" : "#a60e1a"
       );
 
       hctx.textBaseline = "alphabetic";
@@ -2060,7 +2060,7 @@
       hctx.fillStyle = dark ? "#e5aa54" : "#7c4e0a";
       hctx.fillText(state.baseRate.toFixed(1) + " MiB/s", pad, py + 15 * dpr);
       hctx.textAlign = "right";
-      hctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+      hctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
       hctx.fillText(state.fastRate.toFixed(1) + " MiB/s", w - pad, py + 15 * dpr);
 
       // Sleek 4px rounded micro-capsule segment progress rail
@@ -2084,7 +2084,7 @@
           } else {
             var cg = hctx.createLinearGradient(cx, cy, cx + cellW * frac, cy);
             cg.addColorStop(0, "#7c0d1f");
-            cg.addColorStop(1, dark ? "#f04862" : "#b8142e");
+            cg.addColorStop(1, dark ? "#cc1422" : "#a60e1a");
             hctx.fillStyle = cg;
           }
           hctx.fill();
@@ -2257,7 +2257,7 @@
 
     var CONFIG = {
       range:  { lanes: 8, active: [0, 1, 2, 4], labels: ["DirectMedia", "Blood HTTP/2", "Range 8-conn", "Skip", "Mux / Save"], color: "#e12642" },
-      hls:    { lanes: 8, active: [0, 1, 2, 3, 4], labels: ["HlsManifest", "Blood HTTP/2", "Segs -N 8", "AES-128-CBC", "Zero-copy"], color: "#ff6b4a" },
+      hls:    { lanes: 8, active: [0, 1, 2, 3, 4], labels: ["HlsManifest", "Blood HTTP/2", "Segs -N 8", "AES-128-CBC", "Zero-copy"], color: "#a8101c" },
       dash:   { lanes: 6, active: [0, 1, 2, 3, 4], labels: ["DashManifest", "Blood HTTP/2", "Init + m4s", "pkg/xml MPD", "FFmpeg mux"], color: "#e5c687" },
       html:   { lanes: 3, active: [0, 1, 2, 4], labels: ["GenericHtml", "Blood HTTP/2", "OG / JSON-LD", "Direct", "Save / Mux"], color: "#e12642" },
       plugin: { lanes: 4, active: [0, 1, 2, 4], labels: ["LocalPlugin", "JSON stdout", "Filter DRM", "Direct", "FFmpeg mux"], color: "#6cc08b" },
@@ -2332,8 +2332,8 @@
 
             // Faint arterial comet tail behind each pulse bead
             var tailGrad = ctx.createLinearGradient(tx, ty, px, py);
-            tailGrad.addColorStop(0, "rgba(240,72,98,0)");
-            tailGrad.addColorStop(1, dark ? "rgba(240,72,98,0.85)" : cfg.color);
+            tailGrad.addColorStop(0, "rgba(204,20,34,0)");
+            tailGrad.addColorStop(1, dark ? "rgba(204,20,34,0.85)" : cfg.color);
             ctx.strokeStyle = tailGrad;
             ctx.lineWidth = 2.6 * dpr;
             ctx.beginPath();
@@ -2342,7 +2342,7 @@
             ctx.stroke();
 
             // Specular arterial pulse bead
-            ctx.fillStyle = dark ? "#f04862" : cfg.color;
+            ctx.fillStyle = dark ? "#cc1422" : cfg.color;
             ctx.beginPath();
             ctx.arc(px, py, 3.6 * dpr, 0, Math.PI * 2);
             ctx.fill();
@@ -2359,7 +2359,7 @@
         var nr = (n.active ? 20 : 14) * dpr;
         if (n.active) {
           var g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, nr * 2.35);
-          g.addColorStop(0, dark ? "rgba(240,72,98,0.34)" : cfg.color + "33");
+          g.addColorStop(0, dark ? "rgba(204,20,34,0.34)" : cfg.color + "33");
           g.addColorStop(0.55, dark ? "rgba(92,8,18,0.20)" : "rgba(0,0,0,0)");
           g.addColorStop(1, "rgba(0,0,0,0)");
           ctx.fillStyle = g;
@@ -2533,8 +2533,8 @@
 
     // Subtle atmospheric horizon glow behind waveforms
     var glowR = ctx.createRadialGradient(W * 0.72, H * 0.56, 24, W * 0.72, H * 0.56, 460);
-    glowR.addColorStop(0, dark ? "rgba(240,72,98,0.22)" : "rgba(184,20,46,0.12)");
-    glowR.addColorStop(1, "rgba(240,72,98,0)");
+    glowR.addColorStop(0, dark ? "rgba(204,20,34,0.22)" : "rgba(184,20,46,0.12)");
+    glowR.addColorStop(1, "rgba(204,20,34,0)");
     ctx.fillStyle = glowR;
     ctx.fillRect(0, 0, W, H);
 
@@ -2550,7 +2550,7 @@
     ctx.save();
     roundRectPath(ctx, 28, 28, W - 56, H - 56, 12);
     ctx.clip();
-    ctx.strokeStyle = dark ? "rgba(240,72,98,0.14)" : "rgba(18,28,36,0.10)";
+    ctx.strokeStyle = dark ? "rgba(204,20,34,0.14)" : "rgba(18,28,36,0.10)";
     ctx.lineWidth = 1;
     for (var pg = -9; pg <= 9; pg++) {
       ctx.beginPath();
@@ -2595,8 +2595,8 @@
         ctx.closePath();
         var wg = ctx.createLinearGradient(0, ly - amp, 0, ly);
         if (isFastCard) {
-          wg.addColorStop(0, "rgba(240,72,98," + (0.08 + 0.16 * dn).toFixed(2) + ")");
-          wg.addColorStop(1, "rgba(240,72,98,0.01)");
+          wg.addColorStop(0, "rgba(204,20,34," + (0.08 + 0.16 * dn).toFixed(2) + ")");
+          wg.addColorStop(1, "rgba(204,20,34,0.01)");
         } else {
           wg.addColorStop(0, "rgba(229,170,84,0.22)");
           wg.addColorStop(1, "rgba(229,170,84,0.01)");
@@ -2612,14 +2612,14 @@
 
     // Inner precision frame + top crimson accent bar
     roundRectPath(ctx, 28, 28, W - 56, H - 56, 12);
-    ctx.strokeStyle = dark ? "rgba(240,72,98,0.28)" : "rgba(18,28,36,0.16)";
+    ctx.strokeStyle = dark ? "rgba(204,20,34,0.28)" : "rgba(18,28,36,0.16)";
     ctx.lineWidth = 2;
     ctx.stroke();
 
     var accentGrad = ctx.createLinearGradient(28, 28, W - 28, 28);
     accentGrad.addColorStop(0, "#5c0812");
     accentGrad.addColorStop(0.35, "#e12642");
-    accentGrad.addColorStop(0.75, "#f04862");
+    accentGrad.addColorStop(0.75, "#cc1422");
     accentGrad.addColorStop(1, "#ff8a70");
     ctx.fillStyle = accentGrad;
     ctx.fillRect(28, 28, W - 56, 6);
@@ -2641,12 +2641,12 @@
       var tagX = Math.min(820 - tagW, 68 + eyeW + 14);
       if (tagX > 68 + eyeW + 6) {
         roundRectPath(ctx, tagX, 70, tagW, 22, 4);
-        ctx.fillStyle = dark ? "rgba(240,72,98,0.16)" : "rgba(184,20,46,0.10)";
+        ctx.fillStyle = dark ? "rgba(204,20,34,0.16)" : "rgba(184,20,46,0.10)";
         ctx.fill();
-        ctx.strokeStyle = dark ? "rgba(240,72,98,0.48)" : "rgba(184,20,46,0.38)";
+        ctx.strokeStyle = dark ? "rgba(204,20,34,0.48)" : "rgba(184,20,46,0.38)";
         ctx.lineWidth = 1.25;
         ctx.stroke();
-        ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+        ctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
         ctx.textBaseline = "middle";
         ctx.fillText(tagText, tagX + tagPadX, 81.5);
         ctx.textBaseline = "alphabetic";
@@ -2657,7 +2657,7 @@
     ctx.font = "700 54px 'Outfit', sans-serif";
     ctx.fillText("BLOODSTREAM", 68, 148);
 
-    ctx.fillStyle = dark ? "#f04862" : "#b8142e";
+    ctx.fillStyle = dark ? "#cc1422" : "#a60e1a";
     ctx.font = "600 20px 'IBM Plex Mono', monospace";
     ctx.fillText("DOWNLOAD ENGINE · " + workloadLabel + " · " + lanes + " " + copy.lanes, 68, 184);
 
@@ -2669,12 +2669,12 @@
     roundRectPath(ctx, retX - retW * 0.5, retY - retH * 0.5, retW, retH, 8);
     ctx.fillStyle = dark ? "rgba(7,9,15,0.78)" : "rgba(252,253,255,0.88)";
     ctx.fill();
-    ctx.strokeStyle = dark ? "rgba(240,72,98,0.45)" : "rgba(184,20,46,0.38)";
+    ctx.strokeStyle = dark ? "rgba(204,20,34,0.45)" : "rgba(184,20,46,0.38)";
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     var cb = 14;
-    ctx.strokeStyle = dark ? "#f04862" : "#b8142e";
+    ctx.strokeStyle = dark ? "#cc1422" : "#a60e1a";
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(retX - retW * 0.5, retY - retH * 0.5 + cb); ctx.lineTo(retX - retW * 0.5, retY - retH * 0.5); ctx.lineTo(retX - retW * 0.5 + cb, retY - retH * 0.5);
@@ -2688,7 +2688,7 @@
     ctx.fillStyle = ink;
     ctx.font = "700 62px 'Outfit', sans-serif";
     ctx.fillText(ratioText, retX, retY - 12);
-    ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+    ctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
     ctx.font = "600 16px 'IBM Plex Mono', monospace";
     ctx.fillText(copy.faster + " · " + lanes + "×", retX, retY + 34);
     ctx.textAlign = "left";
@@ -2699,7 +2699,7 @@
     ctx.font = "600 18px 'IBM Plex Mono', monospace";
     ctx.fillText(copy.legacyLabel + " · " + baseRate.toFixed(1) + " MiB/s", 68, 434);
     ctx.textAlign = "right";
-    ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
+    ctx.fillStyle = dark ? "#e62e3a" : "#a60e1a";
     ctx.fillText(copy.fastLabel + " (" + lanes + "×) · " + fastRate.toFixed(1) + " MiB/s", W - 68, 434);
     ctx.textAlign = "left";
 
@@ -2715,7 +2715,7 @@
     roundRectPath(ctx, barX, 448, fastBarW, 10, 5);
     var fastGrad = ctx.createLinearGradient(barX, 448, barX + fastBarW, 448);
     fastGrad.addColorStop(0, "#7c0d1f");
-    fastGrad.addColorStop(0.6, "#f04862");
+    fastGrad.addColorStop(0.6, "#cc1422");
     fastGrad.addColorStop(1, "#ff99a8");
     ctx.fillStyle = fastGrad;
     ctx.fill();
@@ -2740,7 +2740,7 @@
       ctx.fillStyle = muted;
       ctx.font = "600 13px 'IBM Plex Mono', monospace";
       ctx.fillText(statsCols[sc].k, sx, stripY + 30);
-      ctx.fillStyle = statsCols[sc].accent ? (dark ? "#f04862" : "#b8142e") : ink;
+      ctx.fillStyle = statsCols[sc].accent ? (dark ? "#cc1422" : "#a60e1a") : ink;
       ctx.font = "700 30px 'Outfit', sans-serif";
       ctx.fillText(statsCols[sc].v, sx, stripY + 64);
     }

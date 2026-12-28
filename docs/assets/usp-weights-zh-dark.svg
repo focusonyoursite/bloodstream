@@ -394,8 +394,8 @@
     <rect x="0.5" y="0.5" width="959" height="414" rx="9" fill="url(#uw-bg-zh-dark)"/>
 
     <!-- Clean header (zero loader bar, zero corner ticks, zero legend relic) -->
-    <circle cx="23" cy="20.5" r="2.3" fill="#d9455c"/>
-    <text x="31" y="23.8" class="fm" font-size="9.5" font-weight="700" letter-spacing="0.09em" fill="#d9455c">基准实测 · LINUX X86-64</text>
+    <circle cx="23" cy="20.5" r="2.3" fill="#CC1422"/>
+    <text x="31" y="23.8" class="fm" font-size="9.5" font-weight="700" letter-spacing="0.09em" fill="#CC1422">基准实测 · LINUX X86-64</text>
     <text x="940" y="23.8" text-anchor="end" class="fm" font-size="9.2" fill="#848f9b">10 次运行中位数 · 可通过 bench/run.py 复现</text>
 
     <text x="20" y="47" class="fd" font-size="19.5" font-weight="500" letter-spacing="-0.015em" fill="#eef2f6">三块硬核实证。</text>
@@ -419,8 +419,8 @@
         <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c89143">痛点</text>
       </g>
       <g class="w-post w-post-1" opacity="0">
-        <circle cx="248" cy="14" r="2.2" fill="#c94358"/>
-        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c94358">已压碎</text>
+        <circle cx="248" cy="14" r="2.2" fill="#CC1422"/>
+        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#CC1422">已压碎</text>
       </g>
 
       <!-- Forensic drop & butcher-bench chamber (clipped) -->
@@ -562,8 +562,8 @@
         <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c89143">痛点</text>
       </g>
       <g class="w-post w-post-2" opacity="0">
-        <circle cx="248" cy="14" r="2.2" fill="#c94358"/>
-        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c94358">已压碎</text>
+        <circle cx="248" cy="14" r="2.2" fill="#CC1422"/>
+        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#CC1422">已压碎</text>
       </g>
 
       <!-- Forensic drop & butcher-bench chamber (clipped) -->
@@ -700,8 +700,8 @@
         <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c89143">痛点</text>
       </g>
       <g class="w-post w-post-3" opacity="0">
-        <circle cx="248" cy="14" r="2.2" fill="#c94358"/>
-        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#c94358">已压碎</text>
+        <circle cx="248" cy="14" r="2.2" fill="#CC1422"/>
+        <text x="284" y="16.8" text-anchor="end" class="fm" font-size="8.0" font-weight="700" letter-spacing="0.07em" fill="#CC1422">已压碎</text>
       </g>
 
       <!-- Forensic drop & butcher-bench chamber (clipped) -->
@@ -833,26 +833,26 @@
 
     <text x="34" y="378.5" class="fm" font-size="10.2" font-weight="700" letter-spacing="0.03em" fill="#eef2f6">1 个二进制 (9.6 MiB)</text>
     <line x1="170" y1="365" x2="170" y2="385" stroke="#364151" stroke-width="1"/>
-    <text x="182" y="378" class="fm" font-size="8.8" font-weight="700" letter-spacing="0.06em" fill="#d9455c">4 大入口</text>
+    <text x="182" y="378" class="fm" font-size="8.8" font-weight="700" letter-spacing="0.06em" fill="#CC1422">4 大入口</text>
     
       <g transform="translate(325, 364.5)">
         <rect width="68" height="21" rx="3.5" fill="#161d27" stroke="#29323f" stroke-width="0.9"/>
-        <circle class="s-dot s-dot-1" cx="9" cy="10.5" r="2.0" fill="#d9455c"/>
+        <circle class="s-dot s-dot-1" cx="9" cy="10.5" r="2.0" fill="#CC1422"/>
         <text x="39" y="13.8" text-anchor="middle" class="fm" font-size="9" font-weight="600" fill="#c2cbd5">CLI</text>
       </g>
       <g transform="translate(413, 364.5)">
         <rect width="236" height="21" rx="3.5" fill="#161d27" stroke="#29323f" stroke-width="0.9"/>
-        <circle class="s-dot s-dot-2" cx="9" cy="10.5" r="2.0" fill="#d9455c"/>
+        <circle class="s-dot s-dot-2" cx="9" cy="10.5" r="2.0" fill="#CC1422"/>
         <text x="123" y="13.8" text-anchor="middle" class="fm" font-size="9" font-weight="600" fill="#c2cbd5">本地守护进程 127.0.0.1:7474</text>
       </g>
       <g transform="translate(669, 364.5)">
         <rect width="72" height="21" rx="3.5" fill="#161d27" stroke="#29323f" stroke-width="0.9"/>
-        <circle class="s-dot s-dot-3" cx="9" cy="10.5" r="2.0" fill="#d9455c"/>
+        <circle class="s-dot s-dot-3" cx="9" cy="10.5" r="2.0" fill="#CC1422"/>
         <text x="41" y="13.8" text-anchor="middle" class="fm" font-size="9" font-weight="600" fill="#c2cbd5">PWA</text>
       </g>
       <g transform="translate(761, 364.5)">
         <rect width="112" height="21" rx="3.5" fill="#161d27" stroke="#29323f" stroke-width="0.9"/>
-        <circle class="s-dot s-dot-4" cx="9" cy="10.5" r="2.0" fill="#d9455c"/>
+        <circle class="s-dot s-dot-4" cx="9" cy="10.5" r="2.0" fill="#CC1422"/>
         <text x="61" y="13.8" text-anchor="middle" class="fm" font-size="9" font-weight="600" fill="#c2cbd5">MV3 扩展</text>
       </g>
 

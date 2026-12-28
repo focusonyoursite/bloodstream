@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var BDLE_VERSION = "0.1.18"; // @bdle:version
+  var BDLE_VERSION = "0.1.19"; // @bdle:version
   window.BDLE_VERSION = BDLE_VERSION;
   var REPO_URL = "https://github.com/focusonyoursite/bloodstream";
   var CANONICAL_HOME = "https://bdle.stream/";
@@ -547,7 +547,7 @@
     try {
       console.log(
         "%c bdle %c Bloodstream Download Engine v" + BDLE_VERSION + " (Blood v0.0.22)",
-        "background:#F04862;color:#07080B;font-weight:700;padding:2px 6px;border-radius:3px;",
+        "background:#CC1422;color:#07080B;font-weight:700;padding:2px 6px;border-radius:3px;",
         "color:#F3F5F8;font-weight:600;"
       );
       console.log(
@@ -654,7 +654,7 @@
       ctx.stroke();
 
       // Top accent bar
-      ctx.fillStyle = "#F04862";
+      ctx.fillStyle = "#CC1422";
       ctx.fillRect(32, 32, W - 64, 5);
 
       // Eyebrow
@@ -673,13 +673,13 @@
       ctx.fillStyle = "#F3F5F8";
       ctx.font = "700 44px 'IBM Plex Mono', sans-serif";
       ctx.fillText("BLOODSTREAM", bsMark ? 164 : 72, 152);
-      ctx.fillStyle = "#F04862";
+      ctx.fillStyle = "#CC1422";
       ctx.font = "700 22px 'IBM Plex Mono', sans-serif";
       ctx.fillText("DOWNLOAD ENGINE", bsMark ? 164 : 72, 184);
 
       // Big speedup stamp on right
       roundRectPath(ctx, 810, 108, 318, 128, 10);
-      ctx.fillStyle = "#F04862";
+      ctx.fillStyle = "#CC1422";
       ctx.fill();
       ctx.fillStyle = "#07080B";
       ctx.textAlign = "center";
@@ -711,8 +711,8 @@
       ctx.fillStyle = "#151820";
       ctx.fill();
       var grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-      grad.addColorStop(0, "#F04862");
-      grad.addColorStop(1, "#FF6B4A");
+      grad.addColorStop(0, "#CC1422");
+      grad.addColorStop(1, "#8A0C16");
       roundRectPath(ctx, barX, 344, Math.max(36, barW * (fastRate / maxRate)), 34, 6);
       ctx.fillStyle = grad;
       ctx.fill();

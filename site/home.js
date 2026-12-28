@@ -1356,6 +1356,9 @@
       stage.setAttribute("data-cinema-state", cinemaState.status);
       stage.setAttribute("data-curtain", curtainAttr);
       stage.setAttribute("data-playing", isPlaying ? "true" : "false");
+      if (stage.parentElement && stage.parentElement.classList.contains("bs-cinema-wrap")) {
+        stage.parentElement.setAttribute("data-curtain", curtainAttr);
+      }
 
       if (curtain) {
         if (curtainAttr === "hidden") {
@@ -1768,11 +1771,10 @@
     var kickerEl = document.getElementById("hero-usp-kicker");
     var headlineEl = document.getElementById("hero-usp-headline");
     var proofEl = document.getElementById("hero-usp-proof");
-    var tablist = stage.querySelector('[role="tablist"]');
-    var rails = Array.prototype.slice.call(stage.querySelectorAll(".bs-usp-rail"));
-    if (!kickerEl || !headlineEl || !proofEl || rails.length === 0) return null;
+    var progressFill = document.getElementById("hero-usp-progress");
+    if (!kickerEl || !headlineEl || !proofEl) return null;
 
-    var COUNT = rails.length;
+    var COUNT = 4;
     var INTERVAL_MS = 4200;
     var DECODE_MS = 160;
     var GLYPHS = "0123456789ABCDEF/#×";
@@ -1869,26 +1871,26 @@
       proofEl.textContent = t("hero.usp." + idx + ".proof");
     }
 
-    function updateRails(restartAnim) {
-      for (var i = 0; i < rails.length; i++) {
-        var active = i === idx;
-        rails[i].setAttribute("aria-selected", active ? "true" : "false");
-        rails[i].setAttribute("tabindex", active ? "0" : "-1");
-        if (active && restartAnim) {
-          rails[i].classList.remove("is-active");
-          void rails[i].offsetWidth;
-          rails[i].classList.add("is-active");
-        } else {
-          rails[i].classList.toggle("is-active", active);
-        }
+    function updateProgress(restartAnim) {
+      if (!progressFill) return;
+      if (isReduced()) {
+        progressFill.classList.remove("is-running");
+        return;
+      }
+      if (restartAnim) {
+        progressFill.classList.remove("is-running");
+        void progressFill.offsetWidth;
+        progressFill.classList.add("is-running");
+      } else if (!progressFill.classList.contains("is-running")) {
+        progressFill.classList.add("is-running");
       }
     }
 
     function triggerFx() {
       if (deriveUspStatus() !== "running") return;
-      stage.classList.remove("is-scanning", "is-stamping");
+      stage.classList.remove("is-stamping");
       void stage.offsetWidth;
-      stage.classList.add("is-scanning", "is-stamping");
+      stage.classList.add("is-stamping");
     }
 
     function scheduleNext(ms) {
@@ -1911,17 +1913,17 @@
 
       switch (status) {
         case "reduced":
-          stage.classList.remove("is-paused", "is-scanning", "is-stamping");
+          stage.classList.remove("is-paused", "is-stamping");
           clearTimer();
           settleKicker();
           updateText(false);
-          updateRails(false);
+          updateProgress(false);
           break;
         case "paused":
           stage.classList.add("is-paused");
           if (fromReduced) {
             remainingMs = INTERVAL_MS;
-            updateRails(true);
+            updateProgress(true);
           }
           if (timerId) {
             var now = window.performance ? window.performance.now() : Date.now();
@@ -1934,7 +1936,7 @@
           stage.classList.remove("is-paused");
           if (fromReduced) {
             remainingMs = INTERVAL_MS;
-            updateRails(true);
+            updateProgress(true);
           }
           if (!timerId) {
             scheduleNext(remainingMs);
@@ -1955,23 +1957,23 @@
 
       switch (status) {
         case "reduced":
-          stage.classList.remove("is-paused", "is-scanning", "is-stamping");
+          stage.classList.remove("is-paused", "is-stamping");
           clearTimer();
           settleKicker();
           updateText(false);
-          updateRails(false);
+          updateProgress(false);
           break;
         case "paused":
           stage.classList.add("is-paused");
           clearTimer();
           settleKicker();
           updateText(false);
-          updateRails(true);
+          updateProgress(true);
           break;
         case "running":
           stage.classList.remove("is-paused");
           updateText(true);
-          updateRails(true);
+          updateProgress(true);
           triggerFx();
           scheduleNext(INTERVAL_MS);
           break;
@@ -1984,23 +1986,15 @@
       }
     }
 
-    rails.forEach(function (rail) {
-      rail.addEventListener("click", function () {
-        var target = parseInt(rail.getAttribute("data-usp-idx"), 10);
-        if (!isNaN(target)) goTo(target, true);
-      });
+    stage.addEventListener("click", function () {
+      goTo(idx + 1, true);
     });
-
-    if (tablist) {
-      tablist.addEventListener("keydown", function (ev) {
-        if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
-        ev.preventDefault();
-        var delta = ev.key === "ArrowRight" ? 1 : -1;
-        var next = (idx + delta + COUNT) % COUNT;
-        goTo(next, true);
-        if (rails[next]) rails[next].focus();
-      });
-    }
+    stage.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      var delta = ev.key === "ArrowRight" ? 1 : -1;
+      goTo(idx + delta, true);
+    });
 
     stage.addEventListener("mouseenter", function () {
       pauseFlags.hovered = true;
@@ -2037,7 +2031,7 @@
     }
 
     updateText(false);
-    updateRails(false);
+    updateProgress(true);
     syncUspState();
 
     return {

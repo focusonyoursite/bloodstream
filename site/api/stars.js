@@ -86,7 +86,7 @@ function buildStarSvg(stars, opts) {
         bg: "#ffffff",
         bay: "#f4f5f7",
         border: "#cfd5e0",
-        accent: "#c41834",
+        accent: "#a60e1a",
         clot: "#6e0b1a",
         ink: "#0c0e14",
         muted: "#4b5263"
@@ -95,7 +95,7 @@ function buildStarSvg(stars, opts) {
         bg: "#0e1015",
         bay: "#151923",
         border: "#2a303d",
-        accent: "#f04862",
+        accent: "#cc1422",
         clot: "#7a0d1e",
         ink: "#f3f5f8",
         muted: "#9aa2b1"

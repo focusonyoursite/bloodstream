@@ -19,7 +19,7 @@ var PORT_SCAN_START = 7474;
 var PORT_SCAN_END = 7489;
 var ensureDaemonInFlight = new Map();
 
-var BADGE_ACCENT = "#f04862";
+var BADGE_ACCENT = "#cc1422";
 var BADGE_OK = "#6cc08b";
 var BADGE_WARN = "#e0a856";
 var BADGE_FG = "#f3f5f8";

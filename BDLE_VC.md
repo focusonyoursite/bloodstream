@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.18<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.19<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.19 (2026-12-28)
+- **Wat:** De hele Bloodstream-huisstijl (`site/`, `ext/`, `docs/`, PNG/ICO-iconen, 12 diorama-WebP's, 3 presentatie-MP4's en posters) omgezet van donkerroze naar echt arterieel bloedrood (`#cc1422` dark / `#a60e1a` light, met WCAG AA `--accent-text: #f24040` en witte knoptekst `#f8f9fb`); en de homepage-hero vernieuwd met een grote gelijke-hoogte `B` + `BLOODSTREAM` banner boven het theater (zonder ondertitel), een permanente overwoekerde flora-laag (`z-index: 8`), een kaderloos USP-blok met één subtiele progress-lijn, één prominente video-CTA (`See how it works`), verwijderde `<hr>`, een grotere scroll-indicator met **Speed Test**- & **Benchmarks**-chips, en de Chromium VideoLayer `filter: brightness(1)` fix.
+- **Waarom:** De eerdere accentkleuren (`#f04862` / `#ff617a` / `#ff6b4a`) neigden naar donkerroze/koraal, het USP-kader met 4 losse balken en de `<hr>` waren te druk en onrustig, de `Test Download Speed`-knop concurreerde met de demovideo, en boven het theaterframe ontbraken het grote merkbeeld en de sfeervolle begroeiing uit het diorama.
+- **Hoe:** Tokens en accenten bijgewerkt in `site/assets/tokens.css`, `site/home.css`, `site/docs/docs.css`, `site/app/app.css`, `site/webgl-scenes.js` (incl. `blendFuncSeparate`), `site/assets/community.js`, `site/api/stars.js`, `site/app/manifest.webmanifest`, `ext/popup.css`, `ext/background.js`, `ext/content.js`, `docs/design-spec.md`, `docs/decisions.md` en alle brand-/docs-/CTA-/USP-SVG's (`site/assets/brand/`, `docs/assets/`, `ext/icons/`). PNG/ICO-iconen (`site/assets/icons/`, `site/favicon.ico`, `ext/icons/`) opnieuw gerenderd uit `favicon.svg`. Vier kleurgecorrigeerde diorama-flora WebP's (`site/assets/horror/flora-*.webp`) geëxporteerd en boven `#hero-cinema` gemonteerd met `prefers-reduced-motion`-support; `bloodstream-banner-{dark,light}.svg` (`946×84`) als enige `<h1>` boven de video gezet; `filter: brightness(1)` op de spelende video toegevoegd tegen Chromium VideoLayer alpha punch-through over de WebGL2 hero-canvas; en alle 12 `site/assets/media/hero-stream-*.webp`, 3 `bloodstream-presentation-{en,nl,zh}.mp4` en 6 posters (`site/assets/media/poster-*.webp`, `docs/assets/presentation-poster-*.webp`) opnieuw opgebouwd met `#cc1422`.
 
 ### v0.1.18 (2026-12-28)
 - **Wat:** De homepage-hero voorzien van een volle-breedte pure-vector lockup (`BLOODSTREAM` + `DOWNLOAD ENGINE` via `site/assets/brand/bloodstream-wordmark-{dark,light}.svg`), het herstel van de beginstaat na afloop van de homepage-video gefixt, een gelokaliseerde scroll-indicator (`#hero-scroll-cue`) onder het theaterframe toegevoegd, en alle drie de presentatievideo's (`EN`/`NL`/`ZH`) + posters opnieuw gerenderd en gesynchroniseerd (`57s` / `54s` / `60s`).
