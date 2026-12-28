@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>9.8× snellere parallelle downloads · 1.5 ms koude start · 100% lokaal, nul cloud — één 9.6 MiB native binary geschreven in Blood (v0.0.22).</strong>
+  <strong>9.8× snellere parallelle downloads · 1.5 ms koude start · 100% lokaal, nul cloud · één 9.6 MiB native binary geschreven in Blood (v0.0.22).</strong>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.14<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.15<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Snelheidstest</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -42,13 +42,13 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-nl-dark.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-nl-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-nl-dark.webp">
-    <img alt="Bloodstream overwoekerd forensisch extractie-diorama met zwevende stap-aanwijzingen, Aybo-robothond en opengesneden pluchen beer op de vieze betonnen vloer: log webpagina-blok wordt onder een hydraulische pers geperst, door 8 parallelle bloedrode buizen gejaagd en schoon uit de uitwerpbuis als zelfstandige video uitgeworpen" src="docs/assets/hero-stream-nl-light.webp" width="960">
+    <img alt="Bloodstream overwoekerd extractiediorama met zwevende stap-aanwijzingen, dode Aybo-robothond met subtiele olievlek en slappe pluchen beer met subtiele bloedplas op de vieze betonnen vloer: log webpagina-blok wordt onder een hydraulische pers geperst, door 8 parallelle bloedrode buizen gejaagd en schoon uit de uitwerpbuis als zelfstandige video uitgeworpen" src="docs/assets/hero-stream-nl-light.webp" width="960">
   </picture>
 </p>
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="Bekijk de Bloodstream 1-minuut productdemo (54s) met audio in NL, EN en ZH" src="docs/assets/presentation-poster-nl.webp" width="960">
+    <img alt="Kijk hoe Bloodstream werkt (54s). Beschikbaar in EN/NL/ZH" src="docs/assets/presentation-poster-nl.webp" width="960">
   </a>
 </p>
 

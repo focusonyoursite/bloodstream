@@ -1,10 +1,18 @@
 /* Bloodstream Design Tokens & Shared Primitives (self-hosted fonts, zero third-party requests) */
 @font-face {
-  font-family: 'Anton';
+  font-family: 'Outfit';
   font-style: normal;
-  font-weight: 400;
+  font-weight: 500;
   font-display: swap;
-  src: url('./fonts/anton-400.woff2') format('woff2');
+  src: url('./fonts/outfit-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/outfit-700.woff2') format('woff2');
 }
 
 @font-face {
@@ -85,7 +93,7 @@ html[data-theme="light"] {
 }
 
 :root {
-  --font-display: 'Anton', Impact, 'Arial Narrow Bold', sans-serif;
+  --font-display: 'Outfit', system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace;
   --text-h2: clamp(1.35rem, 2.2vw, 1.75rem);
   --text-body: 0.9375rem;
@@ -348,9 +356,9 @@ code, pre {
   margin: 0 0 12px;
   font-family: var(--font-display);
   font-size: var(--text-h2);
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  line-height: 1.05;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.08;
   text-transform: uppercase;
   color: var(--fg);
 }

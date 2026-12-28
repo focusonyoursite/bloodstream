@@ -102,7 +102,7 @@ function buildChatMarkdown(route) {
 function buildCodingMarkdown(route) {
   const { meta, cliCommands, dslSummary, packages, apiEndpoints, securityInvariants, benchmarks, clients, richSnippets } = content;
   const lines = [
-    `# ${meta.shortName} v${meta.version} — Coding Agent Spec`,
+    `# ${meta.shortName} v${meta.version} · Coding Agent Spec`,
     `repo: ${meta.repoUrl} | site: ${meta.canonicalUrl} | route: ${route}`,
     `toolchain: ${meta.language} ${meta.bloodVersion}, Clang ${meta.clangVersion}, Python ${meta.pythonVersion}`,
     `codebase: ${meta.codebase.bloodLoc} Blood LOC, ${meta.codebase.bloodFiles} .blood files, ${meta.codebase.binarySizeMiB} MiB binary, ${meta.codebase.testsPassing}/${meta.codebase.testsTotal} tests`,
@@ -151,7 +151,7 @@ function buildCodingMarkdown(route) {
 function buildFaqMarkdown() {
   const { meta, faqs, richSnippets } = content;
   const lines = [
-    `# ${meta.name} (${meta.shortName}) — FAQ`,
+    `# ${meta.name} (${meta.shortName}) · FAQ`,
     "",
     ...faqs.flatMap((f, idx) => [`## ${idx + 1}. ${f.q}`, "", f.a, ""]),
     "## Links",

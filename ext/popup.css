@@ -39,7 +39,7 @@ html[data-theme="light"] {
 }
 
 :root {
-  --font-display: 'Anton', Impact, 'Arial Narrow Bold', sans-serif;
+  --font-display: 'Outfit', system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace;
   --radius: 5px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -702,9 +702,9 @@ html[data-theme="light"] .bs-icon-btn .bs-ico-moon {
   margin: 0 0 6px;
   font-family: var(--font-display);
   font-size: 28px;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: -0.02em;
-  line-height: 0.96;
+  line-height: 1.02;
   text-transform: uppercase;
 }
 

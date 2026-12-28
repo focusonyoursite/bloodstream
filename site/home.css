@@ -1,11 +1,4 @@
 /* Bloodstream Homepage Styles */
-@font-face {
-  font-family: 'Outfit';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('./assets/fonts/outfit-700.woff2') format('woff2');
-}
 
 /* Arterial scroll progress hairline & drip beads */
 .bs-artery-rail {
@@ -222,7 +215,7 @@ html[data-theme="light"] .bs-hero-splatter {
   background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
 }
 
-/* Forensic-Horror Pure-Code USP Rotator */
+/* Brand-aligned pure-code USP rotator */
 .bs-usp-stage {
   position: relative;
   width: 100%;
@@ -717,7 +710,7 @@ html[data-theme="light"] #hero-curtain.bs-hero-center {
   display: block;
 }
 
-/* Autopsy Chamber Diorama & Heavy Proof Trio */
+/* Diorama & Heavy Proof Trio */
 .bs-diorama-meta-badge {
   display: inline-block;
   margin-top: 16px;
@@ -879,8 +872,10 @@ html[data-theme="light"] .bs-proof-card {
 
 .bs-proof-stat {
   font-family: var(--font-display);
+  font-weight: 500;
   font-size: 1.55rem;
   line-height: 1.05;
+  letter-spacing: -0.02em;
   color: var(--accent);
 }
 
@@ -1220,7 +1215,9 @@ html[data-theme="light"] .bs-proof-card {
 .bs-bench-ratio {
   text-align: right;
   font-family: var(--font-display);
+  font-weight: 500;
   font-size: 1.5rem;
+  letter-spacing: -0.02em;
   line-height: 1;
 }
 
@@ -1330,7 +1327,9 @@ html[data-theme="light"] .bs-proof-card {
 
 .bs-est-size {
   font-family: var(--font-display);
+  font-weight: 500;
   font-size: 1.45rem;
+  letter-spacing: -0.02em;
   color: var(--accent);
 }
 

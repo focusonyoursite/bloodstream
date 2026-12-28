@@ -154,7 +154,7 @@ function renderAiContextMd() {
   ]);
 
   return ensureTrailingNewline([
-    `# ${meta.name} (${meta.shortName}) — AI Context Pack`,
+    `# ${meta.name} (${meta.shortName}) · AI Context Pack`,
     "",
     `> Schema: \`${content.schemaVersion}\` · Canonical: ${meta.canonicalUrl} · Version: \`${meta.version}\` · ${meta.copyright} (${meta.license})`,
     "",
@@ -216,25 +216,25 @@ function renderAiFaqJson() {
 
 function renderSiteAgentsMd() {
   return ensureTrailingNewline([
-    `# AGENTS.md — ${meta.canonicalUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")} Static Showcase`,
+    `# AGENTS.md: ${meta.canonicalUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")} Static Showcase`,
     "",
     "Generated deterministically from `site/data/content-blocks.json` via `node site/scripts/sync-geo.mjs`.",
     "",
     "## Verified Facts",
     "",
-    `- Project: **${meta.name} (${meta.shortName})** v\`${meta.version}\` — ${meta.copyright}, ${meta.license} License`,
+    `- Project: **${meta.name} (${meta.shortName})** v\`${meta.version}\` · ${meta.copyright}, ${meta.license} License`,
     `- Toolchain: ${meta.language} \`${meta.bloodVersion}\`, Clang \`${meta.clangVersion}\` (${meta.codebase.bloodLoc.toLocaleString("en-US")} Blood LOC, ${meta.codebase.bloodFiles} \`.blood\` files, ${meta.codebase.binarySizeMiB} MiB native binary, ${meta.codebase.testsPassing}/${meta.codebase.testsTotal} tests passing)`,
     `- Independence: ${meta.independenceNotice}`,
     `- Static privacy: Zero server-side downloads, zero uploads, zero external CDNs. Splitscreen Lab analyzes local files via File API + WebCrypto SHA-256.`,
     "",
     "## Machine-Readable Endpoints",
     "",
-    `- \`/llms.txt\` — concise summary (\`text/plain; charset=utf-8\`)`,
-    `- \`/llms-full.txt\` — full technical reference (\`text/plain; charset=utf-8\`)`,
-    `- \`/ai-context.md\` — structured AI context pack (\`text/markdown; charset=utf-8\`, \`noindex, nofollow\`)`,
-    `- \`/ai-faq.json\` — structured JSON FAQ (\`application/json; charset=utf-8\`, \`noindex, nofollow\`)`,
-    `- \`/AGENTS.md\` — this file (\`text/markdown; charset=utf-8\`, \`noindex, nofollow\`)`,
-    `- \`/for-agents/\` or \`/api/agent\` — content-negotiated gateway (\`?profile=chat|coding|faq\`, \`?format=markdown|json\`)`,
+    `- \`/llms.txt\`: concise summary (\`text/plain; charset=utf-8\`)`,
+    `- \`/llms-full.txt\`: full technical reference (\`text/plain; charset=utf-8\`)`,
+    `- \`/ai-context.md\`: structured AI context pack (\`text/markdown; charset=utf-8\`, \`noindex, nofollow\`)`,
+    `- \`/ai-faq.json\`: structured JSON FAQ (\`application/json; charset=utf-8\`, \`noindex, nofollow\`)`,
+    `- \`/AGENTS.md\`: this file (\`text/markdown; charset=utf-8\`, \`noindex, nofollow\`)`,
+    `- \`/for-agents/\` or \`/api/agent\`: content-negotiated gateway (\`?profile=chat|coding|faq\`, \`?format=markdown|json\`)`,
     `- Content negotiation on \`/\` and \`/docs/\`: send \`Accept: text/markdown\` (or \`Accept: application/json\` on \`/\`).`,
     "",
     "## Measured Benchmarks",

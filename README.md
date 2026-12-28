@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>9.8× faster parallel downloads · 1.5 ms cold start · 100% local, zero cloud — single 9.6 MiB native binary written in Blood (v0.0.22).</strong>
+  <strong>9.8× faster parallel downloads · 1.5 ms cold start · 100% local, zero cloud · single 9.6 MiB native binary written in Blood (v0.0.22).</strong>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.14<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.15<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Speed Test</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -42,13 +42,13 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-static-en-dark.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/hero-stream-static-en-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-stream-en-dark.webp">
-    <img alt="Bloodstream overgrown forensic extraction diorama with floating step callouts, Aybo robot dog, and autopsied plush bear on the grimy concrete floor: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
+    <img alt="Bloodstream overgrown extraction diorama with floating step callouts, dead Aybo robot dog with subtle oil seep, and limp plush bear with subtle red blood pool on the grimy concrete floor: bloated webpage block crushed under a hydraulic press, pumped through 8 parallel arterial crimson tubes, and ejected cleanly out of the chute pipe as a standalone video card" src="docs/assets/hero-stream-en-light.webp" width="960">
   </picture>
 </p>
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="Watch the Bloodstream 1-minute product demo (56s) with EN, NL, and ZH audio" src="docs/assets/presentation-poster-en.webp" width="960">
+    <img alt="See how Bloodstream works (56s). Available in EN/NL/ZH" src="docs/assets/presentation-poster-en.webp" width="960">
   </a>
 </p>
 

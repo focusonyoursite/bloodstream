@@ -55,13 +55,13 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 - **Two-Tier Brand Lockup & Emblem (`polish-tangent`):** Pure vector single-`<path>` monoline `B -> S -> B-start` mark (`viewBox="18 18 92 92"` standalone, `128x128` icon grid, `-83.5 deg` perpendicular top-right shoulder portal at `74.34%` width, `11.11%` stroke, `0.865` stepped circular bowls, zero overhang, zero organic motifs) paired with vectorized **Outfit `700`** `BLOODSTREAM` (`#F3F5F8` dark / `#0C0E14` light, `6.00 u` tracking, clamped `79.92` cap height) and pure vector **Barlow `700`** `DOWNLOAD ENGINE` (`scale=0.560`, `wordMult=1.95`, `rowGap=22 u`, flush `dx=0` to `BLOODSTREAM`, crimson `#F04862` dark / `#C41834` light, zero `<text>` elements, tight lockup `viewBox="80 232 1184 292"`).
   - **Primary lockup (`bloodstream-lockup-{dark,light}.svg`):** emblem + `BLOODSTREAM` + flush crimson `DOWNLOAD ENGINE`. Used across homepage hero, `.bs-brand` navbars (`34px` desktop / `22px` mobile), footer (`34px`), README headers, MV3 extension popup/options (`26px` / `30px`), and `og-card.png`.
   - **Compact lockup (`bloodstream-{dark,light}.svg`):** emblem + `Outfit 700` `BLOODSTREAM` without subtitle, retained for constrained single-line embeds.
-- `--font-display`: `'Anton', Impact, 'Arial Narrow Bold', sans-serif` (retained only for non-brand display headings and benchmark numerals; tight tracking `-0.02em`, line-height `0.94`, uppercase).
+- `--font-display`: `'Outfit', system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif` (weight `500` for display headings and benchmark numerals, `700` for hero lockup; tight tracking `-0.015em` to `-0.02em`, line-height `1.02-1.08`, uppercase).
 - `--font-mono`: `'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', monospace` (UI, prose, code, tables; `font-variant-numeric: tabular-nums`).
 - **3-size body scale** below hero:
   - `--text-h2`: `clamp(1.35rem, 2.2vw, 1.75rem)`
   - `--text-body`: `0.9375rem` (15px, body prose max `65ch`)
   - `--text-sm`: `0.8125rem` (13px minimum above the fold)
-- Self-hosted `.woff2` fonts under `site/assets/fonts/` (`anton-400.woff2` + `ibm-plex-mono-{400,500,600,700}.woff2`) with zero external font or CDN requests. SIL OFL 1.1 attribution recorded in `NOTICE`.
+- Self-hosted `.woff2` fonts under `site/assets/fonts/` (`outfit-{500,700}.woff2` + `ibm-plex-mono-{400,500,600,700}.woff2`) with zero external font or CDN requests. SIL OFL 1.1 attribution recorded in `NOTICE`.
 
 ## 4. Signature Ink & Motion Language
 
@@ -96,7 +96,7 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/tokens.css` | Theme tokens, typography, `.bs-band`, `.bs-header`, `.bs-btn`, `.bs-segmented`, `.bs-table`, `.tk-*` |
 | `site/assets/theme-lang.js` | Zero-flash theme & EN/NL/ZH state manager |
 | `site/assets/community.js` | Cached GitHub Stars, Like/Pulse, Share popover, Overdrive easter egg, and client-side Proof Card PNG |
-| `site/assets/fonts/*.woff2` | Self-hosted `Anton` and `IBM Plex Mono` fonts (zero CDN calls) |
+| `site/assets/fonts/*.woff2` | Self-hosted `Outfit` and `IBM Plex Mono` fonts (zero CDN calls) |
 | `site/webgl-scenes.js` | Homepage WebGL2 hero stream nebula (4,096 particles), dual scissor-split 3D tunnel Splitscreen Lab, and pipeline flow canvas (with Canvas2D fallback) |
 | `site/assets/brand/bloodstream-lockup-dark.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, dark bg; hero, `.bs-brand`, footer, README, ext, OG-card) |
 | `site/assets/brand/bloodstream-lockup-light.svg` | Primary flat vector lockup (`Outfit 700` `BLOODSTREAM` + flush crimson `Barlow 700` `DOWNLOAD ENGINE`, light bg; hero, `.bs-brand`, footer, README, ext) |
@@ -113,8 +113,8 @@ Editorial ink-press aesthetic with high-contrast obsidian ground, crimson-ember 
 | `site/assets/icons/og-card.png` | Social card (`1200x630`, `RGB`, `polish-tangent` lockup + `IBM Plex Mono`) |
 | `ext/icons/bloodstream-{dark,light}.svg` | Extension popup/options vector lockup mirrors |
 | `docs/assets/{bloodstream,bloodstream-lockup,architecture}-{dark,light}.svg` | GitHub `<picture>` dark/light SVG lockups and architecture guide diagram |
-| `docs/assets/hero-stream-{en,nl,zh}-{dark,light}.webp`, `docs/assets/hero-stream-static-{en,nl,zh}-{dark,light}.webp` | README localized animated forensic extraction diorama (`13.1s`, `960x540`, overgrown tiled chamber, Aybo robot dog, autopsied plush bear, forceps & grimy concrete floor foreground, floating step callouts, chute-pipe ejection) and static `prefers-reduced-motion` fallbacks |
-| `docs/assets/presentation-poster-{en,nl,zh}.webp` | README localized clickable `960x540` trailer posters (`<= 180 KiB`) linking to `https://bdle.stream/#hero-cinema` for the 4-Act forensic presentation videos (EN `56s`, NL `54s`, ZH `59s`) |
+| `docs/assets/hero-stream-{en,nl,zh}-{dark,light}.webp`, `docs/assets/hero-stream-static-{en,nl,zh}-{dark,light}.webp` | README localized animated extraction diorama (`13.1s`, `960x540`, overgrown tiled chamber, dead Aybo robot dog with subtle oil seep, limp plush bear with subtle red blood pool, forceps & grimy concrete floor foreground, floating step callouts, chute-pipe ejection) and static `prefers-reduced-motion` fallbacks |
+| `docs/assets/presentation-poster-{en,nl,zh}.webp` | README localized clickable `960x540` video posters (`<= 150 KiB`) linking to `https://bdle.stream/#hero-cinema` (EN `56s`, NL `54s`, ZH `59s`; `Available in EN/NL/ZH`) |
 | `docs/assets/usp-weights-{en,nl,zh}-{dark,light}.svg` | README localized pure-code animated SVG benchmark proofs (`960x415`, 3 heavy weights crushing branded `SLOW`/`BLOAT`/`LEAKS` slabs + `1 BINARY · 4 SURFACES` strip, built-in `prefers-reduced-motion: reduce`) |
 | `docs/assets/{mark,mark-light,mark-mono,favicon,ai-hoort-erbij}.svg`, `docs/assets/og-card.png` | Repo visual copies |
 
@@ -124,7 +124,7 @@ Default bind: `http://127.0.0.1:7474`. CORS is strictly limited to loopback (`12
 
 | Method & Path | Request Body | Response JSON |
 |---|---|---|
-| `GET /api/health` | none | `{"status":"ok","version":"0.1.14","engine":"blood","port":7474}` |
+| `GET /api/health` | none | `{"status":"ok","version":"0.1.15","engine":"blood","port":7474}` |
 | `POST /api/inspect` | `{"url":"https://..."}` | `model.MediaInfo` JSON |
 | `POST /api/download` | `{"url":"...","format":"","extract_audio":false,"audio_format":"mp3","connections":8,"concurrent_fragments":8,"http_backend":"auto","output_template":""}` | `{"job_id":"job-1","status":"running"}` |
 | `GET /api/jobs` | none | `{"jobs":[{"id":"...","url":"...","status":"running\|done\|failed","format":"","output_path":"","error":"","started_at":0,"finished_at":0}]}` |

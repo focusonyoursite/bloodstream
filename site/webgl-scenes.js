@@ -550,7 +550,7 @@
     ctx.stroke();
 
     ctx.fillStyle = "#1b0506";
-    ctx.font = "700 " + Math.max(8, Math.round(h * 0.21)) + "px 'Anton', Impact, sans-serif";
+    ctx.font = "700 " + Math.max(8, Math.round(h * 0.21)) + "px 'Outfit', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("SLOW", 0, -h * 0.04);
@@ -606,7 +606,7 @@
 
     if (labelText) {
       ctx.fillStyle = "#f04862";
-      ctx.font = "400 " + Math.max(10, Math.round(h * 0.30)) + "px 'Anton', Impact, sans-serif";
+      ctx.font = "500 " + Math.max(10, Math.round(h * 0.30)) + "px 'Outfit', sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(labelText, w * 0.05, h * 0.08);
@@ -1243,7 +1243,7 @@
   }
 
   /* =========================================================================
-   * 2. SPLITSCREEN LAB SCENE: Forensic-Horror Surgical Diorama
+   * 2. SPLITSCREEN LAB SCENE: 3D Volumetric Waveform Arena
    *    Left:  grimy tiled chamber + sluggish rust/amber conduit + steaming raw
    *           branded meat icon (./assets/horror/meat-1-slow.webp + fallback).
    *    Right: pressurized N-lane arterial glass manifold tubes glowing wet
@@ -1874,8 +1874,8 @@
       var compact = (w / dpr) < 480;
       var fontSm = "600 " + Math.round((compact ? 10 : 11.5) * dpr) + "px 'IBM Plex Mono', monospace";
       var fontMicro = "600 " + Math.round((compact ? 9 : 10) * dpr) + "px 'IBM Plex Mono', monospace";
-      var fontVal = "700 " + Math.round((compact ? 22 : 28) * dpr) + "px 'Outfit', 'Anton', sans-serif";
-      var fontReticle = "700 " + Math.round((compact ? 26 : 36) * dpr) + "px 'Outfit', 'Anton', sans-serif";
+      var fontVal = "700 " + Math.round((compact ? 22 : 28) * dpr) + "px 'Outfit', sans-serif";
+      var fontReticle = "700 " + Math.round((compact ? 26 : 36) * dpr) + "px 'Outfit', sans-serif";
 
       var arenaTop = layout.arenaTopPx;
       var arenaH = layout.arenaH;
@@ -2444,7 +2444,7 @@
   }
 
   /* =========================================================================
-   * 4. FORENSIC PROOF CARD (1200x630 PNG export):
+   * 4. PROOF CARD (1200x630 PNG export):
    *    renderHorrorProofCard(canvas, {
    *      ratio, workloadLabel, lanes, fastRate, baseRate,
    *      fastMs, baseMs, themeIsDark, lang, badgeText
@@ -2452,7 +2452,7 @@
    * ========================================================================= */
   var CARD_COPY = {
     en: {
-      eyebrow: "FORENSIC BENCHMARK PROOF · LOCAL LOOPBACK",
+      eyebrow: "BENCHMARK PROOF · LOCAL LOOPBACK",
       faster: "FASTER",
       fastLabel: "Bloodstream",
       legacyLabel: "Legacy · Single-stream",
@@ -2463,7 +2463,7 @@
       footerMeta: "Open Protocols · Zero Cloud · MIT"
     },
     nl: {
-      eyebrow: "FORENSISCH BENCHMARKBEWIJS · LOKALE LOOPBACK",
+      eyebrow: "BENCHMARKBEWIJS · LOKALE LOOPBACK",
       faster: "SNELLER",
       fastLabel: "Bloodstream",
       legacyLabel: "Legacy · Enkele stroom",
@@ -2474,7 +2474,7 @@
       footerMeta: "Open Protocollen · Zero Cloud · MIT"
     },
     zh: {
-      eyebrow: "法医级基准测试证明 · 本地回环",
+      eyebrow: "基准实测证明 · 本地回环",
       faster: "提速倍数",
       fastLabel: "Bloodstream",
       legacyLabel: "传统基线 · 单通道",
@@ -2654,7 +2654,7 @@
     }
 
     ctx.fillStyle = ink;
-    ctx.font = "700 54px 'Outfit', 'Anton', Impact, sans-serif";
+    ctx.font = "700 54px 'Outfit', sans-serif";
     ctx.fillText("BLOODSTREAM", 68, 148);
 
     ctx.fillStyle = dark ? "#f04862" : "#b8142e";
@@ -2686,7 +2686,7 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = ink;
-    ctx.font = "700 62px 'Outfit', 'Anton', sans-serif";
+    ctx.font = "700 62px 'Outfit', sans-serif";
     ctx.fillText(ratioText, retX, retY - 12);
     ctx.fillStyle = dark ? "#ff8a9b" : "#b8142e";
     ctx.font = "600 16px 'IBM Plex Mono', monospace";
@@ -2741,7 +2741,7 @@
       ctx.font = "600 13px 'IBM Plex Mono', monospace";
       ctx.fillText(statsCols[sc].k, sx, stripY + 30);
       ctx.fillStyle = statsCols[sc].accent ? (dark ? "#f04862" : "#b8142e") : ink;
-      ctx.font = "700 30px 'Outfit', 'Anton', sans-serif";
+      ctx.font = "700 30px 'Outfit', sans-serif";
       ctx.fillText(statsCols[sc].v, sx, stripY + 64);
     }
 

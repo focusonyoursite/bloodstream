@@ -1,6 +1,6 @@
 /* Bloodstream Web App service worker: bypass /api/* and /_vercel/*, atomic core shell install, network-first navigations. */
 const CACHE_PREFIX = "bloodstream-app-";
-const CACHE_NAME = CACHE_PREFIX + "v0.1.14"; // @bdle:version
+const CACHE_NAME = CACHE_PREFIX + "v0.1.15"; // @bdle:version
 const ASSET_QS = "?v=" + CACHE_NAME.slice(CACHE_PREFIX.length + 1);
 
 const CORE_SHELL = [
@@ -16,7 +16,8 @@ const CORE_SHELL = [
 ];
 
 const OPTIONAL_ASSETS = [
-  "../assets/fonts/anton-400.woff2",
+  "../assets/fonts/outfit-500.woff2",
+  "../assets/fonts/outfit-700.woff2",
   "../assets/fonts/ibm-plex-mono-400.woff2",
   "../assets/fonts/ibm-plex-mono-500.woff2",
   "../assets/fonts/ibm-plex-mono-600.woff2",

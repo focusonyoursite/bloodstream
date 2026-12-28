@@ -1,22 +1,22 @@
-# AGENTS.md — bdle.stream Static Showcase
+# AGENTS.md: bdle.stream Static Showcase
 
 Generated deterministically from `site/data/content-blocks.json` via `node site/scripts/sync-geo.mjs`.
 
 ## Verified Facts
 
-- Project: **Bloodstream Download Engine (bdle)** v`0.1.14` — © 2026 AI Hoort Erbij, MIT License
+- Project: **Bloodstream Download Engine (bdle)** v`0.1.15` · © 2026 AI Hoort Erbij, MIT License
 - Toolchain: Blood `v0.0.22`, Clang `21.1.8` (20,248 Blood LOC, 53 `.blood` files, 9.6 MiB native binary, 137/137 tests passing)
 - Independence: Bloodstream Download Engine (bdle) is an independent, open-source engineering showcase and benchmark for the Blood programming language (v0.0.22). It is not affiliated with or endorsed by Anomaly or blood-lang.org.
 - Static privacy: Zero server-side downloads, zero uploads, zero external CDNs. Splitscreen Lab analyzes local files via File API + WebCrypto SHA-256.
 
 ## Machine-Readable Endpoints
 
-- `/llms.txt` — concise summary (`text/plain; charset=utf-8`)
-- `/llms-full.txt` — full technical reference (`text/plain; charset=utf-8`)
-- `/ai-context.md` — structured AI context pack (`text/markdown; charset=utf-8`, `noindex, nofollow`)
-- `/ai-faq.json` — structured JSON FAQ (`application/json; charset=utf-8`, `noindex, nofollow`)
-- `/AGENTS.md` — this file (`text/markdown; charset=utf-8`, `noindex, nofollow`)
-- `/for-agents/` or `/api/agent` — content-negotiated gateway (`?profile=chat|coding|faq`, `?format=markdown|json`)
+- `/llms.txt`: concise summary (`text/plain; charset=utf-8`)
+- `/llms-full.txt`: full technical reference (`text/plain; charset=utf-8`)
+- `/ai-context.md`: structured AI context pack (`text/markdown; charset=utf-8`, `noindex, nofollow`)
+- `/ai-faq.json`: structured JSON FAQ (`application/json; charset=utf-8`, `noindex, nofollow`)
+- `/AGENTS.md`: this file (`text/markdown; charset=utf-8`, `noindex, nofollow`)
+- `/for-agents/` or `/api/agent`: content-negotiated gateway (`?profile=chat|coding|faq`, `?format=markdown|json`)
 - Content negotiation on `/` and `/docs/`: send `Accept: text/markdown` (or `Accept: application/json` on `/`).
 
 ## Measured Benchmarks

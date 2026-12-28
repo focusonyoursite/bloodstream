@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.14<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.15<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.15 (2026-12-28)
+- **Wat:** Projectbrede migratie van het zware `Anton`-displayfont naar lokaal gehost `Outfit 500/700`, opschoning van typische AI-formuleringen (`—`, ` // `, `4-Act`/`Forensic`/`Autopsy`-jargon) in `site/`, `ext/`, `README*.md`, `docs/`, GEO-output en video-assets, vernieuwde videoposters (`Available in EN/NL/ZH`), en hergenereerde dode/slappe `aybo-iso`- en `bear-iso`-props inclusief subtiele motorolie en bloedsporen in alle 12 diorama's en 3 demovideo's.
+- **Waarom:** `Anton` oogde te massief en week af van de merkstijl; em-dashes, ` // ` en vage labels zoals `4-Act Forensic Trailer` maakten de UI en README's onrustig in plaats van concreet; de posterbadge noemde alleen audio; en Aybo en de beer lagen nog te stijf zonder subtiele vloersporen.
+- **Hoe:** `site/assets/fonts/anton-400.woff2` verwijderd en `outfit-500.woff2` naast `outfit-700.woff2` toegevoegd across `tokens.css`, `home.css`, `docs.css`, `app.css`, `ext/popup.css`, `sw.js`, `humans.txt`, `webgl-scenes.js`, alle 6 `usp-weights-*.svg` (met embedded base64 `Outfit 500`), alle 12 `hero-stream-*.webp` en alle 3 presentatie-MP4's; alle gebruikersgerichte `—`, ` // `, diorama `.tick`-streepjes en `ACT 02 //`-prefix verwijderd en actieknoppen concreet gemaakt (`See how it works (56s)`, `Kijk hoe het werkt (54s)`, `观看工作原理 (59s)`); `docs/assets/presentation-poster-{en,nl,zh}.webp` herbouwd (`54.5–56.3 KiB`, `Available in EN/NL/ZH`, NL `Beschikbaar in EN/NL/ZH`); `aybo-iso` (omgekeerd dood op de rug, donker onverlicht gebarsten vizier, subtiele glanzende donkere motorolie + 2 spoortjes, rode LED-flikker verwijderd) en grotere `bear-iso` (`target_w=218`, slap op de rug met subtiele donkerrode bloedplas + 3 uitlopers) herbouwd en gesynchroniseerd naar `site/assets/horror/`, `docs/assets/` en `site/assets/media/`.
 
 ### v0.1.14 (2026-12-28)
 - **Wat:** De homepage-hero (`site/index.html`, `site/home.css`, `site/home.js`, `site/i18n-home.js`) omgebouwd tot één rustig, breed **Hero Theater Stage** met één vergroot 16:9 `#hero-cinema`-frame en `div.bs-hero-center` (`#hero-curtain`) als openingsgordijn direct over de video.
