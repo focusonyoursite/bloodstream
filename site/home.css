@@ -112,14 +112,14 @@
 
 .bs-hero {
   position: relative;
-  min-height: calc(100svh - 0px);
+  min-height: 100svh;
   margin-top: calc(-1 * var(--header-h));
-  padding: calc(var(--header-h) + 16px) 24px 40px;
+  padding: calc(var(--header-h) + 14px) 24px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 15px;
+  gap: 0;
   text-align: center;
   overflow: hidden;
 }
@@ -168,7 +168,7 @@ html[data-theme="light"] .bs-hero-splatter {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .bs-hero-title {
@@ -185,16 +185,16 @@ html[data-theme="light"] .bs-hero-splatter {
 }
 
 .bs-hero-mark {
-  width: clamp(72px, 7.6vw, 94px);
+  width: clamp(56px, 6vw, 76px);
   height: auto;
   display: block;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .bs-hero-wordmark {
   font-family: 'Outfit', system-ui, -apple-system, sans-serif;
   font-weight: 700;
-  font-size: clamp(2.05rem, 4.4vw, 3.15rem);
+  font-size: clamp(1.85rem, 3.6vw, 2.75rem);
   letter-spacing: 0.085em;
   text-indent: 0.085em;
   line-height: 0.96;
@@ -203,10 +203,10 @@ html[data-theme="light"] .bs-hero-splatter {
 }
 
 .bs-hero-subtitle {
-  margin-top: 7px;
+  margin-top: 5px;
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: clamp(0.72rem, 1.24vw, 0.96rem);
+  font-size: clamp(0.72rem, 1.15vw, 0.92rem);
   letter-spacing: 0.48em;
   text-indent: 0.48em;
   line-height: 1.1;
@@ -227,7 +227,7 @@ html[data-theme="light"] .bs-hero-splatter {
   position: relative;
   width: 100%;
   max-width: 680px;
-  padding: 13px 20px 11px;
+  padding: 10px 18px 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
@@ -292,12 +292,12 @@ html[data-theme="light"] .bs-usp-stage {
 .bs-usp-viewport {
   position: relative;
   z-index: 1;
-  min-height: 70px;
+  min-height: 62px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .bs-usp-kicker {
@@ -369,7 +369,7 @@ html[data-theme="light"] .bs-usp-stage {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 7px;
 }
 
 .bs-usp-rail {
@@ -415,7 +415,7 @@ html[data-theme="light"] .bs-usp-stage {
   gap: 10px;
   width: 100%;
   max-width: 680px;
-  padding: 8px 10px 8px 16px;
+  padding: 6px 8px 6px 14px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
@@ -468,25 +468,25 @@ html[data-theme="light"] .bs-usp-stage {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
-/* 4-Act Forensic Cinema Stage inside Hero */
+/* Unified Hero Theater Stage */
 .bs-cinema-stage {
   position: relative;
   z-index: 2;
-  width: min(680px, 100%);
+  width: min(1160px, calc(100vw - 48px), calc((100svh - var(--header-h) - 104px) * 16 / 9));
   text-align: left;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
   background: #0a0c10;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(240, 72, 98, 0.14);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
   scroll-margin-top: calc(var(--header-h) + 24px);
 }
 
 html[data-theme="light"] .bs-cinema-stage {
-  box-shadow: 0 24px 60px rgba(12, 14, 20, 0.22), 0 0 0 1px rgba(196, 24, 52, 0.18);
+  box-shadow: 0 24px 60px rgba(12, 14, 20, 0.18);
 }
 
 .bs-cinema-frame {
@@ -495,6 +495,13 @@ html[data-theme="light"] .bs-cinema-stage {
   width: 100%;
   overflow: hidden;
   background: #050608;
+}
+
+@media (min-width: 769px) {
+  .bs-cinema-frame {
+    aspect-ratio: 16 / 9;
+    min-height: clamp(500px, 66svh, 660px);
+  }
 }
 
 .bs-cinema-tick {
@@ -521,6 +528,71 @@ html[data-theme="light"] .bs-cinema-stage {
   object-fit: cover;
   background: #050608;
   cursor: pointer;
+  transition: filter 520ms var(--ease);
+}
+
+#hero-cinema[data-curtain="visible"] .bs-cinema-video,
+#hero-cinema[data-curtain="returning"] .bs-cinema-video {
+  filter: brightness(0.32) saturate(0.85) blur(3px);
+}
+
+#hero-cinema[data-curtain="hidden"] .bs-cinema-video {
+  filter: none;
+}
+
+#hero-curtain.bs-hero-center {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  max-width: none;
+  padding: 24px 32px;
+  justify-content: center;
+  background: rgba(7, 9, 14, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+              filter 520ms ease;
+}
+
+html[data-theme="light"] #hero-curtain.bs-hero-center {
+  background: rgba(246, 247, 250, 0.90);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+#hero-cinema[data-curtain="hidden"] .bs-hero-center {
+  opacity: 0;
+  transform: scale(1.035);
+  filter: blur(14px);
+  pointer-events: none;
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+              filter 520ms ease;
+}
+
+#hero-cinema[data-curtain="returning"] .bs-hero-center {
+  animation: bs-curtain-fly-in 640ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bs-curtain-fly-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 56px, 0) scale(0.975);
+    filter: blur(8px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
 }
 
 .bs-cinema-deck {
@@ -618,6 +690,14 @@ html[data-theme="light"] .bs-cinema-stage {
 .bs-cinema-ctl:hover {
   border-color: #f04862;
   color: #f04862;
+}
+
+.bs-cinema-back-btn {
+  display: none;
+}
+
+#hero-cinema[data-curtain="hidden"] .bs-cinema-back-btn {
+  display: inline-flex;
 }
 
 .bs-cinema-stage[data-playing="true"] .bs-ico-play,
@@ -1904,6 +1984,45 @@ html[data-theme="light"] .bs-proof-card {
   }
 }
 
+@media (max-width: 768px) {
+  .bs-hero {
+    padding: calc(var(--header-h) + 14px) 16px 24px;
+  }
+  .bs-cinema-stage {
+    width: 100%;
+  }
+  #hero-cinema[data-curtain="visible"] .bs-cinema-frame,
+  #hero-cinema[data-curtain="returning"] .bs-cinema-frame {
+    aspect-ratio: auto;
+    min-height: 0;
+  }
+  #hero-cinema[data-curtain="visible"] .bs-cinema-video,
+  #hero-cinema[data-curtain="returning"] .bs-cinema-video {
+    position: absolute;
+    inset: 0;
+  }
+  #hero-cinema[data-curtain="visible"] #hero-curtain.bs-hero-center,
+  #hero-cinema[data-curtain="returning"] #hero-curtain.bs-hero-center {
+    position: relative;
+    inset: auto;
+    padding: 20px 16px;
+  }
+  #hero-cinema[data-curtain="hidden"] .bs-cinema-frame {
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+  }
+  #hero-cinema[data-curtain="hidden"] .bs-cinema-video {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  #hero-cinema[data-curtain="hidden"] #hero-curtain.bs-hero-center {
+    position: absolute;
+    inset: 0;
+    padding: 20px 16px;
+  }
+}
+
 @media (max-width: 560px) {
   .bs-media-grid,
   .bs-proof-trio {
@@ -1913,8 +2032,8 @@ html[data-theme="light"] .bs-proof-card {
 
 @media (max-width: 520px) {
   .bs-hero {
-    padding: calc(var(--header-h) + 22px) 16px 36px;
-    gap: 16px;
+    padding: calc(var(--header-h) + 14px) 16px 24px;
+    gap: 0;
   }
   .bs-hero-subtitle {
     letter-spacing: 0.32em;
@@ -2033,5 +2152,24 @@ html[data-theme="light"] .bs-proof-card {
   }
   .bs-aybo-led {
     opacity: 0.52;
+  }
+  #hero-curtain.bs-hero-center,
+  #hero-cinema[data-curtain="visible"] .bs-hero-center,
+  #hero-cinema[data-curtain="hidden"] .bs-hero-center,
+  #hero-cinema[data-curtain="returning"] .bs-hero-center {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+    transition: opacity 140ms ease !important;
+  }
+  .bs-cinema-video,
+  #hero-cinema[data-curtain="visible"] .bs-cinema-video,
+  #hero-cinema[data-curtain="returning"] .bs-cinema-video {
+    filter: brightness(0.32) saturate(0.85) !important;
+    transition: none !important;
+  }
+  #hero-cinema[data-curtain="hidden"] .bs-cinema-video {
+    filter: none !important;
+    transition: none !important;
   }
 }

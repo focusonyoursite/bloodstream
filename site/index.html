@@ -78,7 +78,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.13",
+        "softwareVersion": "0.1.14",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -154,7 +154,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.13) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.14) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -209,10 +209,10 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js?v=0.1.13"></script>
-  <script defer src="./assets/community.js?v=0.1.13"></script>
-  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.13">
-  <link rel="stylesheet" href="./home.css?v=0.1.13">
+  <script src="./assets/theme-lang.js?v=0.1.14"></script>
+  <script defer src="./assets/community.js?v=0.1.14"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.14">
+  <link rel="stylesheet" href="./home.css?v=0.1.14">
 </head>
 
 <body>
@@ -282,85 +282,8 @@
       <img class="bs-hero-splatter bs-hero-splatter-tl" src="./assets/horror/blood-splatter-screen.webp" alt="" aria-hidden="true" width="960" height="540" decoding="async">
       <div class="bs-hero-vignette" aria-hidden="true"></div>
 
-      <div class="bs-hero-center">
-        <h1 class="bs-hero-title bs-hero-brand-stack">
-          <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
-          <img class="bs-hero-mark" src="./assets/brand/mark.svg" alt="" data-theme-only="dark" width="128" height="128" fetchpriority="high">
-          <img class="bs-hero-mark" src="./assets/brand/mark-light.svg" alt="" data-theme-only="light" width="128" height="128" fetchpriority="high">
-          <span class="bs-hero-wordmark" aria-hidden="true">BLOODSTREAM</span>
-          <span class="bs-hero-subtitle" aria-hidden="true">DOWNLOAD ENGINE</span>
-        </h1>
-        <hr class="bs-hero-rule" aria-hidden="true">
-        <div class="bs-usp-stage" id="hero-usp" data-active="0" role="region" data-i18n-aria="hero.usp.aria" aria-label="Bloodstream key advantages">
-          <span class="bs-usp-tick bs-usp-tick-tl" aria-hidden="true"></span>
-          <span class="bs-usp-tick bs-usp-tick-br" aria-hidden="true"></span>
-          <div class="bs-usp-scan" id="hero-usp-scan" aria-hidden="true"></div>
-          <div class="bs-usp-viewport" aria-live="off">
-            <span class="bs-usp-kicker" id="hero-usp-kicker">01 // PARALLEL BYTE-RANGE</span>
-            <p class="bs-usp-headline" id="hero-usp-headline">9.8× FASTER DOWNLOADS</p>
-            <p class="bs-usp-proof" id="hero-usp-proof">497.4 MiB/s across 8 lanes · vs 50.6 MiB/s single-stream</p>
-          </div>
-          <div class="bs-usp-rails" role="tablist" data-i18n-aria="hero.usp.tabsAria" aria-label="Select capability highlight">
-            <button type="button" class="bs-usp-rail is-active" role="tab" aria-selected="true" data-usp-idx="0" data-i18n-aria="hero.usp.0.label" aria-label="9.8x faster downloads">
-              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
-            </button>
-            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="1" data-i18n-aria="hero.usp.1.label" aria-label="1.5 ms cold start">
-              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
-            </button>
-            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="2" data-i18n-aria="hero.usp.2.label" aria-label="5.9x parallel HLS and AES-128">
-              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
-            </button>
-            <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="3" data-i18n-aria="hero.usp.3.label" aria-label="Zero cloud, zero telemetry">
-              <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
-            </button>
-          </div>
-        </div>
-
-        <div class="bs-cli-bar">
-          <code class="bs-cli-cmd" id="hero-cli-text"><span class="bs-cli-prompt" aria-hidden="true">$</span>bloodstream -N 8 https://stream.example.org/hls/master.m3u8</code>
-          <button type="button" class="bs-copy-btn"
-            data-copy-text="bloodstream -N 8 https://stream.example.org/hls/master.m3u8"
-            data-i18n="hero.copy" data-i18n-aria="hero.copyAria" aria-label="Copy CLI command">Copy</button>
-        </div>
-
-        <div class="bs-hero-actions">
-          <a class="bs-btn" href="#lab" data-i18n="hero.cta">Test Download Speed</a>
-          <a class="bs-btn bs-btn-ghost" href="#hero-cinema" data-i18n="hero.watchCta">Watch 1-Min Demo</a>
-        </div>
-
-        <div class="bs-social-strip" role="group" data-i18n-aria="social.aria" aria-label="Community actions">
-          <a class="bs-social-btn" href="https://github.com/focusonyoursite/bloodstream" target="_blank"
-            rel="noopener noreferrer" data-bs-star-btn>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-            <span data-bs-star-label>Star on GitHub</span>
-            <span class="bs-star-count" data-bs-star-count hidden></span>
-          </a>
-          <button type="button" class="bs-social-btn" data-bs-like-btn aria-pressed="false">
-            <svg class="bs-ico-heart" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-            </svg>
-            <span data-bs-like-label>Like</span>
-          </button>
-          <button type="button" class="bs-social-btn" data-bs-share-btn>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="18" cy="5" r="3"></circle>
-              <circle cx="6" cy="12" r="3"></circle>
-              <circle cx="18" cy="19" r="3"></circle>
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-            </svg>
-            <span data-bs-share-label>Share</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 4-Act Forensic Cinema Stage -->
-      <div id="hero-cinema" class="bs-cinema-stage" data-playing="false">
+      <!-- 4-Act Forensic Cinema Stage (unified Hero Theater) -->
+      <div id="hero-cinema" class="bs-cinema-stage" data-playing="false" data-curtain="visible">
         <div class="bs-cinema-frame">
           <span class="bs-cinema-tick bs-cinema-tick-tl" aria-hidden="true"></span>
           <span class="bs-cinema-tick bs-cinema-tick-tr" aria-hidden="true"></span>
@@ -372,6 +295,83 @@
             data-i18n-aria="cinema.aria" aria-label="Bloodstream 1-minute product demo video">
             <source id="hero-cinema-source" src="./assets/media/bloodstream-presentation-en.mp4" type="video/mp4">
           </video>
+
+          <div id="hero-curtain" class="bs-hero-center">
+            <h1 class="bs-hero-title bs-hero-brand-stack">
+              <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
+              <img class="bs-hero-mark" src="./assets/brand/mark.svg" alt="" data-theme-only="dark" width="128" height="128" fetchpriority="high">
+              <img class="bs-hero-mark" src="./assets/brand/mark-light.svg" alt="" data-theme-only="light" width="128" height="128" fetchpriority="high">
+              <span class="bs-hero-wordmark" aria-hidden="true">BLOODSTREAM</span>
+              <span class="bs-hero-subtitle" aria-hidden="true">DOWNLOAD ENGINE</span>
+            </h1>
+            <hr class="bs-hero-rule" aria-hidden="true">
+            <div class="bs-usp-stage" id="hero-usp" data-active="0" role="region" data-i18n-aria="hero.usp.aria" aria-label="Bloodstream key advantages">
+              <span class="bs-usp-tick bs-usp-tick-tl" aria-hidden="true"></span>
+              <span class="bs-usp-tick bs-usp-tick-br" aria-hidden="true"></span>
+              <div class="bs-usp-scan" id="hero-usp-scan" aria-hidden="true"></div>
+              <div class="bs-usp-viewport" aria-live="off">
+                <span class="bs-usp-kicker" id="hero-usp-kicker">01 // PARALLEL BYTE-RANGE</span>
+                <p class="bs-usp-headline" id="hero-usp-headline">9.8× FASTER DOWNLOADS</p>
+                <p class="bs-usp-proof" id="hero-usp-proof">497.4 MiB/s across 8 lanes · vs 50.6 MiB/s single-stream</p>
+              </div>
+              <div class="bs-usp-rails" role="tablist" data-i18n-aria="hero.usp.tabsAria" aria-label="Select capability highlight">
+                <button type="button" class="bs-usp-rail is-active" role="tab" aria-selected="true" data-usp-idx="0" data-i18n-aria="hero.usp.0.label" aria-label="9.8x faster downloads">
+                  <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+                </button>
+                <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="1" data-i18n-aria="hero.usp.1.label" aria-label="1.5 ms cold start">
+                  <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+                </button>
+                <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="2" data-i18n-aria="hero.usp.2.label" aria-label="5.9x parallel HLS and AES-128">
+                  <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+                </button>
+                <button type="button" class="bs-usp-rail" role="tab" aria-selected="false" data-usp-idx="3" data-i18n-aria="hero.usp.3.label" aria-label="Zero cloud, zero telemetry">
+                  <span class="bs-usp-rail-track"><span class="bs-usp-rail-fill"></span></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bs-cli-bar">
+              <code class="bs-cli-cmd" id="hero-cli-text"><span class="bs-cli-prompt" aria-hidden="true">$</span>bloodstream -N 8 https://stream.example.org/hls/master.m3u8</code>
+              <button type="button" class="bs-copy-btn"
+                data-copy-text="bloodstream -N 8 https://stream.example.org/hls/master.m3u8"
+                data-i18n="hero.copy" data-i18n-aria="hero.copyAria" aria-label="Copy CLI command">Copy</button>
+            </div>
+
+            <div class="bs-hero-actions">
+              <a class="bs-btn" href="#lab" data-i18n="hero.cta">Test Download Speed</a>
+              <button type="button" class="bs-btn bs-btn-ghost" id="hero-watch-btn" data-i18n="hero.watchCta">Watch 1-Min Demo</button>
+            </div>
+
+            <div class="bs-social-strip" role="group" data-i18n-aria="social.aria" aria-label="Community actions">
+              <a class="bs-social-btn" href="https://github.com/focusonyoursite/bloodstream" target="_blank"
+                rel="noopener noreferrer" data-bs-star-btn>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                </svg>
+                <span data-bs-star-label>Star on GitHub</span>
+                <span class="bs-star-count" data-bs-star-count hidden></span>
+              </a>
+              <button type="button" class="bs-social-btn" data-bs-like-btn aria-pressed="false">
+                <svg class="bs-ico-heart" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                </svg>
+                <span data-bs-like-label>Like</span>
+              </button>
+              <button type="button" class="bs-social-btn" data-bs-share-btn>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="18" cy="5" r="3"></circle>
+                  <circle cx="6" cy="12" r="3"></circle>
+                  <circle cx="18" cy="19" r="3"></circle>
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                </svg>
+                <span data-bs-share-label>Share</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="bs-cinema-deck" id="hero-cinema-overlay">
@@ -381,6 +381,14 @@
           </div>
           <div class="bs-cinema-cta-group">
             <span class="bs-cinema-duration" id="hero-cinema-duration">0:56</span>
+            <button type="button" class="bs-cinema-ctl bs-cinema-back-btn" id="hero-cinema-back"
+              data-i18n-aria="cinema.backAria" aria-label="Return to overview">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
             <button type="button" class="bs-cinema-ctl" id="hero-cinema-toggle"
               data-i18n-aria="cinema.toggleAria" aria-label="Play or pause">
               <svg class="bs-ico-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -497,7 +505,7 @@
               data-i18n-alt="diorama.alt" alt="Bloodstream 8-lane forensic perfusion diorama with Aybo and autopsied plush bear">
             <figcaption class="bs-diorama-cap">
               <span class="bs-diorama-cap-text" data-i18n="diorama.caption">Switches live with EN / NL / 中文, Dark / Light theme, and prefers-reduced-motion.</span>
-              <a class="bs-diorama-link" href="#hero-cinema" data-i18n="diorama.watch">Watch 1-Min Demo ↑</a>
+              <a class="bs-diorama-link" href="#hero-cinema" data-watch-demo data-i18n="diorama.watch">Watch 1-Min Demo ↑</a>
             </figcaption>
           </figure>
 
@@ -1061,7 +1069,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.13</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.14</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -1134,9 +1142,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js?v=0.1.13"></script>
-  <script src="./i18n-home.js?v=0.1.13"></script>
-  <script src="./home.js?v=0.1.13"></script>
+  <script src="./webgl-scenes.js?v=0.1.14"></script>
+  <script src="./i18n-home.js?v=0.1.14"></script>
+  <script src="./home.js?v=0.1.14"></script>
 </body>
 
 </html>

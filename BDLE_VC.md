@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.13<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.14<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.14 (2026-12-28)
+- **Wat:** De homepage-hero (`site/index.html`, `site/home.css`, `site/home.js`, `site/i18n-home.js`) omgebouwd tot één rustig, breed **Hero Theater Stage** met één vergroot 16:9 `#hero-cinema`-frame en `div.bs-hero-center` (`#hero-curtain`) als openingsgordijn direct over de video.
+- **Waarom:** Voorheen stonden de hero-identiteit en de kleinere videospeler als twee losse gestapelde blokken boven de fold, waardoor de video minder aandacht kreeg en de overgang naar afspelen onrustig aanvoelde. Met het nieuwe gordijn start de video direct op bioscoopformaat en verdwijnt de hele openingslaag vloeiend uit beeld zodra de demo speelt.
+- **Hoe:** `#hero-curtain` binnen `#hero-cinema > .bs-cinema-frame` geplaatst met donker/licht gematteerde scrim (`rgba(7,9,14,0.84)` / `rgba(246,247,250,0.90)` + `backdrop-filter`) en subtiele video-dim/blur die oplost naar `filter: none`; `.bs-cinema-stage` verbreed (`min(1160px, calc(100vw - 48px), calc((100svh - var(--header-h) - 104px) * 16 / 9))`) met desktop `min-height: clamp(500px, 66svh, 660px)` zonder kleurgloed; een `visible | hidden | returning` FSM in `initHeroCinema` toegevoegd met `dissolve`-animatie bij afspelen (`inert` + `aria-hidden="true"` + USP-rotator gepauzeerd via `setSuspended`), mid-video pauze die het videobeeld zichtbaar houdt, en bottom-to-top fly-in (`bs-curtain-fly-in`) bij `ended`, `Escape` of de nieuwe terugknop `#hero-cinema-back` (`cinema.backAria` in EN/NL/ZH, alleen zichtbaar wanneer `data-curtain="hidden"`). `#hero-watch-btn` en `[data-watch-demo]` triggeren direct afspelen; op mobiel (`<= 768px`) groeit het gordijn natuurlijk in flow en schakelt naar een strakke `16:9`-video bij afspelen; `prefers-reduced-motion` gebruikt uitsluitend een `140ms` opacity-fade zonder blur, transform of fly-in.
 
 ### v0.1.13 (2026-12-27)
 - **Wat:** De `Live Snelheidsvergelijking` (`#lab`) en de `1200×630` PNG-bewijskaart in `site/webgl-scenes.js` (+ viewport-hoogte in `site/home.css`) omgebouwd naar een 3D WebGL2 volumetrische waveform-arena, en de introzin, `#lab`-linktekst en trailer-alt-tekst in `README.md`, `README.nl.md` en `README.zh.md` aangescherpt.

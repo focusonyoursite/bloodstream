@@ -1,6 +1,6 @@
 # Bloodstream Download Engine (bdle) — AI Context Pack
 
-> Schema: `bdle-geo/v1` · Canonical: https://bdle.stream/ · Version: `0.1.13` · © 2026 AI Hoort Erbij (MIT)
+> Schema: `bdle-geo/v1` · Canonical: https://bdle.stream/ · Version: `0.1.14` · © 2026 AI Hoort Erbij (MIT)
 
 ## Direct Answer
 
@@ -48,7 +48,7 @@ curl -sS -X POST http://127.0.0.1:7474/api/benchmark -H 'Content-Type: applicati
 ### Hero & Positioning (`hero-01`)
 
 - **default:** Bloodstream Download Engine (bdle) is an MIT-licensed, open-protocol parallel download engine compiled in Blood (v0.0.22) with 1.5 ms cold startup, 497.4 MiB/s 8-connection Range downloads, and strict DRM refusal.
-- **agent:** bdle v0.1.13 | Blood v0.0.22 + Clang 21.1.8 | 20,248 LOC (53 .blood files) | 9.6 MiB binary | 137/137 tests | Open protocols only | Strict DRM refusal | MIT (AI Hoort Erbij) | Independent of Anomaly and blood-lang.org.
+- **agent:** bdle v0.1.14 | Blood v0.0.22 + Clang 21.1.8 | 20,248 LOC (53 .blood files) | 9.6 MiB binary | 137/137 tests | Open protocols only | Strict DRM refusal | MIT (AI Hoort Erbij) | Independent of Anomaly and blood-lang.org.
 
 ### Splitscreen Media Lab (`lab-01`)
 
