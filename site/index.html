@@ -78,7 +78,7 @@
         "alternateName": "bdle",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows (WSL2)",
-        "softwareVersion": "0.1.17",
+        "softwareVersion": "0.1.18",
         "programmingLanguage": "Blood",
         "url": "https://bdle.stream/",
         "codeRepository": "https://github.com/focusonyoursite/bloodstream",
@@ -154,7 +154,7 @@
         "@type": "Dataset",
         "@id": "https://bdle.stream/#benchmarks",
         "name": "Bloodstream Download Engine (bdle) Loopback Benchmark Dataset",
-        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.17) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
+        "description": "Reproducible Linux x86-64 (WSL2) loopback benchmarks comparing the native Blood v0.0.22 + Clang 21.1.8 binary (0.1.18) against neutral Python CLI, single-stream HTTP, and sequential HLS baselines (median of 10 runs via bench/run.py).",
         "url": "https://bdle.stream/#bench",
         "sameAs": "https://github.com/focusonyoursite/bloodstream/blob/master/bench/README.md",
         "isAccessibleForFree": true,
@@ -209,10 +209,10 @@
     ]
   }
   </script>
-  <script src="./assets/theme-lang.js?v=0.1.17"></script>
-  <script defer src="./assets/community.js?v=0.1.17"></script>
-  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.17">
-  <link rel="stylesheet" href="./home.css?v=0.1.17">
+  <script src="./assets/theme-lang.js?v=0.1.18"></script>
+  <script defer src="./assets/community.js?v=0.1.18"></script>
+  <link rel="stylesheet" href="./assets/tokens.css?v=0.1.18">
+  <link rel="stylesheet" href="./home.css?v=0.1.18">
 </head>
 
 <body>
@@ -292,7 +292,7 @@
 
           <video id="hero-cinema-video" class="bs-cinema-video" playsinline preload="metadata"
             poster="./assets/media/poster-en.webp" width="1280" height="720"
-            data-i18n-aria="cinema.aria" aria-label="Bloodstream intro video (56s)">
+            data-i18n-aria="cinema.aria" aria-label="Bloodstream intro video (57s)">
             <source id="hero-cinema-source" src="./assets/media/bloodstream-presentation-en.mp4" type="video/mp4">
           </video>
 
@@ -301,8 +301,8 @@
               <span class="bs-sr-only">BLOODSTREAM: DOWNLOAD ENGINE</span>
               <img class="bs-hero-mark" src="./assets/brand/mark.svg" alt="" data-theme-only="dark" width="128" height="128" fetchpriority="high">
               <img class="bs-hero-mark" src="./assets/brand/mark-light.svg" alt="" data-theme-only="light" width="128" height="128" fetchpriority="high">
-              <span class="bs-hero-wordmark" aria-hidden="true">BLOODSTREAM</span>
-              <span class="bs-hero-subtitle" aria-hidden="true">DOWNLOAD ENGINE</span>
+              <img class="bs-hero-wordlock" src="./assets/brand/bloodstream-wordmark-dark.svg" alt="" data-theme-only="dark" width="828" height="162" fetchpriority="high">
+              <img class="bs-hero-wordlock" src="./assets/brand/bloodstream-wordmark-light.svg" alt="" data-theme-only="light" width="828" height="162" fetchpriority="high">
             </h1>
             <hr class="bs-hero-rule" aria-hidden="true">
             <div class="bs-usp-stage" id="hero-usp" data-active="0" role="region" data-i18n-aria="hero.usp.aria" aria-label="Bloodstream key advantages">
@@ -339,7 +339,7 @@
 
             <div class="bs-hero-actions">
               <a class="bs-btn" href="#lab" data-i18n="hero.cta">Test Download Speed</a>
-              <button type="button" class="bs-btn bs-btn-ghost" id="hero-watch-btn" data-i18n="hero.watchCta">See how it works (56s)</button>
+              <button type="button" class="bs-btn bs-btn-ghost" id="hero-watch-btn" data-i18n="hero.watchCta">See how it works (57s)</button>
             </div>
 
             <div class="bs-social-strip" role="group" data-i18n-aria="social.aria" aria-label="Community actions">
@@ -380,7 +380,7 @@
             <span class="bs-cinema-headline" data-i18n="cinema.headline">DOWNLOAD ANYTHING · BLOODY FAST</span>
           </div>
           <div class="bs-cinema-cta-group">
-            <span class="bs-cinema-duration" id="hero-cinema-duration">0:56</span>
+            <span class="bs-cinema-duration" id="hero-cinema-duration">0:57</span>
             <button type="button" class="bs-cinema-ctl bs-cinema-back-btn" id="hero-cinema-back"
               data-i18n-aria="cinema.backAria" aria-label="Return to overview">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -426,6 +426,15 @@
           </div>
         </div>
       </div>
+
+      <a class="bs-hero-scroll" id="hero-scroll-cue" href="#lab" data-i18n-aria="hero.scrollAria" aria-label="Scroll down to explore the speed test and benchmarks">
+        <span class="bs-hero-scroll-label" data-i18n="hero.scroll">Scroll for speed test &amp; benchmarks</span>
+        <span class="bs-hero-scroll-chevron" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </span>
+      </a>
     </section>
 
     <div class="bs-wrap">
@@ -1069,7 +1078,7 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
               <div class="bs-surface-pane" data-pane="api" hidden>
                 <p class="bs-surface-note" data-i18n="surf.api.note">Loopback-only REST API with strict Origin checks, flat output template confinement, SSRF blocking, and live benchmarking.</p>
                 <pre class="bs-term-pre"><code><span class="tk-k">GET</span> http://127.0.0.1:7474/api/health
-{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.17</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
+{ <span class="tk-s">"status"</span>: <span class="tk-s">"ok"</span>, <span class="tk-s">"version"</span>: <span class="tk-s">"<span data-bdle-version>0.1.18</span>"</span>, <span class="tk-s">"engine"</span>: <span class="tk-s">"blood"</span>, <span class="tk-s">"port"</span>: <span class="tk-n">7474</span> }
 
 <span class="tk-k">POST</span> http://127.0.0.1:7474/api/benchmark
 { <span class="tk-s">"size_mib"</span>: <span class="tk-n">16</span>, <span class="tk-s">"connections"</span>: <span class="tk-n">8</span> }
@@ -1142,9 +1151,9 @@ bloodstream serve --host 127.0.0.1 --port 7474</code></pre>
     </div>
   </footer>
 
-  <script src="./webgl-scenes.js?v=0.1.17"></script>
-  <script src="./i18n-home.js?v=0.1.17"></script>
-  <script src="./home.js?v=0.1.17"></script>
+  <script src="./webgl-scenes.js?v=0.1.18"></script>
+  <script src="./i18n-home.js?v=0.1.18"></script>
+  <script src="./home.js?v=0.1.18"></script>
 </body>
 
 </html>

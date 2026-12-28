@@ -107,7 +107,7 @@
   position: relative;
   min-height: 100svh;
   margin-top: calc(-1 * var(--header-h));
-  padding: calc(var(--header-h) + 14px) 24px 24px;
+  padding: calc(var(--header-h) + 14px) 24px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -181,34 +181,18 @@ html[data-theme="light"] .bs-hero-splatter {
   width: clamp(56px, 6vw, 76px);
   height: auto;
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
-.bs-hero-wordmark {
-  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
-  font-weight: 700;
-  font-size: clamp(1.85rem, 3.6vw, 2.75rem);
-  letter-spacing: 0.085em;
-  text-indent: 0.085em;
-  line-height: 0.96;
-  color: var(--fg);
-  text-transform: uppercase;
-}
-
-.bs-hero-subtitle {
-  margin-top: 5px;
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: clamp(0.72rem, 1.15vw, 0.92rem);
-  letter-spacing: 0.48em;
-  text-indent: 0.48em;
-  line-height: 1.1;
-  color: var(--accent);
-  text-transform: uppercase;
+.bs-hero-wordlock {
+  width: clamp(240px, 42vw, 392px);
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .bs-hero-rule {
-  width: min(260px, 55vw);
+  width: min(300px, 60vw);
   height: 2px;
   margin: 0;
   border: 0;
@@ -468,7 +452,7 @@ html[data-theme="light"] .bs-usp-stage {
 .bs-cinema-stage {
   position: relative;
   z-index: 2;
-  width: min(1160px, calc(100vw - 48px), calc((100svh - var(--header-h) - 104px) * 16 / 9));
+  width: min(1160px, calc(100vw - 48px), calc((100svh - var(--header-h) - 128px) * 16 / 9));
   text-align: left;
   border-radius: 8px;
   overflow: hidden;
@@ -493,7 +477,7 @@ html[data-theme="light"] .bs-cinema-stage {
 @media (min-width: 769px) {
   .bs-cinema-frame {
     aspect-ratio: 16 / 9;
-    min-height: clamp(500px, 66svh, 660px);
+    min-height: clamp(460px, 62svh, 652px);
   }
 }
 
@@ -714,6 +698,64 @@ html[data-theme="light"] #hero-curtain.bs-hero-center {
 
 .bs-cinema-ctl[aria-pressed="true"] .bs-ico-muted {
   display: block;
+}
+
+/* Hero scroll cue */
+.bs-hero-scroll {
+  position: relative;
+  z-index: 2;
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-strong));
+  background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 240ms var(--ease), transform 240ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease);
+}
+
+.bs-hero-scroll:hover,
+.bs-hero-scroll:focus-visible {
+  color: var(--fg);
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.bs-hero-scroll-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  animation: bs-scroll-bob 2.2s ease-in-out infinite;
+}
+
+@keyframes bs-scroll-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+
+#hero-cinema[data-curtain="hidden"] + .bs-hero-scroll {
+  opacity: 0.24;
+}
+
+#hero-cinema[data-curtain="hidden"] + .bs-hero-scroll:hover,
+#hero-cinema[data-curtain="hidden"] + .bs-hero-scroll:focus-visible {
+  opacity: 0.9;
+}
+
+.bs-hero-scroll.is-scrolled {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
 }
 
 /* Diorama & Heavy Proof Trio */
@@ -2040,10 +2082,6 @@ html[data-theme="light"] .bs-proof-card {
     padding: calc(var(--header-h) + 14px) 16px 24px;
     gap: 0;
   }
-  .bs-hero-subtitle {
-    letter-spacing: 0.32em;
-    text-indent: 0.32em;
-  }
   .bs-usp-stage {
     padding: 11px 14px 9px;
   }
@@ -2126,6 +2164,7 @@ html[data-theme="light"] .bs-proof-card {
   }
   .bs-artery-drip,
   .bs-artery-divider-pulse,
+  .bs-hero-scroll-chevron,
   .bs-aybo-led,
   .bs-usp-scan,
   .bs-usp-headline,

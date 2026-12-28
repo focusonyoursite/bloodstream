@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.17<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.18<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.18 (2026-12-28)
+- **Wat:** De homepage-hero voorzien van een volle-breedte pure-vector lockup (`BLOODSTREAM` + `DOWNLOAD ENGINE` via `site/assets/brand/bloodstream-wordmark-{dark,light}.svg`), het herstel van de beginstaat na afloop van de homepage-video gefixt, een gelokaliseerde scroll-indicator (`#hero-scroll-cue`) onder het theaterframe toegevoegd, en alle drie de presentatievideo's (`EN`/`NL`/`ZH`) + posters opnieuw gerenderd en gesynchroniseerd (`57s` / `54s` / `60s`).
+- **Waarom:** De eerdere mono-ondertitel onder `BLOODSTREAM` was te smal met te veel letterspatiëring, de homepage-video eindigde op zwart frame `0.00s` in plaats van de initiële poster achter het gordijn, onder het grote theaterframe ontbrak een duidelijke scroll-aanwijzing, en de video-intro moest worden bijgewerkt met `"Use Bloodstream."` (i.p.v. `"Watch how."`), vloeiendere bloedafvoer en exact dezelfde flush `DOWNLOAD ENGINE`-outro.
+- **Hoe:** Nieuwe vector-SVG's opgebouwd uit de exacte paden van `bloodstream-lockup-{dark,light}.svg` en gekoppeld als `.bs-hero-wordlock` in `site/index.html` en `site/home.css` (met licht aangescherpte theaterhoogte zodat `#hero-scroll-cue` op `1440×900` en `1280×720` boven de vouw blijft, EN/NL/ZH-vertaling in `site/i18n-home.js` en automatische hide bij `scrollY > 140` in `site/home.js`); in `initHeroCinema` `resetVideoToPoster()` (`video.load()`, incl. fullscreen-exit en end-of-stream `pause`-guard) toegevoegd zodat zowel `pause` bij einde als `ended` de poster terugzet achter het gordijn; en `site/assets/media/bloodstream-presentation-{en,nl,zh}.mp4`, `site/assets/media/poster-{en,nl,zh}.webp` en `docs/assets/presentation-poster-{en,nl,zh}.webp` vernieuwd met ElevenLabs `eleven_v4` (`vo_0_intro`), `640`-strip bloedafvoer en vector-outro, met bijgewerkte duurlabels (`0:57`/`57s`, `0:54`/`54s`, `1:00`/`60s`) in `site/` en `README*.md`.
 
 ### v0.1.17 (2026-12-28)
 - **Wat:** `site/vercel.json` omgezet naar een pure `routes`-array vóór `handle: "filesystem"` voor correcte Markdown/JSON content negotiation zonder `308`-hops; `initHeroCinema` en `initHeroUspRotator` in `site/home.js` (met `site/i18n-home.js` en `site/home.css`) aangescherpt naar expliciete FSM's met foutafhandeling en opschoning; en `ext/background.js` + `ext/popup.js` gehardend met een per-key in-flight `Map` in `ensureDaemon` en een uniforme `statusBanner`-union FSM.

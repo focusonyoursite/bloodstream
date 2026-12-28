@@ -1179,7 +1179,7 @@
   /* =========================================================================
    * Hero Demo Video Deck (unobstructed frame, bottom deck controls, EN/NL/ZH)
    * ========================================================================= */
-  var CINEMA_DEFAULT_DUR = { en: "0:56", nl: "0:54", zh: "0:59" };
+  var CINEMA_DEFAULT_DUR = { en: "0:57", nl: "0:54", zh: "1:00" };
 
   function formatClock(sec) {
     var s = Math.max(0, Math.round(Number(sec) || 0));
@@ -1344,7 +1344,7 @@
       }
       var dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
       var cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-      var durStr = dur > 0 ? formatClock(dur) : (CINEMA_DEFAULT_DUR[activeLang || "en"] || "0:56");
+      var durStr = dur > 0 ? formatClock(dur) : (CINEMA_DEFAULT_DUR[activeLang || "en"] || "0:57");
       durEl.textContent = (cinemaState.status === "playing" && cur > 0)
         ? (formatClock(cur) + " / " + durStr)
         : durStr;
@@ -1398,6 +1398,15 @@
       video.load();
     }
 
+    function resetVideoToPoster() {
+      var norm = activeLang || "en";
+      if (document.fullscreenElement === video && typeof document.exitFullscreen === "function") {
+        document.exitFullscreen().catch(function () {});
+      }
+      video.setAttribute("poster", localePosterUrl(norm));
+      video.load();
+    }
+
     function startVideoPlay(playReqId) {
       var p = video.play();
       if (p && typeof p.catch === "function") {
@@ -1446,7 +1455,7 @@
             video.pause();
           }
           if (opts.resetVideo) {
-            video.currentTime = 0;
+            resetVideoToPoster();
           }
           if (curtain) {
             returnAnimHandler = function (ev) {
@@ -1469,7 +1478,7 @@
               video.pause();
             }
             if (opts.resetVideo) {
-              video.currentTime = 0;
+              resetVideoToPoster();
             }
           }
           setUspSuspended(false);
@@ -1523,7 +1532,7 @@
       if (source) source.setAttribute("src", videoUrl);
       video.setAttribute("src", videoUrl);
       if (durEl && cinemaState.status !== "error") {
-        durEl.textContent = CINEMA_DEFAULT_DUR[norm] || "0:56";
+        durEl.textContent = CINEMA_DEFAULT_DUR[norm] || "0:57";
       }
 
       var mySeq = loadSeq;
@@ -1575,16 +1584,20 @@
     video.addEventListener("play", function () {
       if (cinemaState.status === "playing") {
         renderCinema();
-      } else if (cinemaState.status === "paused" || cinemaState.status === "error") {
+      } else if (cinemaState.status === "idle" || cinemaState.status === "returning" || cinemaState.status === "paused" || cinemaState.status === "error") {
         dispatch({ type: "PLAY", playReqId: ++playSeq }, { invokePlay: false });
       }
     });
     video.addEventListener("pause", function () {
       if (pendingMetaHandler && pendingResume) return;
+      if (video.ended || (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.05)) {
+        dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: true, invokePause: false });
+        return;
+      }
       dispatch({ type: "PAUSE" }, { invokePause: false });
     });
     video.addEventListener("ended", function () {
-      dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: true });
+      dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: true, invokePause: false });
     });
     video.addEventListener("error", function () {
       var reason = (video.error && video.error.message)
@@ -1673,6 +1686,7 @@
     var dividers = Array.prototype.slice.call(document.querySelectorAll(".bs-artery-divider"));
     var parallaxNodes = Array.prototype.slice.call(document.querySelectorAll("[data-parallax]"));
     var ayboLedge = document.querySelector(".bs-relic-aybo");
+    var heroScrollCue = document.getElementById("hero-scroll-cue");
 
     var ticking = false;
     function updateScroll() {
@@ -1680,6 +1694,9 @@
       var maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
       var p = Math.max(0, Math.min(1, window.scrollY / maxScroll));
       root.style.setProperty("--bs-scroll-p", p.toFixed(4));
+      if (heroScrollCue) {
+        heroScrollCue.classList.toggle("is-scrolled", window.scrollY > 140);
+      }
 
       if (!(rmQuery && rmQuery.matches)) {
         var vh = window.innerHeight || 800;

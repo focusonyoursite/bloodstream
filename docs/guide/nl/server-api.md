@@ -26,7 +26,7 @@ API-beveiligingsregels:
 Geeft daemonstatus en enginemetadata terug (`200 OK`):
 
 ```json
-{"status":"ok","version":"0.1.17","engine":"blood","port":7474}
+{"status":"ok","version":"0.1.18","engine":"blood","port":7474}
 ```
 
 ### `POST /api/inspect`

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.17<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.18<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">速度测试</a> ·
   <a href="https://bdle.stream/docs/">文档</a> ·
@@ -39,7 +39,7 @@
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="观看 Bloodstream 工作原理 (59s) · Available in EN/NL/ZH" src="docs/assets/presentation-poster-zh.webp" width="960">
+    <img alt="观看 Bloodstream 工作原理 (60s) · Available in EN/NL/ZH" src="docs/assets/presentation-poster-zh.webp" width="960">
   </a>
 </p>
 

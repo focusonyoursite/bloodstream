@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.17<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.18<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Speed Test</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
@@ -39,7 +39,7 @@
 
 <p align="center">
   <a href="https://bdle.stream/#hero-cinema">
-    <img alt="See how Bloodstream works (56s). Available in EN/NL/ZH" src="docs/assets/presentation-poster-en.webp" width="960">
+    <img alt="See how Bloodstream works (57s). Available in EN/NL/ZH" src="docs/assets/presentation-poster-en.webp" width="960">
   </a>
 </p>
 
