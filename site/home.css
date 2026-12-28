@@ -641,6 +641,12 @@ html[data-theme="light"] #hero-curtain.bs-hero-center {
   white-space: nowrap;
 }
 
+#hero-cinema[data-cinema-state="error"] .bs-cinema-duration {
+  color: #ff94a5;
+  border-color: rgba(240, 72, 98, 0.56);
+  background: rgba(240, 72, 98, 0.14);
+}
+
 .bs-cinema-play-btn {
   display: inline-flex;
   align-items: center;

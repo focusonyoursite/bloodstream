@@ -1204,14 +1204,109 @@
     if (!stage || !video) return null;
 
     var activeLang = "";
-    var curtainState = "visible";
+    var playSeq = 0;
+    var loadSeq = 0;
+    var pendingMetaHandler = null;
+    var pendingResume = false;
+    var pendingTargetTime = 0;
     var returnTimer = 0;
     var returnAnimHandler = null;
-
-    stage.setAttribute("data-curtain", curtainState);
+    // State union:
+    //   { status: "idle" }
+    // | { status: "playing", playReqId: number }
+    // | { status: "paused" }
+    // | { status: "returning" }
+    // | { status: "error", reason: string }
+    var cinemaState = { status: "idle" };
 
     function isReducedMotion() {
       return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+
+    function localeVideoUrl(lang) {
+      return "./assets/media/bloodstream-presentation-" + lang + ".mp4";
+    }
+
+    function localePosterUrl(lang) {
+      return "./assets/media/poster-" + lang + ".webp";
+    }
+
+    function curtainAttrFor(status) {
+      switch (status) {
+        case "idle":
+          return "visible";
+        case "returning":
+          return "returning";
+        case "playing":
+        case "paused":
+        case "error":
+          return "hidden";
+        default:
+          throw new Error("Unknown cinema state: " + String(status));
+      }
+    }
+
+    function transitionCinema(state, event) {
+      switch (state.status) {
+        case "idle":
+          if (event.type === "PLAY") {
+            return { status: "playing", playReqId: event.playReqId };
+          }
+          return state;
+        case "playing":
+          if (event.type === "PLAY") {
+            if (event.playReqId != null && event.playReqId !== state.playReqId) {
+              return { status: "playing", playReqId: event.playReqId };
+            }
+            return state;
+          }
+          if (event.type === "PAUSE") {
+            return { status: "paused" };
+          }
+          if (event.type === "RESET") {
+            return event.reducedMotion ? { status: "idle" } : { status: "returning" };
+          }
+          if (event.type === "ERROR") {
+            if (event.playReqId != null && event.playReqId !== state.playReqId) {
+              return state;
+            }
+            return { status: "error", reason: event.reason || "playback_error" };
+          }
+          return state;
+        case "paused":
+          if (event.type === "PLAY") {
+            return { status: "playing", playReqId: event.playReqId };
+          }
+          if (event.type === "RESET") {
+            return event.reducedMotion ? { status: "idle" } : { status: "returning" };
+          }
+          if (event.type === "ERROR") {
+            if (event.playReqId != null) return state;
+            return { status: "error", reason: event.reason || "playback_error" };
+          }
+          return state;
+        case "returning":
+          if (event.type === "PLAY") {
+            return { status: "playing", playReqId: event.playReqId };
+          }
+          if (event.type === "SETTLE") {
+            return { status: "idle" };
+          }
+          if (event.type === "RESET" && event.reducedMotion) {
+            return { status: "idle" };
+          }
+          return state;
+        case "error":
+          if (event.type === "PLAY") {
+            return { status: "playing", playReqId: event.playReqId };
+          }
+          if (event.type === "RESET") {
+            return event.reducedMotion ? { status: "idle" } : { status: "returning" };
+          }
+          return state;
+        default:
+          throw new Error("Unknown cinema state: " + String(state.status));
+      }
     }
 
     function clearReturnHooks() {
@@ -1225,9 +1320,14 @@
       }
     }
 
-    function setCurtainState(next) {
-      curtainState = next;
-      stage.setAttribute("data-curtain", next);
+    function clearPendingLoad() {
+      loadSeq += 1;
+      if (pendingMetaHandler) {
+        video.removeEventListener("loadedmetadata", pendingMetaHandler);
+        pendingMetaHandler = null;
+      }
+      pendingResume = false;
+      pendingTargetTime = 0;
     }
 
     function setUspSuspended(flag) {
@@ -1236,153 +1336,269 @@
       }
     }
 
-    function playVideoSafely() {
-      var p = video.play();
-      if (p && typeof p.catch === "function") p.catch(function () {});
-    }
-
-    function syncPlayState() {
-      var playing = !video.paused && !video.ended;
-      stage.setAttribute("data-playing", playing ? "true" : "false");
-      if (playLabel) {
-        playLabel.textContent = playing ? t("cinema.pause") : t("cinema.play");
-      }
-    }
-
     function syncTime() {
+      if (!durEl) return;
+      if (cinemaState.status === "error") {
+        durEl.textContent = t("cinema.error");
+        return;
+      }
       var dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
       var cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
       var durStr = dur > 0 ? formatClock(dur) : (CINEMA_DEFAULT_DUR[activeLang || "en"] || "0:56");
-      if (durEl) {
-        durEl.textContent = (!video.paused && cur > 0)
-          ? (formatClock(cur) + " / " + durStr)
-          : durStr;
-      }
+      durEl.textContent = (cinemaState.status === "playing" && cur > 0)
+        ? (formatClock(cur) + " / " + durStr)
+        : durStr;
     }
 
-    function dissolveAndPlay() {
-      clearReturnHooks();
-      setCurtainState("hidden");
+    function renderCinema() {
+      var curtainAttr = curtainAttrFor(cinemaState.status);
+      var isPlaying = cinemaState.status === "playing";
+      stage.setAttribute("data-cinema-state", cinemaState.status);
+      stage.setAttribute("data-curtain", curtainAttr);
+      stage.setAttribute("data-playing", isPlaying ? "true" : "false");
+
       if (curtain) {
-        curtain.setAttribute("inert", "");
-        curtain.setAttribute("aria-hidden", "true");
+        if (curtainAttr === "hidden") {
+          curtain.setAttribute("inert", "");
+          curtain.setAttribute("aria-hidden", "true");
+        } else {
+          curtain.removeAttribute("inert");
+          curtain.removeAttribute("aria-hidden");
+        }
       }
-      setUspSuspended(true);
-      if (video.ended) video.currentTime = 0;
-      playVideoSafely();
+
+      if (playLabel) {
+        switch (cinemaState.status) {
+          case "playing":
+            playLabel.textContent = t("cinema.pause");
+            break;
+          case "error":
+            playLabel.textContent = t("cinema.retry");
+            break;
+          case "idle":
+          case "paused":
+          case "returning":
+            playLabel.textContent = t("cinema.play");
+            break;
+          default:
+            throw new Error("Unknown cinema state: " + String(cinemaState.status));
+        }
+      }
+
+      syncTime();
     }
 
-    function settleCurtainVisible() {
-      if (curtainState !== "returning") return;
-      clearReturnHooks();
-      setCurtainState("visible");
-      setUspSuspended(false);
+    function reloadCurrentLocaleSrc() {
+      var norm = activeLang || "en";
+      var videoUrl = localeVideoUrl(norm);
+      clearPendingLoad();
+      video.setAttribute("poster", localePosterUrl(norm));
+      if (source) source.setAttribute("src", videoUrl);
+      video.setAttribute("src", videoUrl);
+      video.load();
     }
 
-    function returnCurtain(resetVideo) {
-      clearReturnHooks();
-      if (resetVideo) {
-        video.pause();
-        video.currentTime = 0;
-        syncTime();
+    function startVideoPlay(playReqId) {
+      var p = video.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          if (cinemaState.status !== "playing" || cinemaState.playReqId !== playReqId) return;
+          dispatch({
+            type: "ERROR",
+            reason: (err && err.name) || "play_rejected",
+            playReqId: playReqId
+          });
+        });
       }
-      if (curtain) {
-        curtain.removeAttribute("inert");
-        curtain.removeAttribute("aria-hidden");
+    }
+
+    function applyTransition(prev, next, event, meta) {
+      var opts = meta || {};
+      var changed = next !== prev;
+
+      if (prev.status === "returning" && next.status !== "returning") {
+        clearReturnHooks();
       }
-      if (isReducedMotion() || !curtain) {
-        setCurtainState("visible");
-        setUspSuspended(false);
-        return;
+
+      if (changed) {
+        if (next.status === "playing") {
+          clearReturnHooks();
+          setUspSuspended(true);
+          if (opts.reloadIfBroken && (video.error || !video.getAttribute("src"))) {
+            reloadCurrentLocaleSrc();
+          }
+          if (opts.restartIfEnded && video.ended) {
+            video.currentTime = 0;
+          }
+          if (opts.invokePlay !== false) {
+            startVideoPlay(next.playReqId);
+          }
+        } else if (next.status === "paused") {
+          pendingResume = false;
+          if (opts.invokePause !== false) {
+            video.pause();
+          }
+        } else if (next.status === "returning") {
+          clearPendingLoad();
+          clearReturnHooks();
+          if (opts.invokePause !== false) {
+            video.pause();
+          }
+          if (opts.resetVideo) {
+            video.currentTime = 0;
+          }
+          if (curtain) {
+            returnAnimHandler = function (ev) {
+              if (ev && ev.target !== curtain) return;
+              dispatch({ type: "SETTLE" });
+            };
+            curtain.addEventListener("animationend", returnAnimHandler);
+            returnTimer = window.setTimeout(function () {
+              dispatch({ type: "SETTLE" });
+            }, 720);
+          } else {
+            cinemaState = transitionCinema(next, { type: "SETTLE" });
+            setUspSuspended(false);
+          }
+        } else if (next.status === "idle") {
+          clearPendingLoad();
+          clearReturnHooks();
+          if (event.type === "RESET") {
+            if (opts.invokePause !== false) {
+              video.pause();
+            }
+            if (opts.resetVideo) {
+              video.currentTime = 0;
+            }
+          }
+          setUspSuspended(false);
+        } else if (next.status === "error") {
+          clearPendingLoad();
+          clearReturnHooks();
+          setUspSuspended(true);
+        }
       }
-      setCurtainState("returning");
-      returnAnimHandler = function (ev) {
-        if (ev && ev.target !== curtain) return;
-        settleCurtainVisible();
-      };
-      curtain.addEventListener("animationend", returnAnimHandler);
-      returnTimer = window.setTimeout(settleCurtainVisible, 720);
+
+      renderCinema();
+    }
+
+    function dispatch(event, meta) {
+      var prev = cinemaState;
+      var next = transitionCinema(prev, event);
+      cinemaState = next;
+      applyTransition(prev, next, event, meta);
+    }
+
+    function requestPlay(restartIfEnded) {
+      dispatch(
+        { type: "PLAY", playReqId: ++playSeq },
+        {
+          reloadIfBroken: cinemaState.status === "error",
+          restartIfEnded: Boolean(restartIfEnded)
+        }
+      );
+    }
+
+    function handlePlayOrToggle() {
+      if (cinemaState.status === "playing") {
+        dispatch({ type: "PAUSE" });
+      } else {
+        requestPlay(true);
+      }
     }
 
     function applyLocale(lang) {
       var norm = (lang === "nl" || lang === "zh") ? lang : "en";
       if (norm === activeLang) return;
-      var wasPlaying = !video.paused && !video.ended;
-      var prevTime = activeLang ? (video.currentTime || 0) : 0;
+      var shouldResume = cinemaState.status === "playing" || pendingResume;
+      var prevTime = pendingMetaHandler
+        ? pendingTargetTime
+        : (activeLang ? (video.currentTime || 0) : 0);
+      clearPendingLoad();
       activeLang = norm;
 
-      var posterUrl = "./assets/media/poster-" + norm + ".webp";
-      var videoUrl = "./assets/media/bloodstream-presentation-" + norm + ".mp4";
-      video.setAttribute("poster", posterUrl);
+      var videoUrl = localeVideoUrl(norm);
+      video.setAttribute("poster", localePosterUrl(norm));
       if (source) source.setAttribute("src", videoUrl);
       video.setAttribute("src", videoUrl);
-      if (durEl) durEl.textContent = CINEMA_DEFAULT_DUR[norm] || "0:56";
+      if (durEl && cinemaState.status !== "error") {
+        durEl.textContent = CINEMA_DEFAULT_DUR[norm] || "0:56";
+      }
 
-      video.load();
-      if (prevTime > 0 || wasPlaying) {
+      var mySeq = loadSeq;
+      if (prevTime > 0 || shouldResume) {
+        pendingResume = shouldResume;
+        pendingTargetTime = prevTime;
         var onMeta = function () {
-          video.removeEventListener("loadedmetadata", onMeta);
-          if (prevTime > 0 && Number.isFinite(video.duration)) {
-            video.currentTime = Math.min(prevTime, Math.max(0, video.duration - 0.25));
+          if (mySeq !== loadSeq) return;
+          var targetTime = pendingTargetTime;
+          var resume = pendingResume;
+          clearPendingLoad();
+          if (targetTime > 0 && Number.isFinite(video.duration)) {
+            video.currentTime = Math.min(targetTime, Math.max(0, video.duration - 0.25));
           }
-          if (wasPlaying) {
-            playVideoSafely();
+          if (resume && cinemaState.status === "playing") {
+            dispatch({ type: "PLAY", playReqId: ++playSeq });
+          } else {
+            renderCinema();
           }
         };
+        pendingMetaHandler = onMeta;
         video.addEventListener("loadedmetadata", onMeta);
       }
-      syncPlayState();
-    }
-
-    function togglePlay() {
-      if (video.paused || video.ended) {
-        if (video.ended) video.currentTime = 0;
-        playVideoSafely();
-      } else {
-        video.pause();
-      }
-    }
-
-    function handlePlayOrToggle() {
-      if (curtainState !== "hidden") {
-        dissolveAndPlay();
-      } else {
-        togglePlay();
-      }
+      video.load();
+      renderCinema();
     }
 
     if (playBtn) playBtn.addEventListener("click", handlePlayOrToggle);
     if (toggleBtn) toggleBtn.addEventListener("click", handlePlayOrToggle);
-    if (watchBtn) watchBtn.addEventListener("click", dissolveAndPlay);
+    if (watchBtn) {
+      watchBtn.addEventListener("click", function () {
+        requestPlay(true);
+      });
+    }
     Array.prototype.forEach.call(dioramaWatchLinks, function (link) {
       link.addEventListener("click", function (ev) {
         ev.preventDefault();
         if (typeof stage.scrollIntoView === "function") {
           stage.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "center" });
         }
-        dissolveAndPlay();
+        requestPlay(true);
       });
     });
     video.addEventListener("click", function () {
-      if (curtainState === "hidden") togglePlay();
+      if (curtainAttrFor(cinemaState.status) === "hidden") {
+        handlePlayOrToggle();
+      }
     });
-    video.addEventListener("play", syncPlayState);
-    video.addEventListener("pause", syncPlayState);
+    video.addEventListener("play", function () {
+      if (cinemaState.status === "playing") {
+        renderCinema();
+      } else if (cinemaState.status === "paused" || cinemaState.status === "error") {
+        dispatch({ type: "PLAY", playReqId: ++playSeq }, { invokePlay: false });
+      }
+    });
+    video.addEventListener("pause", function () {
+      if (pendingMetaHandler && pendingResume) return;
+      dispatch({ type: "PAUSE" }, { invokePause: false });
+    });
     video.addEventListener("ended", function () {
-      syncPlayState();
-      syncTime();
-      returnCurtain(true);
+      dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: true });
+    });
+    video.addEventListener("error", function () {
+      var reason = (video.error && video.error.message)
+        || (video.error ? "media_error_" + video.error.code : "media_error");
+      dispatch({ type: "ERROR", reason: reason });
     });
     if (backBtn) {
       backBtn.addEventListener("click", function () {
-        video.pause();
-        returnCurtain(false);
+        dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: false });
       });
     }
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape" && curtainState === "hidden") {
-        video.pause();
-        returnCurtain(false);
+      if (ev.key === "Escape" && curtainAttrFor(cinemaState.status) === "hidden") {
+        dispatch({ type: "RESET", reducedMotion: isReducedMotion() }, { resetVideo: false });
       }
     });
     video.addEventListener("loadedmetadata", syncTime);
@@ -1396,10 +1612,11 @@
     }
 
     applyLocale(currentLang());
+    renderCinema();
     return {
       syncLocale: function () {
         applyLocale(currentLang());
-        syncPlayState();
+        renderCinema();
       }
     };
   }
@@ -1548,10 +1765,14 @@
     var timerId = 0;
     var startedAt = 0;
     var remainingMs = INTERVAL_MS;
-    var hovered = false;
-    var focused = false;
-    var suspended = false;
     var decodeRaf = 0;
+    var uspStatus = "";
+    var pauseFlags = {
+      hovered: false,
+      focused: false,
+      suspended: false,
+      docHidden: Boolean(document.hidden)
+    };
 
     stage.style.setProperty("--bs-usp-ms", INTERVAL_MS + "ms");
 
@@ -1559,8 +1780,12 @@
       return !!(rmQuery && rmQuery.matches);
     }
 
-    function isPaused() {
-      return hovered || focused || suspended || document.hidden;
+    function deriveUspStatus() {
+      if (isReduced()) return "reduced";
+      if (pauseFlags.hovered || pauseFlags.focused || pauseFlags.suspended || pauseFlags.docHidden) {
+        return "paused";
+      }
+      return "running";
     }
 
     function clearTimer() {
@@ -1577,9 +1802,14 @@
       }
     }
 
+    function settleKicker() {
+      cancelDecode();
+      kickerEl.textContent = t("hero.usp." + idx + ".kicker");
+    }
+
     function decodeKicker(targetText) {
       cancelDecode();
-      if (isReduced()) {
+      if (deriveUspStatus() !== "running") {
         kickerEl.textContent = targetText;
         return;
       }
@@ -1638,7 +1868,7 @@
     }
 
     function triggerFx() {
-      if (isReduced()) return;
+      if (deriveUspStatus() !== "running") return;
       stage.classList.remove("is-scanning", "is-stamping");
       void stage.offsetWidth;
       stage.classList.add("is-scanning", "is-stamping");
@@ -1646,7 +1876,7 @@
 
     function scheduleNext(ms) {
       clearTimer();
-      if (isReduced() || isPaused()) return;
+      if (deriveUspStatus() !== "running") return;
       remainingMs = Math.max(0, ms);
       startedAt = window.performance ? window.performance.now() : Date.now();
       timerId = window.setTimeout(function () {
@@ -1655,21 +1885,46 @@
       }, remainingMs);
     }
 
-    function syncPauseState() {
-      var paused = isPaused();
-      stage.classList.toggle("is-paused", paused);
-      if (isReduced()) {
-        clearTimer();
-        return;
-      }
-      if (paused) {
-        if (timerId) {
-          var now = window.performance ? window.performance.now() : Date.now();
-          remainingMs = Math.max(120, remainingMs - (now - startedAt));
+    function syncUspState() {
+      var prevStatus = uspStatus;
+      var status = deriveUspStatus();
+      var fromReduced = prevStatus === "reduced" && status !== "reduced";
+      uspStatus = status;
+      stage.setAttribute("data-usp-state", status);
+
+      switch (status) {
+        case "reduced":
+          stage.classList.remove("is-paused", "is-scanning", "is-stamping");
           clearTimer();
-        }
-      } else if (!timerId) {
-        scheduleNext(remainingMs);
+          settleKicker();
+          updateText(false);
+          updateRails(false);
+          break;
+        case "paused":
+          stage.classList.add("is-paused");
+          if (fromReduced) {
+            remainingMs = INTERVAL_MS;
+            updateRails(true);
+          }
+          if (timerId) {
+            var now = window.performance ? window.performance.now() : Date.now();
+            remainingMs = Math.max(120, remainingMs - (now - startedAt));
+          }
+          clearTimer();
+          settleKicker();
+          break;
+        case "running":
+          stage.classList.remove("is-paused");
+          if (fromReduced) {
+            remainingMs = INTERVAL_MS;
+            updateRails(true);
+          }
+          if (!timerId) {
+            scheduleNext(remainingMs);
+          }
+          break;
+        default:
+          throw new Error("Unknown USP status: " + String(status));
       }
     }
 
@@ -1677,13 +1932,39 @@
       idx = ((nextIdx % COUNT) + COUNT) % COUNT;
       stage.setAttribute("data-active", String(idx));
       remainingMs = INTERVAL_MS;
-      updateText(!isReduced());
-      updateRails(true);
-      triggerFx();
+      var status = deriveUspStatus();
+      uspStatus = status;
+      stage.setAttribute("data-usp-state", status);
+
+      switch (status) {
+        case "reduced":
+          stage.classList.remove("is-paused", "is-scanning", "is-stamping");
+          clearTimer();
+          settleKicker();
+          updateText(false);
+          updateRails(false);
+          break;
+        case "paused":
+          stage.classList.add("is-paused");
+          clearTimer();
+          settleKicker();
+          updateText(false);
+          updateRails(true);
+          break;
+        case "running":
+          stage.classList.remove("is-paused");
+          updateText(true);
+          updateRails(true);
+          triggerFx();
+          scheduleNext(INTERVAL_MS);
+          break;
+        default:
+          throw new Error("Unknown USP status: " + String(status));
+      }
+
       if (fromUser && heroScene && heroScene.triggerPulse) {
         heroScene.triggerPulse();
       }
-      scheduleNext(INTERVAL_MS);
     }
 
     rails.forEach(function (rail) {
@@ -1705,37 +1986,31 @@
     }
 
     stage.addEventListener("mouseenter", function () {
-      hovered = true;
-      syncPauseState();
+      pauseFlags.hovered = true;
+      syncUspState();
     });
     stage.addEventListener("mouseleave", function () {
-      hovered = false;
-      syncPauseState();
+      pauseFlags.hovered = false;
+      syncUspState();
     });
     stage.addEventListener("focusin", function () {
-      focused = true;
-      syncPauseState();
+      pauseFlags.focused = true;
+      syncUspState();
     });
     stage.addEventListener("focusout", function (ev) {
       if (!ev.relatedTarget || !stage.contains(ev.relatedTarget)) {
-        focused = false;
-        syncPauseState();
+        pauseFlags.focused = false;
+        syncUspState();
       }
     });
-    document.addEventListener("visibilitychange", syncPauseState);
+    document.addEventListener("visibilitychange", function () {
+      pauseFlags.docHidden = Boolean(document.hidden);
+      syncUspState();
+    });
 
     if (rmQuery) {
       var onRmChange = function () {
-        if (isReduced()) {
-          clearTimer();
-          cancelDecode();
-          stage.classList.remove("is-scanning", "is-stamping");
-          updateText(false);
-        } else {
-          remainingMs = INTERVAL_MS;
-          updateRails(true);
-          syncPauseState();
-        }
+        syncUspState();
       };
       if (typeof rmQuery.addEventListener === "function") {
         rmQuery.addEventListener("change", onRmChange);
@@ -1746,15 +2021,15 @@
 
     updateText(false);
     updateRails(false);
-    syncPauseState();
+    syncUspState();
 
     return {
       refresh: function () {
         updateText(false);
       },
       setSuspended: function (flag) {
-        suspended = Boolean(flag);
-        syncPauseState();
+        pauseFlags.suspended = Boolean(flag);
+        syncUspState();
       }
     };
   }

@@ -5,7 +5,7 @@
     "shortName": "bdle",
     "binary": "bloodstream",
     "binaryPath": "./bloodstream",
-    "version": "0.1.16",
+    "version": "0.1.17",
     "language": "Blood",
     "bloodVersion": "v0.0.22",
     "clangVersion": "21.1.8",
@@ -153,7 +153,7 @@
         "genZ": "9.6 MiB native binary, 1.5 ms cold start, 9.8x faster Range downloads. Open protocols only (HTTP Range, HLS AES-128, DASH, HTML5) and zero DRM bypass.",
         "genX": "A single 9.6 MiB native executable built in Blood v0.0.22 for open web media standards: parallel Byte-Range, HLS M3U8, DASH MPD, curl fallback for TLS 1.2, and predictable local daemon defaults.",
         "boomer": "Bloodstream Download Engine is free, open-source software that downloads standard web video and audio streams faster by fetching several parts at once. The website itself never uploads or stores your files.",
-        "agent": "bdle v0.1.16 | Blood v0.0.22 + Clang 21.1.8 | 20,248 LOC (53 .blood files) | 9.6 MiB binary | 137/137 tests | Open protocols only | Strict DRM refusal | MIT (AI Hoort Erbij) | Independent of Anomaly and blood-lang.org."
+        "agent": "bdle v0.1.17 | Blood v0.0.22 + Clang 21.1.8 | 20,248 LOC (53 .blood files) | 9.6 MiB binary | 137/137 tests | Open protocols only | Strict DRM refusal | MIT (AI Hoort Erbij) | Independent of Anomaly and blood-lang.org."
       }
     },
     "lab-01": {
@@ -359,7 +359,7 @@
       "method": "GET",
       "path": "/api/health",
       "requestBody": null,
-      "response": "{\"status\":\"ok\",\"version\":\"0.1.16\",\"engine\":\"blood\",\"port\":7474}",
+      "response": "{\"status\":\"ok\",\"version\":\"0.1.17\",\"engine\":\"blood\",\"port\":7474}",
       "notes": "Loopback health probe."
     },
     {

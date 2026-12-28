@@ -17,7 +17,7 @@ var DEFAULT_SETTINGS = {
 var NATIVE_HOST_NAME = "com.bdle.stream.host";
 var PORT_SCAN_START = 7474;
 var PORT_SCAN_END = 7489;
-var ensureDaemonPromise = null;
+var ensureDaemonInFlight = new Map();
 
 var BADGE_ACCENT = "#f04862";
 var BADGE_OK = "#6cc08b";
@@ -297,9 +297,9 @@ function sendNativeHostMessage(message) {
   });
 }
 
-async function ensureDaemonInternal(overrideUrl, opts) {
-  var cfg = await readSettings();
-  var targetUrl = overrideUrl ? normalizeDaemonUrl(overrideUrl) : cfg.daemonUrl;
+async function ensureDaemonInternal(overrideUrl, opts, preloadedCfg, prenormalizedTargetUrl) {
+  var cfg = preloadedCfg || await readSettings();
+  var targetUrl = prenormalizedTargetUrl || (overrideUrl ? normalizeDaemonUrl(overrideUrl) : cfg.daemonUrl);
   var allowAutoStart = !(opts && opts.allowAutoStart === false);
 
   var found = await discoverRunningDaemon(targetUrl);
@@ -360,14 +360,34 @@ async function ensureDaemonInternal(overrideUrl, opts) {
   };
 }
 
-function ensureDaemon(overrideUrl, opts) {
-  if (ensureDaemonPromise) {
-    return ensureDaemonPromise;
+function runEnsureDaemon(overrideUrl, allowAutoStart, cfg, normalizedTargetUrl) {
+  var key = normalizedTargetUrl + "|" + String(allowAutoStart);
+  var existing = ensureDaemonInFlight.get(key);
+  if (existing) {
+    return existing;
   }
-  ensureDaemonPromise = ensureDaemonInternal(overrideUrl, opts).finally(function () {
-    ensureDaemonPromise = null;
+  var pending = ensureDaemonInternal(
+    overrideUrl,
+    { allowAutoStart: allowAutoStart },
+    cfg,
+    normalizedTargetUrl
+  ).finally(function () {
+    if (ensureDaemonInFlight.get(key) === pending) {
+      ensureDaemonInFlight.delete(key);
+    }
   });
-  return ensureDaemonPromise;
+  ensureDaemonInFlight.set(key, pending);
+  return pending;
+}
+
+function ensureDaemon(overrideUrl, opts) {
+  var allowAutoStart = !(opts && opts.allowAutoStart === false);
+  if (overrideUrl) {
+    return runEnsureDaemon(overrideUrl, allowAutoStart, null, normalizeDaemonUrl(overrideUrl));
+  }
+  return readSettings().then(function (cfg) {
+    return runEnsureDaemon(overrideUrl, allowAutoStart, cfg, cfg.daemonUrl);
+  });
 }
 
 async function checkHealth(overrideUrl, allowAutoStart) {

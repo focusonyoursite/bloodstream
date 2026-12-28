@@ -1,6 +1,6 @@
 # BDLE_VC — Bloodstream Download Engine (`bdle`)
 
-Actuele versie: <!-- @bdle:current-version -->0.1.16<!-- /@bdle:current-version -->
+Actuele versie: <!-- @bdle:current-version -->0.1.17<!-- /@bdle:current-version -->
 
 Dit bestand is de **enige bron van waarheid** voor het applicatieversienummer van Bloodstream Download Engine (`bdle`). Alle geregistreerde plekken in code, manifests, website, docs en GitHub-homepages staan in [`scripts/version-targets.json`](scripts/version-targets.json) en worden gesynchroniseerd met [`scripts/sync-version.mjs`](scripts/sync-version.mjs) (inclusief afgeleide GEO-bestanden via `site/scripts/sync-geo.mjs`).
 
@@ -17,6 +17,11 @@ node scripts/sync-version.mjs --audit         # Detecteer achtergebleven hardcod
 ```
 
 ## Versiehistorie
+
+### v0.1.17 (2026-12-28)
+- **Wat:** `site/vercel.json` omgezet naar een pure `routes`-array vóór `handle: "filesystem"` voor correcte Markdown/JSON content negotiation zonder `308`-hops; `initHeroCinema` en `initHeroUspRotator` in `site/home.js` (met `site/i18n-home.js` en `site/home.css`) aangescherpt naar expliciete FSM's met foutafhandeling en opschoning; en `ext/background.js` + `ext/popup.js` gehardend met een per-key in-flight `Map` in `ensureDaemon` en een uniforme `statusBanner`-union FSM.
+- **Waarom:** Bij het oude `trailingSlash`/`rewrites`-schema van Vercel kregen `Accept: text/markdown` en `Accept: application/json` op `/` en `/docs/` statische `index.html` terug en gaven `/api/stars`, `/api/agent` en `/for-agents` onnodige `308`-redirects. Daarnaast konden snelle taalwissels in de hero-video listeners lekken, ontbrak fout/retry-herstel bij mislukt afspelen, bleef een decode-animatie soms doorlopen op pauze/reduced-motion, en deelden ongelijke `ensureDaemon`-aanroepen en losse popup-statusvariabelen mogelijk verouderde staat.
+- **Hoe:** In `site/vercel.json` alle securityheaders, CSP, `Vary`/`Link`, cache-regels en `/home`/`/docs`/`/app`-redirects behouden binnen één geordende `routes`-array met `missing: Accept: text/html`-guard op `/api/agent`-rewrites en directe `200`-routes voor `/api/stars/`, `/api/agent/` en `/for-agents`. In `site/home.js` `transitionCinema` (`idle | playing | paused | returning | error`) en `initHeroUspRotator` (`running | paused | reduced`) geschreven met exhaustieve `default: throw`-switches, `loadSeq` + `clearPendingLoad()`, `clearReturnHooks()`, `cancelDecode()` op pauze/reduced en `cinema.error`/`cinema.retry` in EN/NL/ZH met subtiele deck-styling in `site/home.css`. In `ext/background.js` de globale promise vervangen door `ensureDaemonInFlight` `Map` (`normalizedTargetUrl|allowAutoStart`) met `.finally()`-opruiming, en in `ext/popup.js` `statusSource` + `copyStatus` vervangen door de exhaustieve discriminated union `statusBanner` (`send | copy_ok | copy_err`).
 
 ### v0.1.16 (2026-12-28)
 - **Wat:** Het dubbele diorama-GIF/WebP (`docs/assets/hero-stream-*.webp`) verwijderd uit `README.md`, `README.nl.md` en `README.zh.md` en direct onder de videoposter vervangen door 6 gelokaliseerde pure-vector SVG-knoppen (`docs/assets/cta-visit-{en,nl,zh}-{dark,light}.svg`: `Visit/Bezoek/访问 [B] bdle.stream →`), met bijgewerkte `docs/README.md` en `docs/design-spec.md`.

@@ -1,5 +1,5 @@
 /* Localization dictionary for Bloodstream GUI & PWA (en, nl, zh). */
-const BDLE_VERSION = "0.1.16"; // @bdle:version
+const BDLE_VERSION = "0.1.17"; // @bdle:version
 window.BLOODSTREAM_APP_I18N = {
   en: {
     pageTitle: "Bloodstream Download Engine (bdle) Workbench",

@@ -28,9 +28,10 @@
   //                  | { status: "copied", timerId }
   var copyFeedbackState = { status: "idle" };
 
-  // Tracks whether #status-line reflects sendState or copy CLI feedback
-  var statusSource = "send";
-  var copyStatus = null;
+  // StatusBanner: { kind: "send" }
+  //             | { kind: "copy_ok", text }
+  //             | { kind: "copy_err", key }
+  var statusBanner = { kind: "send" };
 
   var scanSeqCounter = 0;
   var healthSeqCounter = 0;
@@ -230,8 +231,7 @@
         tabScanState.selectedUrl = this.dataset.url;
         if (sendState.status !== "sending") {
           sendState = { status: "idle" };
-          copyStatus = null;
-          statusSource = "send";
+          statusBanner = { kind: "send" };
         }
         render();
       });
@@ -274,27 +274,35 @@
     var text = "";
     var kind = "";
 
-    if (statusSource === "copy" && copyStatus) {
-      if (copyStatus.kind === "ok") {
-        text = copyStatus.text || "";
+    switch (statusBanner.kind) {
+      case "copy_ok":
+        text = statusBanner.text || "";
         kind = "ok";
-      } else if (copyStatus.kind === "error" && copyStatus.key) {
-        text = BS.t(cfg.lang, copyStatus.key);
-        kind = "error";
-      }
-    } else if (sendState.status === "ok") {
-      text = sendState.jobId
-        ? BS.t(cfg.lang, "sentOk", { id: sendState.jobId })
-        : BS.t(cfg.lang, "sentOkGeneric");
-      kind = "ok";
-    } else if (sendState.status === "error") {
-      if (sendState.key === "sendErrorPrefix") {
-        var suffix = sendState.vars && sendState.vars.error ? String(sendState.vars.error) : "Unknown error";
-        text = BS.t(cfg.lang, "sendErrorPrefix") + suffix;
-      } else {
-        text = BS.t(cfg.lang, sendState.key, sendState.vars || undefined);
-      }
-      kind = "error";
+        break;
+      case "copy_err":
+        if (statusBanner.key) {
+          text = BS.t(cfg.lang, statusBanner.key);
+          kind = "error";
+        }
+        break;
+      case "send":
+        if (sendState.status === "ok") {
+          text = sendState.jobId
+            ? BS.t(cfg.lang, "sentOk", { id: sendState.jobId })
+            : BS.t(cfg.lang, "sentOkGeneric");
+          kind = "ok";
+        } else if (sendState.status === "error") {
+          if (sendState.key === "sendErrorPrefix") {
+            var suffix = sendState.vars && sendState.vars.error ? String(sendState.vars.error) : "Unknown error";
+            text = BS.t(cfg.lang, "sendErrorPrefix") + suffix;
+          } else {
+            text = BS.t(cfg.lang, sendState.key, sendState.vars || undefined);
+          }
+          kind = "error";
+        }
+        break;
+      default:
+        throw new Error("Unexpected statusBanner kind: " + String(statusBanner.kind));
     }
 
     el.textContent = text;
@@ -517,8 +525,7 @@
         daemonHealthState = { status: "online", nativeHostMissing: false };
         if (res.autoStarted && sendState.status === "idle") {
           var activePort = res.data && res.data.port ? String(res.data.port) : "";
-          copyStatus = { kind: "ok", text: BS.t(cfg.lang, "autoStartedOk", { port: activePort }) };
-          statusSource = "copy";
+          statusBanner = { kind: "copy_ok", text: BS.t(cfg.lang, "autoStartedOk", { port: activePort }) };
         }
       } else {
         daemonHealthState = {
@@ -550,8 +557,7 @@
     var url = currentTargetUrl();
     if (!BS.isHttpUrl(url)) {
       sendState = { status: "error", key: "invalidUrl", vars: null };
-      copyStatus = null;
-      statusSource = "send";
+      statusBanner = { kind: "send" };
       render();
       return;
     }
@@ -559,8 +565,7 @@
     var opts = currentOptions();
     var presetPayload = BS.presetToPayload(opts.preset);
     sendState = { status: "sending" };
-    copyStatus = null;
-    statusSource = "send";
+    statusBanner = { kind: "send" };
     render();
 
     BS.sendRuntimeMessage({
@@ -585,8 +590,7 @@
         daemonHealthState = { status: "online", nativeHostMissing: false };
         var jobId = res.data && res.data.job_id ? String(res.data.job_id) : "";
         sendState = { status: "ok", jobId: jobId };
-        statusSource = "send";
-        copyStatus = null;
+        statusBanner = { kind: "send" };
         render();
         return;
       }
@@ -599,8 +603,7 @@
           error: res.error ? String(res.error) : ""
         };
         sendState = { status: "error", key: "sendErrorOffline", vars: null };
-        statusSource = "send";
-        copyStatus = null;
+        statusBanner = { kind: "send" };
         render();
         return;
       }
@@ -612,8 +615,7 @@
 
       var errText = res && res.error ? String(res.error) : "Unknown error";
       sendState = { status: "error", key: "sendErrorPrefix", vars: { error: errText } };
-      statusSource = "send";
-      copyStatus = null;
+      statusBanner = { kind: "send" };
       render();
     });
   }
@@ -646,11 +648,9 @@
     if (!BS.isHttpUrl(url)) {
       if (sendState.status !== "sending") {
         sendState = { status: "error", key: "invalidUrl", vars: null };
-        copyStatus = null;
-        statusSource = "send";
+        statusBanner = { kind: "send" };
       } else {
-        copyStatus = { kind: "error", key: "invalidUrl" };
-        statusSource = "copy";
+        statusBanner = { kind: "copy_err", key: "invalidUrl" };
       }
       render();
       return;
@@ -666,18 +666,15 @@
         }
       }, COPY_FEEDBACK_MS);
       copyFeedbackState = { status: "copied", timerId: timerId };
-      copyStatus = { kind: "ok", text: cmd };
-      statusSource = "copy";
+      statusBanner = { kind: "copy_ok", text: cmd };
       render();
     }).catch(function () {
       clearCopyFeedback();
       if (sendState.status !== "sending") {
         sendState = { status: "error", key: "copyError", vars: null };
-        copyStatus = null;
-        statusSource = "send";
+        statusBanner = { kind: "send" };
       } else {
-        copyStatus = { kind: "error", key: "copyError" };
-        statusSource = "copy";
+        statusBanner = { kind: "copy_err", key: "copyError" };
       }
       render();
     });
@@ -686,12 +683,10 @@
   function onCopySetupClick() {
     var setupCmd = BS.buildNativeSetupCommand(getRuntimeId());
     copyText(setupCmd).then(function () {
-      copyStatus = { kind: "ok", text: BS.t(cfg.lang, "setupCmdCopied") };
-      statusSource = "copy";
+      statusBanner = { kind: "copy_ok", text: BS.t(cfg.lang, "setupCmdCopied") };
       render();
     }).catch(function () {
-      copyStatus = { kind: "error", key: "copyError" };
-      statusSource = "copy";
+      statusBanner = { kind: "copy_err", key: "copyError" };
       render();
     });
   }
@@ -764,8 +759,7 @@
       manualInput.addEventListener("input", function () {
         if (sendState.status === "error" && sendState.key === "invalidUrl") {
           sendState = { status: "idle" };
-          statusSource = "send";
-          copyStatus = null;
+          statusBanner = { kind: "send" };
           render();
         }
       });

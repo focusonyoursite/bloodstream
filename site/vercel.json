@@ -1,174 +1,220 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "trailingSlash": true,
-  "redirects": [
-    { "source": "/home", "destination": "/", "permanent": true },
-    { "source": "/home/", "destination": "/", "permanent": true }
-  ],
-  "rewrites": [
+  "routes": [
     {
-      "source": "/",
-      "has": [{ "type": "header", "key": "accept", "value": "(.*)text/markdown(.*)" }],
-      "destination": "/api/agent?format=markdown&route=home"
+      "src": "^/(.*)$",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+      },
+      "continue": true
     },
     {
-      "source": "/docs/",
-      "has": [{ "type": "header", "key": "accept", "value": "(.*)text/markdown(.*)" }],
-      "destination": "/api/agent?format=markdown&route=docs"
+      "src": "^/home/?$",
+      "status": 308,
+      "headers": {
+        "Location": "/"
+      }
     },
     {
-      "source": "/",
-      "has": [{ "type": "header", "key": "accept", "value": "(.*)application/json(.*)" }],
-      "destination": "/api/agent?format=json&route=home"
-    },
-    { "source": "/for-agents", "destination": "/api/agent" },
-    { "source": "/for-agents/", "destination": "/api/agent" }
-  ],
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
-        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests" }
-      ]
+      "src": "^/$",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*text/markdown.*"
+        }
+      ],
+      "dest": "/api/agent?format=markdown&route=home"
     },
     {
-      "source": "/",
-      "headers": [
-        { "key": "Vary", "value": "Accept" },
-        { "key": "Link", "value": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\"" }
-      ]
+      "src": "^/$",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*application/json.*"
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*text/html.*"
+        }
+      ],
+      "dest": "/api/agent?format=json&route=home"
     },
     {
-      "source": "/docs/",
-      "headers": [
-        { "key": "Vary", "value": "Accept" },
-        { "key": "Link", "value": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\"" }
-      ]
+      "src": "^/docs/?$",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*text/markdown.*"
+        }
+      ],
+      "dest": "/api/agent?format=markdown&route=docs"
     },
     {
-      "source": "/(.*)\\.css",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/docs/?$",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*application/json.*"
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "(?i).*text/html.*"
+        }
+      ],
+      "dest": "/api/agent?format=json&route=docs"
     },
     {
-      "source": "/(.*)\\.js",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/docs$",
+      "status": 308,
+      "headers": {
+        "Location": "/docs/"
+      }
     },
     {
-      "source": "/app/sw.js",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
+      "src": "^/app$",
+      "status": 308,
+      "headers": {
+        "Location": "/app/"
+      }
     },
     {
-      "source": "/assets/fonts/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
-      ]
+      "src": "^/for-agents/?$",
+      "dest": "/api/agent"
     },
     {
-      "source": "/assets/brand/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000" }
-      ]
+      "src": "^/api/agent/$",
+      "dest": "/api/agent"
     },
     {
-      "source": "/assets/icons/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000" }
-      ]
+      "src": "^/api/stars/$",
+      "dest": "/api/stars"
     },
     {
-      "source": "/assets/media/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000" }
-      ]
+      "src": "^/$",
+      "headers": {
+        "Vary": "Accept",
+        "Link": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\""
+      },
+      "continue": true
     },
     {
-      "source": "/assets/horror/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000" }
-      ]
+      "src": "^/docs/$",
+      "headers": {
+        "Vary": "Accept",
+        "Link": "<https://bdle.stream/llms.txt>; rel=\"alternate\"; type=\"text/plain\", <https://bdle.stream/ai-context.md>; rel=\"alternate\"; type=\"text/markdown\", <https://bdle.stream/ai-faq.json>; rel=\"alternate\"; type=\"application/json\", <https://bdle.stream/AGENTS.md>; rel=\"alternate\"; type=\"text/markdown\""
+      },
+      "continue": true
     },
     {
-      "source": "/favicon.ico",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000" }
-      ]
+      "src": "^/.*\\.css$",
+      "headers": {
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
     },
     {
-      "source": "/llms.txt",
-      "headers": [
-        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/.*\\.js$",
+      "headers": {
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
     },
     {
-      "source": "/llms-full.txt",
-      "headers": [
-        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/app/sw\\.js$",
+      "headers": {
+        "Cache-Control": "public, max-age=0, must-revalidate"
+      },
+      "continue": true
     },
     {
-      "source": "/ai-context.md",
-      "headers": [
-        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/assets/fonts/.*$",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "continue": true
     },
     {
-      "source": "/AGENTS.md",
-      "headers": [
-        { "key": "Content-Type", "value": "text/markdown; charset=utf-8" },
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/assets/(brand|icons|media|horror)/.*$",
+      "headers": {
+        "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000"
+      },
+      "continue": true
     },
     {
-      "source": "/ai-faq.json",
-      "headers": [
-        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" }
-      ]
+      "src": "^/favicon\\.ico$",
+      "headers": {
+        "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000"
+      },
+      "continue": true
     },
     {
-      "source": "/for-agents",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Vary", "value": "Accept, User-Agent" }
-      ]
+      "src": "^/llms\\.txt$",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
     },
     {
-      "source": "/for-agents/",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Vary", "value": "Accept, User-Agent" }
-      ]
+      "src": "^/llms-full\\.txt$",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
     },
     {
-      "source": "/api/agent",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Vary", "value": "Accept, User-Agent" }
-      ]
+      "src": "^/ai-context\\.md$",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
     },
     {
-      "source": "/.well-known/security.txt",
-      "headers": [
-        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400" }
-      ]
+      "src": "^/AGENTS\\.md$",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/ai-faq\\.json$",
+      "headers": {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/\\.well-known/security\\.txt$",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600, s-maxage=86400"
+      },
+      "continue": true
+    },
+    {
+      "handle": "filesystem"
     }
   ]
 }

@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <code><!-- @bdle:version -->v0.1.16<!-- /@bdle:version --></code> ·
+  <code><!-- @bdle:version -->v0.1.17<!-- /@bdle:version --></code> ·
   <a href="https://bdle.stream">bdle.stream</a> ·
   <a href="https://bdle.stream/#lab">Snelheidstest</a> ·
   <a href="https://bdle.stream/docs/">Docs</a> ·
